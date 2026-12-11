@@ -230,6 +230,53 @@ fn read_text(path: &Path, limit: usize) -> Option<String> {
         .flatten()
 }
 
+/// 构建清单（pom / gradle / Cargo.toml / .vscode 任务…）的发送上限。启动声明
+/// （dependencies / build / plugins）通常在后半段，2200 字节会把它切掉。
+const MANIFEST_LIMIT: usize = 12 * 1024;
+/// README / 环境模板等辅助文件的上限：只需要开头那段用法说明。
+const EVIDENCE_LIMIT: usize = 2200;
+
+/// 证据正文：XML 先剥注释，再按文件类型截断。
+///
+/// 大型 pom 的注释常占一半以上（agri-ai-agent 实测：14942 字节的 pom 光注释就占
+/// 6774 字符）。按 2200 字节截断只剩 properties，模型看不到
+/// `spring-boot-maven-plugin` 就不敢给启动命令（返回 command=""，界面显示
+/// "启动方式待确认"）；剥注释后同一份 pom 只剩 5167 字符，能完整进入清单上限。
+/// **注释是给人看的，不是启动声明**。
+fn evidence_content(name: &str, content: String) -> String {
+    let mut content = if name.ends_with(".xml") {
+        strip_xml_comments(&content)
+    } else {
+        content
+    };
+    let is_manifest = MANIFESTS.contains(&name) || matches!(name, "tasks.json" | "launch.json");
+    let limit = if is_manifest {
+        MANIFEST_LIMIT
+    } else {
+        EVIDENCE_LIMIT
+    };
+    let mut end = content.len().min(limit);
+    while !content.is_char_boundary(end) {
+        end -= 1;
+    }
+    content.truncate(end);
+    content
+}
+
+fn strip_xml_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        let Some(end) = rest[start + 4..].find("-->") else {
+            return out;
+        };
+        rest = &rest[start + 4 + end + 3..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn relative(root: &Path, path: &Path) -> String {
     let path = path.strip_prefix(root).unwrap_or(path);
     if path.as_os_str().is_empty() {
@@ -464,15 +511,15 @@ fn collect(root: &Path) -> (Vec<ModuleEvidence>, Vec<Candidate>, ScanLimits, boo
                         .collect::<Vec<_>>()
                         .join("\n");
                 }
-                let mut end = content.len().min(2200);
-                while !content.is_char_boundary(end) {
-                    end -= 1;
-                }
-                if end == 0 {
-                    continue;
-                }
-                if path.file_name().is_none_or(|name| name != "package.json") {
-                    content.truncate(end);
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("");
+                if name != "package.json" {
+                    content = evidence_content(name, content);
+                    if content.is_empty() {
+                        continue;
+                    }
                 } else {
                     let Ok(package) = serde_json::from_str::<serde_json::Value>(&content) else {
                         evidence_limited = true;
@@ -512,12 +559,39 @@ fn collect(root: &Path) -> (Vec<ModuleEvidence>, Vec<Candidate>, ScanLimits, boo
             }
         }
     }
-    (
-        evidence,
-        candidates.into_values().collect(),
-        limits,
-        evidence_limited,
-    )
+    let mut candidates: Vec<_> = candidates.into_values().collect();
+    fill_run_commands(root, &mut candidates);
+    (evidence, candidates, limits, evidence_limited)
+}
+
+/// 模型给不出启动命令时的**确定性兜底**：复用工作区 marker 探测器链（与「运行目标」
+/// 同一份实现，多模块里不可运行的库模块已被它过滤掉）。只填空着的启动命令，模型或
+/// `package.json` 已给出的答案不动。
+///
+/// 为什么需要：模型可能不可用（供应商没配 Haiku 映射 / 断网），也可能对某个模块
+/// 证据不足返回空命令——以前这种情况非 JS 项目就永远显示"启动方式待确认"。
+fn fill_run_commands(root: &Path, candidates: &mut [Candidate]) {
+    let targets = aide_workspace::detect::markers::detect_run_targets(root);
+    if targets.is_empty() {
+        return;
+    }
+    let root = dunce::simplified(root);
+    for candidate in candidates.iter_mut().filter(|item| item.command.is_empty()) {
+        let dir = dunce::simplified(Path::new(&candidate.cwd));
+        let rel = dir
+            .strip_prefix(root)
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        // 多模块探测器的 target.cwd 是父节点、name 是模块路径（`mvn -pl <module>`）；
+        // 单模块探测器的 target.cwd 就是模块目录本身。
+        let found = targets.iter().find(|target| {
+            let target_dir = dunce::simplified(Path::new(&target.cwd));
+            target_dir == dir || (target_dir == root && target.name == rel)
+        });
+        if let Some(target) = found {
+            candidate.command = target.command.clone();
+        }
+    }
 }
 
 fn task_owner(path: &Path) -> Option<&Path> {
@@ -767,6 +841,109 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pom_comments_do_not_starve_the_start_declaration() {
+        // 真实形状：注释占大头，`<build>`/插件在后半段。2200 字节截断会把声明切掉。
+        let comments = "<!-- 这是给维护者的长注释，不属于启动声明 -->\n".repeat(200);
+        let pom = format!(
+            r#"<project>{comments}<artifactId>demo</artifactId>
+            <build><plugins><plugin>
+            <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin></plugins></build></project>"#
+        );
+        let content = evidence_content("pom.xml", pom);
+        assert!(
+            content.contains("spring-boot-maven-plugin"),
+            "插件声明被切掉了"
+        );
+        assert!(!content.contains("<!--"), "XML 注释不该进入证据");
+    }
+
+    #[test]
+    fn support_files_keep_the_short_evidence_limit() {
+        let content = "x".repeat(5_000);
+        assert_eq!(evidence_content("README.md", content).len(), EVIDENCE_LIMIT);
+        assert_eq!(
+            evidence_content("pom.xml", "x".repeat(20_000)).len(),
+            MANIFEST_LIMIT
+        );
+    }
+
+    #[test]
+    fn missing_model_command_falls_back_to_workspace_detector() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(
+            root.join("pom.xml"),
+            r#"<project>
+  <parent><artifactId>spring-boot-starter-parent</artifactId><version>3.2.0</version></parent>
+  <artifactId>demo</artifactId>
+  <version>1.0.0</version>
+  <build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
+</project>"#,
+        )
+        .unwrap();
+
+        let (_, candidates, _, _) = collect(&root);
+        let root_str = dunce::simplified(&root).to_string_lossy().into_owned();
+        let backend = candidates
+            .iter()
+            .find(|candidate| candidate.cwd == root_str)
+            .expect("根目录应有后端候选");
+        assert!(
+            backend.command.contains("java -jar"),
+            "模型缺省时应由 marker 探测器补上启动命令：{}",
+            backend.command
+        );
+    }
+
+    #[test]
+    fn fallback_skips_library_modules_in_a_multi_module_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(
+            root.join("pom.xml"),
+            r#"<project><artifactId>parent</artifactId><version>1.0</version>
+  <packaging>pom</packaging>
+  <modules><module>app</module><module>common</module></modules></project>"#,
+        )
+        .unwrap();
+        for (name, body) in [
+            (
+                "app",
+                r#"<project><artifactId>app</artifactId><version>1.0</version>
+  <build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build></project>"#,
+            ),
+            (
+                "common",
+                r#"<project><artifactId>common</artifactId><version>1.0</version>
+  <dependencies><dependency><artifactId>spring-boot-starter</artifactId></dependency></dependencies></project>"#,
+            ),
+        ] {
+            let module = root.join(name);
+            fs::create_dir(&module).unwrap();
+            fs::write(module.join("pom.xml"), body).unwrap();
+        }
+
+        let (_, candidates, _, _) = collect(&root);
+        let command_of = |name: &str| {
+            let path = dunce::simplified(&root.join(name))
+                .to_string_lossy()
+                .into_owned();
+            candidates
+                .iter()
+                .find(|candidate| candidate.cwd == path)
+                .map(|candidate| candidate.command.clone())
+                .unwrap_or_default()
+        };
+        assert!(
+            command_of("app").contains("spring-boot") || command_of("app").contains("java -jar"),
+            "可运行模块应补上命令：{}",
+            command_of("app")
+        );
+        assert_eq!(command_of("common"), "", "库模块不该被探测成可运行模块");
+    }
 
     #[test]
     fn finds_nested_configuration_without_counting_unrelated_entries() {

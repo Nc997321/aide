@@ -304,11 +304,12 @@ function isRowRunning(cfg: RunConfig): boolean {
         </div>
       </template>
 
-      <!-- Fallback run button when no configs detected yet -->
+      <!-- Fallback run button when no configs detected yet：无任务可跑时点它打开
+           「项目任务」（识别 / 新建），不是死路 -->
       <button
         v-else-if="projectName"
         class="titlebar-run-btn"
-        v-tooltip="'运行项目'"
+        v-tooltip="'项目任务'"
         @click.stop="$emit('run-project')"
       >
         <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">

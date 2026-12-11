@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AInput from "@/ui/AInput.vue";
-import { ref, computed, watch } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { vOverlayLayer } from "../directives/overlayLayer";
 import { taskDirectoryKey, useRunConfigs } from "../composables/useRunConfigs";
 import { useRunProcess } from "../composables/useRunProcess";
@@ -264,6 +264,12 @@ function closeDetect() {
   detectedTargets.value = null;
   error.value = "";
 }
+
+// 一个配置都没有时，打开即识别一次：标题栏 ▶ 的兜底入口会走到这里。识别失败/不满意
+// 关掉再开就是重试；识别按钮在弹窗里也一直可用（不是"只有首次探测"）。
+onMounted(() => {
+  if (configs.value.length === 0 && currentWsKey.value) void runDetect();
+});
 
 watch(currentWsKey, closeDetect);
 

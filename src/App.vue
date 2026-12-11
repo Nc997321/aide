@@ -61,7 +61,6 @@ import { useGit } from "./composables/useGit";
 import { useSearchProviders } from "./composables/useSearchProviders";
 import { useProviders } from "./composables/useProviders";
 import { useGitWatcher } from "./composables/useGitWatcher";
-import { useRunProject } from "./composables/useRunProject";
 import { useRunProcess } from "./composables/useRunProcess";
 import { useRunConfigs } from "./composables/useRunConfigs";
 import { useWorkspaceJdk } from "./composables/useWorkspaceJdk";
@@ -302,7 +301,6 @@ let unlistenOpenSessionFromNotification: (() => void) | null = null;
 let unlistenHostOpenFolder: (() => void) | null = null;
 const workbenchHeight = ref(settings.workbenchHeight || Math.floor(window.innerHeight * 0.45));
 const wb = useWorkbenchTerminal();
-const { run: runProject } = useRunProject();
 const { runStates, start: startRunProcess, stop: stopRunProcess, restart: restartRunProcess } = useRunProcess();
 const { configs: runConfigs, activeConfig: activeRunConfig, load: loadRunConfigs, setActive: setActiveRunConfig } = useRunConfigs();
 // 工作区级 JDK 单例：工作区切换时 loadFor 刷新（run 注入 / 提示判定 / 只读展示同源）
@@ -621,12 +619,14 @@ function openMarketplacePanel() {
 
 async function onRunProject(id?: string) {
   // 从下拉行 ▶（带 id）直接跑该配置；主按钮 ▶（无 id）跑当前选中的。多模块可
-  // 并行——启动一个不会停掉另一个。无 active 且无 id 时回退到旧 workbench send。
+  // 并行——启动一个不会停掉另一个。**没有任何配置时主按钮打开「项目任务」**：
+  // 以前回退到旧 workbench send，但无 active 配置时它直接返回——按钮成了死路，
+  // 而「项目任务…」入口又只在"已有配置"的下拉里，用户再也进不去识别界面。
   const cfg = id ? runConfigs.value.find(c => c.id === id) : activeRunConfig.value;
   if (cfg) {
     await startRunProcess(cfg).catch(reportProjectTaskError);
   } else if (!id) {
-    runProject();
+    runConfigsDialogVisible.value = true;
   }
 }
 
