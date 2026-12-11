@@ -709,7 +709,14 @@ const {
 });
 
 // 顶部入口按钮的「磁盘还有更早页」开关（模板里直接读，sessionId 空时 no-op）。
-const canLoadOlder = computed(() => (props.sessionId ? hasMoreOlder(props.sessionId) : false));
+// hasMoreOlder 读的是普通 Map（非响应式）：不借消息变化触发重估的话，hydrate 完成
+// 后按钮永远不会出现——打开尾部页不满一屏的长会话时，既没有滚动条触发上滚取页、
+// 又没有这个入口，历史就彻底翻不上去（2026-12-11 用户实锤）。手机端 ChatView 同款
+// 借力，两边保持同一口径。
+const canLoadOlder = computed(() => {
+  void props.messages.length;
+  return props.sessionId ? hasMoreOlder(props.sessionId) : false;
+});
 
 
 // ── 手动派子会话 + 消息里选中文字的小浮条（子会话设计 §11）──

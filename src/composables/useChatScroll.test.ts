@@ -162,6 +162,130 @@ describe("useChatScroll", () => {
     expect(landing.value).toBe(false);
   });
 
+  // ── 首开补屏（2026-12-11）：尾部页按字节预算取，可能只有一两条 → 不满一屏就没有
+  //    滚动条 → 上滚取页永远不发生。首次打开必须主动往前取，直到撑出滚动条。 ──
+  /** 让补屏的异步链（nextTick → loadOlder → nextTick）排空：微任务之后再放一个宏任务。 */
+  const settleAsync = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  it("首开尾部页不满一屏：自动续取更早页直到撑出滚动条，并保持钉底", async () => {
+    const list = ref<ChatMessage[]>([]);
+    const sid = ref<string | null>("s-fill");
+    // 极简元素桩：scrollHeight 由假 loadOlder 模拟「每页长高 300px」
+    const el = fakeScrollEl({ scrollTop: 0, scrollHeight: 120, clientHeight: 800 });
+    let loads = 0;
+    const { schedule } = syncScheduler();
+    const { scrollEl } = useChatScroll(
+      () => list.value,
+      () => sid.value,
+      {
+        scheduleFrame: schedule,
+        pagination: fakePagination({
+          hasMore: () => loads < 3,
+          loadOlder: async () => {
+            loads += 1;
+            list.value.unshift(...makeMessages(2));
+            el.scrollHeight += 300;
+            return 2;
+          },
+        }),
+      },
+    );
+    scrollEl.value = el;
+    list.value = makeMessages(4); // hydrate：尾部页到齐（内容只有 120px，远不满一屏）
+    await settleAsync();
+    // 120 → 420 → 720 都不满 800；第三页 1020 撑出滚动条即停（不预取第四页）
+    expect(loads).toBe(3);
+    // 撑满那一刻仍钉在最新内容（不是停在刚补进来的旧历史顶上）
+    expect(el.scrollTop).toBe(el.scrollHeight);
+  });
+
+  it("首开已满一屏：不自动取更早页（补屏只在溢出缺失时发生）", async () => {
+    const list = ref<ChatMessage[]>([]);
+    const sid = ref<string | null>("s-fill-full");
+    const el = fakeScrollEl({ scrollTop: 0, scrollHeight: 900, clientHeight: 800 });
+    let loads = 0;
+    const { schedule } = syncScheduler();
+    const { scrollEl } = useChatScroll(
+      () => list.value,
+      () => sid.value,
+      {
+        scheduleFrame: schedule,
+        pagination: fakePagination({
+          hasMore: () => true,
+          loadOlder: async () => {
+            loads += 1;
+            return 2;
+          },
+        }),
+      },
+    );
+    scrollEl.value = el;
+    list.value = makeMessages(4);
+    await settleAsync();
+    expect(loads).toBe(0);
+  });
+
+  it("补屏取到空页（磁盘到头）即停，不连翻", async () => {
+    const list = ref<ChatMessage[]>([]);
+    const sid = ref<string | null>("s-fill-done");
+    const el = fakeScrollEl({ scrollTop: 0, scrollHeight: 120, clientHeight: 800 });
+    let loads = 0;
+    const { schedule } = syncScheduler();
+    const { scrollEl } = useChatScroll(
+      () => list.value,
+      () => sid.value,
+      {
+        scheduleFrame: schedule,
+        pagination: fakePagination({
+          hasMore: () => true,
+          loadOlder: async () => {
+            loads += 1;
+            return 0; // 后端没有更早内容（或读取失败）：如实 0 条
+          },
+        }),
+      },
+    );
+    scrollEl.value = el;
+    list.value = makeMessages(4);
+    await settleAsync();
+    expect(loads).toBe(1);
+  });
+
+  it("切回已有位置记忆：不自动补屏（视口属于用户，只首次打开补）", async () => {
+    const list = ref(makeMessages(10));
+    const sid = ref<string | null>("s-fill-keep");
+    const el = fakeScrollEl({ scrollTop: 300, scrollHeight: 400, clientHeight: 800 });
+    let loads = 0;
+    const { schedule, flush } = manualScheduler();
+    const { scrollEl } = useChatScroll(
+      () => list.value,
+      () => sid.value,
+      {
+        scheduleFrame: schedule,
+        pagination: fakePagination({
+          hasMore: () => true,
+          loadOlder: async () => {
+            loads += 1;
+            return 2;
+          },
+        }),
+      },
+    );
+    scrollEl.value = el;
+    await settleAsync(); // 首开补屏（每页不长高 → 按上限连翻，断言只要求发生过）
+    expect(loads).toBeGreaterThan(0);
+    // 切走再切回：s-other 也是首开（会补屏），settle 后把计数清零，只看切回这一侧
+    sid.value = "s-other";
+    await nextTick();
+    await settleAsync();
+    loads = 0;
+    sid.value = "s-fill-keep";
+    await nextTick();
+    flush(); // 双帧落位
+    await settleAsync();
+    expect(loads).toBe(0);
+  });
+
   it("快速连切会话：前一个在途落位被取消（cancel 被调 + landing 收尾 false）", async () => {
     const list = ref(makeMessages(100));
     const sid = ref<string | null>("s1");

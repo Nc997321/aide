@@ -126,6 +126,10 @@ const DEFAULT_PAGE_BYTES = 256 * 1024;
 const SCROLL_SETTLE_MS = 200;
 /** 骨架取回预取边距：骨架进入视口 ±1.5 屏就取回（不必等它滚进视口才加载）。 */
 const SKELETON_PREFETCH_MARGIN = 1.5;
+/** 首次打开补足一屏的最大页数：每页至少保底 1 条消息，正常 1~3 页就撑满；这个上限
+ *  只防「页都渲染不出高度」的病态会话在打开瞬间连翻十几页。到顶后顶部
+ *  「上方还有更早消息」按钮仍是手动出口（见 ChatPanel 的 canLoadOlder）。 */
+const VIEWPORT_FILL_MAX_PAGES = 6;
 /** 定位高亮脉冲时长：够看清落在哪条，又不至于一直亮着。 */
 const LOCATE_FLASH_MS = 1600;
 /** 定位时「补历史」的最大步数（一步 = 一页或一次骨架取回）。
@@ -679,6 +683,42 @@ export function useChatScroll(
     }
   }
 
+  /** 首次打开（无位置记忆）补足一屏：尾部页按字节预算取，可能只有一两条——
+   *  内容不满一屏时没有滚动条，上滚（唯一的自动取页信号）永远不会发生，顶部按钮
+   *  又依赖响应式借用（2026-12-11 用户实锤「长会话打开只剩最后一条、翻不上去」）。
+   *  所以打开后主动往前取，直到撑出滚动条（保持钉底看最新）或磁盘取完。
+   *  只在「首次打开、钉底」路径调用；有位置记忆的切回不动（视口属于用户）。 */
+  function fillViewportWithOlder(): void {
+    void runViewportFill();
+  }
+
+  async function runViewportFill(): Promise<void> {
+    const fillSid = sessionId();
+    await nextTick(); // 等 hydrate 的消息进 DOM：量到的才是真实内容高度
+    try {
+      for (let i = 0; i < VIEWPORT_FILL_MAX_PAGES; i++) {
+        const el = scrollEl.value;
+        if (!el || !autoScroll.value || sessionId() !== fillSid) return; // 补屏途中切走：别把页补到新会话上
+        // 隐藏面板（clientHeight=0）量不出「一屏」——别按零几何连翻
+        if (el.clientHeight <= 0 || el.scrollHeight > el.clientHeight) return;
+        if (landing.value || loadingOlder.value || restoring.value || expandingLive.value) return;
+        if (!(pagination?.hasMore() ?? false)) return;
+        // 复用 loadingOlder 互斥：补屏在途时 onScroll/骨架取回都不该并发 splice messages
+        loadingOlder.value = true;
+        try {
+          const count = await pagination!.loadOlder(pageBytes);
+          if (count <= 0) return;
+          await nextTick();
+          if (autoScroll.value) scrollToBottom(); // 撑出滚动条那一刻仍停在最新内容
+        } finally {
+          loadingOlder.value = false;
+        }
+      }
+    } finally {
+      scheduleSettle(); // 补进来的页可能超预算：交给结算去释放/预取（与翻页后同一口径）
+    }
+  }
+
   /** 向上加载更早一页 + 视口补偿（scrollTop 保持旧内容位置不跳）。 */
   async function expandOlderAnchored() {
     const el = scrollEl.value;
@@ -1109,9 +1149,10 @@ export function useChatScroll(
         return;
       }
       if (saved === undefined) {
-        // 首次打开（无位置记忆）：钉底看最新
+        // 首次打开（无位置记忆）：钉底看最新 + 不满一屏就补历史（见 runViewportFill）
         autoScroll.value = true;
         scrollToBottom();
+        fillViewportWithOlder();
         return;
       }
       // 切回已有记忆：一次性挂载 + 双帧落位（锚行优先、distBottom 兜底、近底恢复跟随）
@@ -1136,8 +1177,10 @@ export function useChatScroll(
         if (sid) slideLiveWindowToTail(sid);
         if (pin) landScrollAfterMount(pin);
         else {
+          // 首次打开（无位置记忆）：钉底看最新 + 不满一屏就补历史（见 runViewportFill）
           autoScroll.value = true;
           scrollToBottom();
+          fillViewportWithOlder();
         }
       }
     },

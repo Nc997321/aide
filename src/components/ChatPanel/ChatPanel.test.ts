@@ -4,6 +4,7 @@ import { mount, type VueWrapper } from "@vue/test-utils";
 import { nextTick, ref } from "vue";
 import { notePlanDelegation, __resetSubsessionsForTest, useSubsessions } from "@aide/sdk/composables/useSubsessions";
 import { handleChatEvent } from "@aide/sdk/composables/useChatSession/events";
+import { sessionPagination } from "@aide/sdk/composables/useChatSession/state";
 import type { ProviderConfig, ProviderModelMappings } from "@/types";
 
 // ── Tauri（useChatSession 模块级 import 需要）──
@@ -743,6 +744,27 @@ describe("ChatPanel — 输入框草稿按会话自持", () => {
     await wrapper.setProps({ draftBlankKey: "tab-1" });
     await flush();
     expect(ta(wrapper).value).toBe("标签一");
+    wrapper.unmount();
+  });
+});
+
+describe("ChatPanel — 更早历史入口（上方还有更早消息）", () => {
+  afterEach(() => sessionPagination.delete("gate-sid"));
+
+  it("hydrate 后 hasMoreOlder 变 true：按钮随消息变化出现（曾因非响应式 Map 永不出现）", async () => {
+    // 打开瞬间：分页游标还没建（hydrate 在途）——按钮先不显示
+    const wrapper = mount(ChatPanel, { props: baseProps({ sessionId: "gate-sid", messages: [] }) });
+    await flush();
+    expect(wrapper.find(".chat-history-gate").exists()).toBe(false);
+    // hydrate 完成：游标写入普通 Map（非响应式）+ 尾部页消息到齐
+    sessionPagination.set("gate-sid", { tailOffset: 1024 });
+    await wrapper.setProps({
+      messages: [{ id: "m1", role: "assistant", blocks: [{ type: "text", text: "已提交" }], timestamp: 0 }],
+    });
+    await flush();
+    // 桌面端曾漏了「借 messages 变化重估」这一步 → 长会话尾部页不满一屏时既无滚动条
+    // 也无此入口，历史彻底翻不上去（2026-12-11 用户实锤；手机端 ChatView 早有同款修复）
+    expect(wrapper.find(".chat-history-gate").exists()).toBe(true);
     wrapper.unmount();
   });
 });
