@@ -171,6 +171,17 @@ export interface TerminalSuggestionTurn {
   command?: string;
   submittedCommand?: string;
   outcome: "suggested" | "submitted" | "rejected" | "needs_details";
+  /** 已执行命令的退出码（0 = 成功），供模型判断下一步。 */
+  exitCode?: number;
+  /** 已执行命令输出的尾部（前端截断、去控制序列）。 */
+  output?: string;
+}
+
+/** 终端建议的一轮结果：下一条命令 / 完成 / 需要用户补充。 */
+export interface TerminalSuggestionResult {
+  kind: "command" | "done" | "needs_details";
+  command?: string;
+  message?: string;
 }
 
 export const api = {
@@ -190,7 +201,7 @@ export const api = {
   ptySpawnShell(sessionId: string, rows: number, cols: number, cwd: string, shell: string, inputToken?: string): Promise<string> {
     return getTransport().invoke("pty_spawn_shell", { sessionId, rows, cols, cwd, shell, inputToken });
   },
-  ptySuggestCommand(conversation: string, turnId: number, shell: string, request: string, history: TerminalSuggestionTurn[], remoteOs?: string): Promise<string> {
+  ptySuggestCommand(conversation: string, turnId: number, shell: string, request: string, history: TerminalSuggestionTurn[], remoteOs?: string): Promise<TerminalSuggestionResult> {
     return getTransport().invoke("pty_suggest_command", { conversation, turnId, shell, request, history, remoteOs });
   },
   ptyCloseSuggestions(conversation: string): Promise<void> {

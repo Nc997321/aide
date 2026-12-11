@@ -38,9 +38,7 @@ const { chatPaneWidth, chatPaneLeft } = useChatPaneWidth();
 // 水平方向对齐聚焦聊天窗（chatPaneLeft/Width）；未测得时兜底整窗 10px 边距。
 const WORKBENCH_TOP = "50px";
 const pillStyle = computed(() => {
-  const hasPendingCommand = wb.inlineRequest.value?.sessionId === wb.activeId.value;
-  const height = hasPendingCommand ? Math.max(props.height, 180) : props.height;
-  const base = { height: height + "px", top: WORKBENCH_TOP };
+  const base = { height: props.height + "px", top: WORKBENCH_TOP };
   if (chatPaneWidth.value > 0) {
     return { ...base, left: `${chatPaneLeft.value}px`, width: `${chatPaneWidth.value}px` };
   }
@@ -142,17 +140,10 @@ function onResizeStart(e: MouseEvent) {
           <div class="workbench-exited__title">Shell 已退出</div>
           <div class="workbench-exited__hint">按 Enter 或点击重启</div>
         </div>
+        <div v-if="wb.activeTask.value" class="wb-task-layer">
+          <TerminalCommandBar :task="wb.activeTask.value" />
+        </div>
       </div>
-      <template v-for="block in wb.inlineBlocks" :key="block.id">
-        <Teleport v-if="block.target" :to="block.target">
-          <TerminalCommandBar
-            :session-id="block.sessionId"
-            :block-id="block.id"
-            :initial-request="block.text"
-            :actionable="wb.visible.value && wb.activeId.value === block.sessionId && !wb.activeExited.value && wb.inlineRequest.value === block"
-          />
-        </Teleport>
-      </template>
       <div class="workbench-resize-handle" @mousedown="onResizeStart" v-tooltip="'拖动调整高度'"></div>
     </div>
   </div>
@@ -343,6 +334,20 @@ function onResizeStart(e: MouseEvent) {
 .wb-term-pane .xterm-viewport { scrollbar-width: thin; scrollbar-color: var(--aide-surface-default) transparent; }
 .wb-term-pane .xterm-viewport::-webkit-scrollbar { width: 6px; }
 .wb-term-pane .xterm-viewport::-webkit-scrollbar-thumb { background: var(--aide-surface-default); border-radius: 3px; }
+
+/* ── Terminal task card（建议长在提示符上） ── */
+
+.wb-task-layer {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+.wb-task-layer > * { pointer-events: auto; }
 
 /* ── Shell exited overlay ── */
 

@@ -43,13 +43,27 @@ function mockCli() {
 
 it("reuses only the matching terminal and restores history after a configuration change", async () => {
   mockCli();
-  const history = [{ id: 1, request: command.request, command: "ls", outcome: "submitted", submittedCommand: "ls -a" }];
+  const history = [{
+    id: 1,
+    request: command.request,
+    command: "ls",
+    outcome: "submitted",
+    submittedCommand: "ls -a",
+    exitCode: 0,
+    output: "total 0",
+  }];
   await expect(suggestTerminalCommand(command)).resolves.toBe("ls");
   await suggestTerminalCommand({ ...command, conversation: "terminal-b" });
   await suggestTerminalCommand({ ...command, turn_id: 2, history });
   expect(query).toHaveBeenCalledTimes(2);
   expect(JSON.parse(prompts[0][1])).toMatchObject({
-    previousOutcomes: [{ id: 1, outcome: "submitted", submittedCommand: "ls -a" }],
+    previousOutcomes: [{
+      id: 1,
+      outcome: "submitted",
+      submittedCommand: "ls -a",
+      exitCode: 0,
+      output: "total 0",
+    }],
   });
   expect(JSON.parse(prompts[0][1])).not.toHaveProperty("history");
   await suggestTerminalCommand({ ...command, turn_id: 3, history, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "fast-model" } });

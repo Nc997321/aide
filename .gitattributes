@@ -1,1 +1,4 @@
 scripts/*.sh text eol=lf
+# Shell hooks are injected into bash/zsh and read by include_str!; CRLF would
+# break them on Windows checkouts.
+src-tauri/crates/aide-core/src/terminal_input/* text eol=lf

@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>终端命令卡 · 新交互原型</title>
+<style>
+  :root {
+    --bg-deep: #141218;
+    --bg-base: #1a1820;
+    --bg-raised: #221f29;
+    --surface: #292631;
+    --surface-hover: #322e3c;
+    --surface-active: #3d3848;
+    --text: #ece5db;
+    --text-2: #b3aa9c;
+    --text-3: #7d7568;
+    --accent: #d9ab78;
+    --success: #8bc48a;
+    --warning: #e8c374;
+    --danger: #e87070;
+    --info: #7eb8d8;
+    --border: rgba(255, 214, 160, .09);
+    --border-strong: rgba(255, 220, 175, .16);
+    --radius-sm: 6px;
+    --radius-md: 9px;
+    --radius-lg: 13px;
+    --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #0e0c11;
+    color: var(--text);
+    font-family: var(--sans);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .proto-bar {
+    width: min(940px, 96vw);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 2px 12px;
+    flex-wrap: wrap;
+  }
+
+  .proto-title { font-size: 13px; color: var(--text); letter-spacing: .02em; }
+  .proto-sub { margin-top: 4px; font-size: 11.5px; color: var(--text-3); }
+
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  .chip {
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-2);
+    font: 12px var(--sans);
+    cursor: pointer;
+  }
+  .chip:hover { background: var(--surface); color: var(--text); }
+  .chip.is-on { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+
+  .stage { flex: 1; display: flex; justify-content: center; padding: 0 0 28px; }
+
+  .term-window {
+    width: min(940px, 96vw);
+    height: min(680px, 80vh);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    box-shadow: 0 18px 56px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .3);
+  }
+
+  .term-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 8px;
+    background: var(--bg-base);
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    padding: 4px 12px;
+    border-radius: var(--radius-sm);
+    font: 12px var(--sans);
+    color: var(--text-2);
+    background: var(--surface);
+  }
+  .tab.is-active { color: var(--text); background: var(--surface-active); }
+  .tab-add {
+    width: 24px; height: 24px;
+    border: none; background: none;
+    color: var(--text-3); font-size: 15px;
+    border-radius: var(--radius-sm); cursor: pointer;
+  }
+  .tab-add:hover { background: var(--surface); color: var(--text); }
+
+  .term-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 16px 20px;
+    font: 12.5px/1.55 var(--mono);
+    color: var(--text);
+    scrollbar-width: thin;
+  }
+
+  .term-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ps1 { color: var(--success); }
+  .path { color: var(--info); }
+  .muted { color: var(--text-3); }
+  .typed { color: var(--text); }
+  .dim { color: var(--text-3); }
+  .error { color: var(--danger); }
+  .ok { color: var(--success); }
+  .warn { color: var(--warning); }
+
+  /* ---- 建议卡：长在提示符上 ---- */
+  .suggest-card {
+    margin: 6px 0 2px;
+    padding: 8px 12px 9px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .34), 0 1px 4px rgba(0, 0, 0, .22);
+  }
+
+  .suggest-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    color: var(--accent);
+    font: 11px var(--sans);
+  }
+
+  .suggest-line {
+    display: flex;
+    align-items: baseline;
+    font: 12.5px/1.6 var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .suggest-line .prompt-prefix { flex: none; white-space: pre; }
+  .suggest-line code { color: var(--text); overflow-wrap: anywhere; }
+
+  .suggest-line input {
+    flex: 1;
+    min-width: 0;
+    margin-left: 1px;
+    padding: 0 6px;
+    height: 24px;
+    background: var(--bg-deep);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    font: 12.5px var(--mono);
+    outline: none;
+  }
+  .suggest-line input:focus { border-color: var(--accent); }
+
+  .suggest-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .btn {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text);
+    font: 12px var(--sans);
+    cursor: pointer;
+  }
+  .btn:hover { background: var(--surface); }
+  .btn.primary { background: var(--surface-active); }
+  .btn.primary:hover { background: var(--surface-hover); }
+
+  /* ---- 执行中状态 ---- */
+  .status-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 2px;
+    color: var(--text-3);
+    font: 11.5px var(--sans);
+  }
+  .dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--text-3);
+    animation: pulse 1s infinite ease-in-out;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: .25; }
+    50% { opacity: 1; }
+  }
+
+  /* ---- 等待输入 ---- */
+  .wait-bar {
+    margin: 6px 0 2px;
+    padding: 8px 12px 9px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .wait-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--info);
+    font: 11.5px var(--sans);
+  }
+  .wait-hint {
+    margin-top: 4px;
+    color: var(--text-2);
+    font: 11.5px/1.6 var(--sans);
+  }
+  .wait-hint .demo {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--info);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .wait-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+
+  /* ---- 需要补充信息 ---- */
+  .needs-card {
+    margin: 6px 0;
+    padding: 9px 12px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .needs-label { margin-bottom: 5px; color: var(--accent); font: 11px var(--sans); }
+  .needs-message {
+    color: var(--text-2);
+    font: 12px/1.65 var(--sans);
+    white-space: pre-wrap;
+  }
+  .needs-note {
+    margin-top: 7px;
+    padding-top: 7px;
+    border-top: 1px solid var(--border);
+    color: var(--text-3);
+    font: 11px var(--sans);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dot { animation: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="proto-bar">
+    <div>
+      <div class="proto-title">终端命令卡 · 新交互原型</div>
+      <div class="proto-sub">建议直接长在提示符上，允许后原地执行 · 每条命令都要手动允许 · 失败后 AI 看输出换下一条</div>
+    </div>
+    <nav class="chips" id="scenarios">
+      <button class="chip is-on" type="button" data-scenario="retry">失败后重试</button>
+      <button class="chip" type="button" data-scenario="waiting">等待输入</button>
+      <button class="chip" type="button" data-scenario="needs">需要补充信息</button>
+      <button class="chip" type="button" data-act="replay">重播</button>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <section class="term-window" aria-label="终端演示">
+      <div class="term-tabs">
+        <div class="tab is-active">终端</div>
+        <button class="tab-add" type="button" aria-label="新建终端">+</button>
+      </div>
+      <div class="term-body" id="term">
+        <div id="lines"></div>
+        <div id="bottom"></div>
+      </div>
+    </section>
+  </main>
+
+<script>
+(() => {
+  const TERM = document.getElementById("term");
+  const linesEl = document.getElementById("lines");
+  const bottomEl = document.getElementById("bottom");
+
+  let gen = 0;
+  let timers = [];
+  let state = null;
+  let current = "retry";
+
+  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+
+  function later(ms, fn) {
+    const g = gen;
+    const t = setTimeout(() => { if (g === gen) fn(); }, ms);
+    timers.push(t);
+  }
+
+  function clearTimers() {
+    gen += 1;
+    timers.forEach(clearTimeout);
+    timers = [];
+  }
+
+  const PROMPT_PREFIX =
+    '<span class="ps1">heaven@qwe</span><span class="muted">:</span>'
+    + '<span class="path">~/programs/agri-ai-agent</span><span class="muted">$ </span>';
+
+  function promptLine(typed) {
+    return '<div class="term-line">' + PROMPT_PREFIX
+      + (typed ? '<span class="typed">' + escapeHtml(typed) + '</span>' : '')
+      + '</div>';
+  }
+
+  function addLine(html) {
+    linesEl.insertAdjacentHTML("beforeend", html);
+    scrollBottom();
+  }
+
+  function addOutput(text, cls) {
+    addLine('<div class="term-line ' + (cls || "") + '">' + escapeHtml(text) + '</div>');
+  }
+
+  function setBottom(html) {
+    bottomEl.innerHTML = html;
+    bindBottom();
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    TERM.scrollTop = TERM.scrollHeight;
+  }
+
+  // ---- 底部状态渲染 ----
+
+  function renderBottom() {
+    if (!state) return;
+
+    if (state.phase === "generating") {
+      setBottom('<div class="status-row" role="status"><span class="dot"></span>'
+        + (state.generatingNext ? "正在根据输出生成下一条命令…" : "正在生成命令…")
+        + '</div>');
+      return;
+    }
+
+    if (state.phase === "review") {
+      setBottom(reviewCard());
+      return;
+    }
+
+    if (state.phase === "waiting") {
+      setBottom(waitBar());
+      return;
+    }
+
+    setBottom("");
+  }
+
+  function reviewCard() {
+    if (state.editing) {
+      return '<section class="suggest-card" aria-label="AI 建议命令">'
+        + '<div class="suggest-label">AI 建议</div>'
+        + '<div class="suggest-line"><span class="prompt-prefix">' + PROMPT_PREFIX + '</span>'
+        + '<input id="edit-input" spellcheck="false" aria-label="修改命令" value="' + escapeHtml(state.draft) + '"></div>'
+        + '<div class="suggest-actions">'
+        + '<button class="btn primary" type="button" data-act="allow">允许</button>'
+        + '<button class="btn" type="button" data-act="cancel-edit">取消</button>'
+        + '</div></section>';
+    }
+    return '<section class="suggest-card" aria-label="AI 建议命令">'
+      + '<div class="suggest-label">AI 建议</div>'
+      + '<div class="suggest-line"><span class="prompt-prefix">' + PROMPT_PREFIX + '</span>'
+      + '<code>' + escapeHtml(state.cmd) + '</code></div>'
+      + '<div class="suggest-actions">'
+      + '<button class="btn primary" type="button" data-act="allow">允许</button>'
+      + '<button class="btn" type="button" data-act="edit">修改</button>'
+      + '<button class="btn" type="button" data-act="reject">拒绝</button>'
+      + '</div></section>';
+  }
+
+  function waitBar() {
+    return '<section class="wait-bar" aria-label="等待终端输入">'
+      + '<div class="wait-main"><span class="dot"></span>等待你的输入</div>'
+      + '<div class="wait-hint">命令在等你在终端里输入（比如 sudo 密码），输入完成后它会自动继续。'
+      + '<button class="demo" type="button" data-act="demo-input">（原型演示：模拟输入完成）</button></div>'
+      + '<div class="wait-actions"><button class="btn" type="button" data-act="stop">停止</button></div>'
+      + '</section>';
+  }
+
+  function bindBottom() {
+    bottomEl.querySelectorAll("[data-act]").forEach((btn) => {
+      btn.addEventListener("click", () => handleAction(btn.dataset.act));
+    });
+
+    const input = bottomEl.querySelector("#edit-input");
+    if (input) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.addEventListener("input", (e) => { state.draft = e.target.value; });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); handleAction("allow"); }
+        if (e.key === "Escape") { e.preventDefault(); state.editing = false; renderBottom(); }
+      });
+    }
+  }
+
+  // ---- 动作 ----
+
+  function handleAction(act) {
+    if (!state) return;
+
+    if (act === "edit") {
+      state.editing = true;
+      state.draft = state.cmd;
+      renderBottom();
+      return;
+    }
+
+    if (act === "cancel-edit") {
+      state.editing = false;
+      renderBottom();
+      return;
+    }
+
+    if (act === "reject") {
+      if (state.phase !== "review") return;
+      state.editing = false;
+      state.phase = "done";
+      addLine('<div class="term-line dim">已拒绝，未执行命令</div>');
+      addLine(promptLine(""));
+      renderBottom();
+      return;
+    }
+
+    if (act === "stop") {
+      if (state.phase !== "waiting") return;
+      state.phase = "done";
+      addLine('<div class="term-line dim">^C</div>');
+      addLine(promptLine(""));
+      renderBottom();
+      return;
+    }
+
+    if (act === "demo-input") {
+      if (state.phase !== "waiting") return;
+      state.phase = "running";
+      renderBottom();
+      later(320, () => addOutput("Reading package lists... Done", "dim"));
+      later(900, () => {
+        addOutput("正在设置 nacos (2.4.3) ...", "dim");
+        addOutput("nacos 安装完成", "ok");
+        addLine('<div class="term-line ok">✓ 任务完成</div>');
+        addLine(promptLine(""));
+        state.phase = "done";
+        renderBottom();
+      });
+      return;
+    }
+
+    if (act === "allow") {
+      if (state.phase !== "review") return;
+      if (state.editing) {
+        const next = state.draft.trim();
+        if (next) state.cmd = next;
+        state.editing = false;
+      }
+      // 建议卡原地变成真正的命令行：同一个位置，命令开始执行。
+      addLine(promptLine(state.cmd));
+      state.phase = "running";
+      renderBottom();
+      runAttempt();
+    }
+  }
+
+  // ---- 场景执行 ----
+
+  function runAttempt() {
+    if (state.kind === "apt-fail") {
+      later(140, () => addOutput("Reading package lists... Done", "dim"));
+      later(380, () => addOutput("Building dependency tree... Done", "dim"));
+      later(820, () => {
+        addOutput("E: Unable to locate package nacos", "error");
+        state.phase = "generating";
+        state.generatingNext = true;
+        renderBottom();
+      });
+      later(1900, () => {
+        state.phase = "review";
+        state.generatingNext = false;
+        state.cmd = "sudo docker run -d --name nacos -e MODE=standalone -p 8848:8848 nacos/nacos-server:v2.4.3";
+        state.kind = "docker-ok";
+        renderBottom();
+      });
+      return;
+    }
+
+    if (state.kind === "docker-ok") {
+      later(160, () => addOutput("Unable to find image 'nacos/nacos-server:v2.4.3' locally", "dim"));
+      later(480, () => addOutput("v2.4.3: Pulling from nacos/nacos-server", "dim"));
+      later(1200, () => {
+        addOutput("Status: Downloaded newer image for nacos/nacos-server:v2.4.3", "dim");
+        addOutput("9d2c0f1e6a5b8c7d4e3f2a1b", "dim");
+        addLine('<div class="term-line ok">✓ 任务完成 · 容器 nacos 已启动，控制台 http://localhost:8848/nacos</div>');
+        addLine(promptLine(""));
+        state.phase = "done";
+        renderBottom();
+      });
+      return;
+    }
+
+    if (state.kind === "password") {
+      later(500, () => addOutput("[sudo] password for heaven:", "warn"));
+      later(900, () => {
+        state.phase = "waiting";
+        renderBottom();
+      });
+    }
+  }
+
+  // ---- 场景入口 ----
+
+  function startScenario(name) {
+    clearTimers();
+    current = name;
+    state = {
+      scenario: name,
+      phase: "generating",
+      generatingNext: false,
+      cmd: "",
+      draft: "",
+      editing: false,
+      kind: "",
+    };
+    linesEl.innerHTML = "";
+    bottomEl.innerHTML = "";
+
+    if (name === "retry" || name === "waiting") {
+      addLine(promptLine("使用apt安装nacos"));
+    } else {
+      addLine(promptLine("安装nacos"));
+    }
+    renderBottom();
+
+    later(700, () => {
+      if (name === "needs") {
+        state.phase = "done";
+        addLine('<section class="needs-card" aria-label="需要补充信息">'
+          + '<div class="needs-label">AI 需要你补充信息</div>'
+          + '<div class="needs-message">apt 源里没有 nacos 这个包。\n'
+          + '可以用 Docker 运行官方镜像，也可以下载发行版手动部署——你想用哪种？</div>'
+          + '<div class="needs-note">没有可执行的命令，循环停在这里等你——拒绝它，或补一句话继续。</div>'
+          + '</section>');
+        addLine(promptLine(""));
+        renderBottom();
+        return;
+      }
+      state.phase = "review";
+      state.cmd = "sudo apt install nacos";
+      state.kind = name === "waiting" ? "password" : "apt-fail";
+      renderBottom();
+    });
+
+    document.querySelectorAll("#scenarios .chip[data-scenario]").forEach((chip) => {
+      chip.classList.toggle("is-on", chip.dataset.scenario === name);
+    });
+  }
+
+  document.getElementById("scenarios").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.act === "replay") {
+      startScenario(current);
+      return;
+    }
+    if (btn.dataset.scenario) startScenario(btn.dataset.scenario);
+  });
+
+  // 原型预览用：?scenario=needs 直接进入某场景，?autoplay=N 自动点 N 次「允许」。
+  const params = new URLSearchParams(location.search);
+  const initial = ["retry", "waiting", "needs"].includes(params.get("scenario"))
+    ? params.get("scenario")
+    : "retry";
+  startScenario(initial);
+
+  const autoplay = Number(params.get("autoplay")) || 0;
+  if (autoplay > 0) {
+    let clicked = 0;
+    const clickWhenReady = () => {
+      const allow = bottomEl.querySelector('[data-act="allow"]');
+      if (allow && clicked < autoplay) {
+        clicked += 1;
+        allow.click();
+        setTimeout(clickWhenReady, 300);
+      } else {
+        setTimeout(clickWhenReady, 50);
+      }
+    };
+    setTimeout(clickWhenReady, 900);
+  }
+})();
+</script>
+</body>
+</html>

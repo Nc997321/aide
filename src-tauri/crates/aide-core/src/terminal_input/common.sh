@@ -28,3 +28,13 @@ __aide_render_prose() {
         unset __aide_prose_line __aide_prose_payload
     fi
 }
+
+# Emit the previous command's exit status as a hidden OSC frame before the
+# prompt. The frontend uses it to know when an approved command finished and
+# whether it succeeded. Run first in the prompt hook so a user hook cannot
+# overwrite $?; return the status so later hooks still see it.
+__aide_emit_exit() {
+    local __aide_code=$?
+    printf '\033]633;AideExit;__AIDE_INPUT_TOKEN__;%d\007' "$__aide_code"
+    return "$__aide_code"
+}

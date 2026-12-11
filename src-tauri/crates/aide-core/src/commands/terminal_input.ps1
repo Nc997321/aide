@@ -16,6 +16,17 @@ function ssh {
         & $sshProgram.Source @args
     }
 }
+# Report the previous command's status as a hidden OSC frame before each prompt.
+# Aide's terminal uses it to continue after an approved command finishes.
+$global:__aideOriginalPrompt = $function:prompt
+function global:prompt {
+    $aideOk = $?
+    $aideNative = $LASTEXITCODE
+    $aideCode = if ($aideOk) { 0 } elseif ($null -ne $aideNative -and $aideNative -ne 0) { [int]$aideNative } else { 1 }
+    [Console]::Write("$([char]27)]633;AideExit;$aideInputToken;$aideCode$([char]7)")
+    if ($global:__aideOriginalPrompt) { & $global:__aideOriginalPrompt }
+}
+
 if (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue) {
     $aideEnter = {
         param($key, $arg)

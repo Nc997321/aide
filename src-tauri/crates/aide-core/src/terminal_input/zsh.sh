@@ -5,7 +5,8 @@ __aide_zle_submit() {
     zle .accept-line
 }
 
-precmd_functions+=(__aide_render_prose)
+# __aide_emit_exit goes first: it must read $? before user hooks can change it.
+precmd_functions=(__aide_emit_exit "${precmd_functions[@]}" __aide_render_prose)
 zle -N __aide_zle_submit
 for __aide_keymap in emacs viins vicmd; do
     bindkey -M "$__aide_keymap" '^M' __aide_zle_submit
