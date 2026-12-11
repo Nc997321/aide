@@ -271,20 +271,20 @@ const nodePadding = computed(() =>
         v-if="node.is_dir"
         class="node-icon node-icon--folder"
         :class="{ open: isExpanded() }"
-        width="15" height="15" viewBox="0 0 24 24" fill="none"
+        width="16" height="16" viewBox="0 0 24 24" fill="none"
       >
         <path
           v-if="isExpanded()"
           d="M5 19h14c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2h-6.6L10 5H5C3.9 5 3 5.9 3 7v10c0 1.1.9 2 2 2zM3 17l3-8h16l-3 8H3z"
-          stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"
+          stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
         />
         <path
           v-else
           d="M3 7c0-1.1.9-2 2-2h4.6L12 7h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2V7z"
-          stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"
+          stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
         />
       </svg>
-      <FileTypeIcon v-else class="node-icon node-icon--file" :name="node.name" :size="15" />
+      <FileTypeIcon v-else class="node-icon node-icon--file" :name="node.name" :size="16" />
 
       <!-- Name -->
       <span ref="nameEl" class="node-name">{{ node.name }}</span>

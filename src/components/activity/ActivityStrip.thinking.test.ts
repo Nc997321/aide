@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
-
-vi.mock("./ThinkingMark.vue", () => ({ default: { name: "ThinkingMark", template: "<span class='tm-stub' />" } }));
 
 import ActivityStrip from "./ActivityStrip.vue";
 

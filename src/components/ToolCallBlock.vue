@@ -9,9 +9,10 @@ import { isChangeTool } from "@/utils/blockSegments";
 import { estimateDiffHeight } from "@/utils/diffHeight";
 import { buildDiffRows, peekDiffWindow } from "@/utils/diffRows";
 import { diffNotice } from "@/utils/diffNotice";
-import { previewToolResult, summarizeToolInput, toolDisplayName } from "@/utils/toolSummary";
+import { previewToolResult, summarizeToolInput, toolDisplayName, toolFilePath } from "@/utils/toolSummary";
 import { narrate } from "@aide/sdk/utils/narration";
 import NarrationIcon from "./narration/NarrationIcon.vue";
+import FileTypeIcon from "./FileTypeIcon.vue";
 import NarrationText from "./narration/NarrationText.vue";
 import { readRangeLabel } from "@aide/sdk/utils/lspRelay";
 import { truncatedLabel } from "@/utils/messageBytes";
@@ -155,6 +156,12 @@ const inputSummary = computed(() => summarizeToolInput(props.block.name, props.b
  *  @引用）仍是「名字 + 摘要」——那是附件，不是 agent 在做事。 */
 const narration = computed(() => narrate([props.block]));
 
+/** 行首图标：单文件类工具（读取 / 修改）直接用目标文件的类型图标——ts / java / md
+ *  一眼可分；其余工具、以及 `@目录` 合成卡（不是文件）保持按动作分类的旁白图标。 */
+const fileTarget = computed(() =>
+  props.block.isDir ? null : toolFilePath(props.block.name, props.block.input),
+);
+
 /** 图标状态色：在跑 → accent；被拒 → warning；失败 → danger。 */
 const iconState = computed(() =>
   props.block.isPending ? "run" : denial.value ? "deny" : props.block.isError ? "err" : "",
@@ -187,7 +194,10 @@ const readRange = computed(() =>
       @click="!inlineChange && (expanded = !expanded)"
     >
       <template v-if="asLine">
-        <span :class="['ti-icon', iconState && `ti-icon--${iconState}`]"><NarrationIcon :name="narration.icon" /></span>
+        <span :class="['ti-icon', iconState && `ti-icon--${iconState}`]">
+          <FileTypeIcon v-if="fileTarget" :name="fileTarget" :size="14" />
+          <NarrationIcon v-else :name="narration.icon" />
+        </span>
         <NarrationText class="ti-narr" :segs="narration.segs" :live="narration.live" v-tooltip="inputSummary" />
       </template>
       <template v-else>

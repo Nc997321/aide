@@ -26,11 +26,23 @@ export function toolDisplayName(name: string): string {
   return TOOL_DISPLAY_NAMES[name] ?? name;
 }
 
+/**
+ * 单文件类工具的目标文件：Read / Write / Edit / MultiEdit 用 file_path，
+ * NotebookRead / NotebookEdit 用 notebook_path。其余工具（含 `@目录` 合成卡）返回 null。
+ * 工具行的行首图标按它取文件类型图标；摘要文案也复用它。
+ */
+export function toolFilePath(name: string, input: unknown): string | null {
+  const record = (input ?? {}) as Record<string, unknown>;
+  if (name === "NotebookRead" || name === "NotebookEdit") return str(record.notebook_path) || null;
+  if (["Read", "Write", "Edit", "MultiEdit"].includes(name)) return str(record.file_path) || null;
+  return null;
+}
+
 export function summarizeToolInput(name: string, input: unknown): string {
   const record = (input ?? {}) as Record<string, unknown>;
   if (name === "Bash") return String(record.command ?? "");
-  if (["Read", "Write", "Edit"].includes(name)) return String(record.file_path ?? "");
-  if (name === "NotebookEdit") return str(record.notebook_path);
+  const file = toolFilePath(name, input);
+  if (file) return file;
   if (name === "Grep" && str(record.pattern)) {
     const scope = str(record.path) || str(record.glob) || (str(record.type) && `*.${str(record.type)}`);
     return scope ? `"${str(record.pattern)}" in ${scope}` : `"${str(record.pattern)}"`;

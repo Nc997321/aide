@@ -38,7 +38,7 @@ function splitPath(p: string): { dir: string; name: string } {
         @click="props.openDiff(row)"
       >
         <span class="cfl-status" :class="`status-${row.status || 'M'}`">{{ row.status || 'M' }}</span>
-        <FileTypeIcon class="cfl-icon" :name="row.path" :size="14" />
+        <FileTypeIcon class="cfl-icon" :name="row.path" :size="15" />
         <span class="cfl-name">
           <span v-if="splitPath(row.path).dir" class="cfl-dir">{{ splitPath(row.path).dir }}</span>{{ splitPath(row.path).name }}
         </span>

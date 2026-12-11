@@ -83,8 +83,10 @@ export const smokyPinkGlass: ThemeTokens = {
   syntaxKeyword: "#A77872",
   syntaxNumber: "#6D7FB8",
 
-  logoSpectrum: "conic-gradient(from 0deg, #fae586, #fab877, #f34aa0, #f655db, #eb5cf7, #5deafa, #8ffdfa, #fae586)",
-  logoStreak: "conic-gradient(from 0deg, transparent 0 58%, rgba(255,255,255,.25) 70%, #ffffff 80%, #ffe0a6 84%, transparent 92%)",
-  logoGlowWarm: "rgba(243,74,160,.45)",
-  logoGlowCool: "rgba(93,234,250,.7)",
+  iconBlue: "#3f6fbf",
+  iconCyan: "#2f8a99",
+  iconIndigo: "#6a5fb0",
+
+  logoBase: "#a2949b",
+  logoFlow: "#b4696b",
 };

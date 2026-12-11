@@ -99,14 +99,21 @@ export interface ThemeTokens {
   /** 后门：应用根层环境场景图（画在面板后面）；普通主题 "none" */
   ambientScene: string;
 
-  // ── 「正在思考」的 A 字光带（ThinkingMark）──
-  // 颜色取自 Aide 图标里那条光带本身（是 logo 的画，不随主题的 UI 配色变）；各主题目前给同一组值，
-  // 浅色主题需要时可以单独调辉光。
-  /** 沿光带流转的色谱（金→橙→粉→品红→紫→青，一整圈的圆锥渐变） */
-  logoSpectrum: string;
-  /** 沿光带跑的那道白光（圆锥渐变，只占一小段，其余透明） */
-  logoStreak: string;
-  /** 光带外圈辉光的两端（暖 / 冷，一明一暗之间来回） */
-  logoGlowWarm: string;
-  logoGlowCool: string;
+  // ── 文件类型图标的语言色（utils/fileIcons.ts）──
+  // 同一种语言在各主题保持同一色相、按主题调明度，免得四种蓝挤在一个 info 上。
+  // TS 宝蓝 / Go 青 / C++ 靛紫；Python 继续用 info 天蓝，其余语言借用语义色。
+  /** 宝蓝：TypeScript 系 */
+  iconBlue: string;
+  /** 青：Go */
+  iconCyan: string;
+  /** 靛紫：C++ 系 */
+  iconIndigo: string;
+
+  // ── 「正在思考」的 A 字轮廓（ThinkingMark）──
+  // 形状是品牌，颜色跟主题走：底色取主题的中性灰（暗主题偏深、浅主题偏浅），
+  // 流光取主题强调色系（暗主题提亮、浅主题压深），换主题时流光跟着变。
+  /** A 字轮廓的静态描边 */
+  logoBase: string;
+  /** 沿轮廓跑的那段流光 */
+  logoFlow: string;
 }

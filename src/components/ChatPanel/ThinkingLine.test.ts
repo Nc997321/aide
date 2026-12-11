@@ -2,9 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 
-// 光带图是 vite 公共资源，jsdom 下导入会崩，标记组件换成占位
-vi.mock("../activity/ThinkingMark.vue", () => ({ default: { name: "ThinkingMark", template: "<span class='tm-stub' />" } }));
-
 import ThinkingLine from "./ThinkingLine.vue";
 
 const on = (w: ReturnType<typeof mount>) => w.find(".tline-row").classes().includes("tline-row--on");

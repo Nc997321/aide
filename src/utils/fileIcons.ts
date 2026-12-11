@@ -1,32 +1,40 @@
 /**
- * 文件类型图标（SVG path + 语义色），从 TreeNodeItem 抽出的共享定义——
- * 文件树、变更列表、输入框「文件引用芯片」与知识库目录树（KbNodeIcon）共用，
- * 改图标只需动这一处。颜色全部走 --aide-* 语义 token。
+ * 文件类型图标（SVG + 语义色），文件树、变更列表、输入框「文件引用芯片」与
+ * 知识库目录树（KbNodeIcon）共用，改图标只需动这一处。颜色全部走 --aide-* token。
  *
- * 两种画法：
- * - 徽标（`badge`）：16 格画布上的实心圆角色块 + bg-deep 反色描边字形，
- *   代码 / 文档类文件用它。字母不用字体排（各平台字体不一、细节糊），
- *   而是下面 LETTERS 里的描边字形，与知识库的 Markdown「M」同一笔法。
- * - 图形（`path`）：24 格画布的实心剪影，配置 / 资源类文件用它。
+ * 画法统一成一种：16 格画布上的**裸描边**，没有底板、没有实心剪影（2026-12-11）。
+ * 一列文件更安静，也不会和文字抢注意力。
+ * - 字母：不用字体排（各平台字体不一、细节糊），而是下面 LETTERS 里的描边字形；
+ *   字母按 LETTER_SCALE 光学放大，否则 4×6 的字格在 16px 下偏小。
+ * - 符号：只取「几何形状本来简单」的（{ }、尖括号、#、V、圆柱、盾牌…）；
+ *   插画式 logo（Python 双蛇、Java 咖啡杯、Rust 齿轮）压到 16px 会糊成色团，一律退回字母。
+ *
+ * 语言色相按语言钉死（TS 宝蓝 / Go 青 / C++ 靛紫 / Python 天蓝），同色相跨主题只调明度；
+ * Agent 相关文件（CLAUDE.md / AGENTS.md / SKILL.md / rules）用 agentAccent，一眼能和普通文档分开。
  */
 
-export interface BadgeStroke {
+export interface GlyphStroke {
   d: string;
   /** 在 16 格画布上的平移 */
   dx: number;
   dy: number;
 }
 
-export interface FileIconDef {
-  color: string;
-  /** 图形图标的 path（24 格）；有 badge 时不用。 */
-  path: string;
-  /** 徽标字形，渲染见 FileTypeIcon.vue。 */
-  badge?: { strokes: BadgeStroke[]; width: number };
+export interface GlyphDef {
+  strokes: GlyphStroke[];
+  /** 笔宽（16 格单位） */
+  width: number;
+  /** 光学放大倍数，围绕画布中心缩放（含笔宽）；符号按最终尺寸画，不用再放。 */
+  scale?: number;
+  /** 实心符号（Vue 的 V）：填充 currentColor、不描边 */
+  filled?: boolean;
 }
 
-/** 徽标色块（16 格）：与 KbNodeIcon 原样一致。 */
-export const BADGE_TILE = { x: 1.5, y: 1.5, size: 13, rx: 3.5 } as const;
+export interface FileIconDef {
+  color: string;
+  /** 裸字形（16 格），渲染见 FileTypeIcon.vue。 */
+  glyph: GlyphDef;
+}
 
 /** 描边字母，字格 4×6（x 0..4，y 0..6）。 */
 const LETTERS: Record<string, string> = {
@@ -57,32 +65,153 @@ const LETTER_W = 4;
 const LETTER_H = 6;
 const LETTER_GAP = 1.6;
 
-/** 字母徽标：≤2 个字母，水平居中排进色块。单字母沿用知识库 1.7 笔宽，双字母收细。 */
-function badge(label: string, color: string): FileIconDef {
+/** 字母在 4×6 字格里偏小：放 1.25，裸字形才和符号、文字大小对齐。 */
+const LETTER_SCALE = 1.25;
+
+/** 字母字形：≤2 个字母，水平居中排进 16 格。单字母 1.7 笔宽，双字母收细。 */
+function letters(label: string, color: string): FileIconDef {
   const chars = [...label];
   const total = chars.length * LETTER_W + (chars.length - 1) * LETTER_GAP;
   const x0 = 8 - total / 2;
   const dy = 8 - LETTER_H / 2;
   const strokes = chars.map((ch, i) => {
     const d = LETTERS[ch];
-    if (!d) throw new Error(`fileIcons: 徽标字形缺字母 ${ch}`);
+    if (!d) throw new Error(`fileIcons: 字形缺字母 ${ch}`);
     return { d, dx: x0 + i * (LETTER_W + LETTER_GAP), dy };
   });
-  return { color, path: "", badge: { strokes, width: chars.length > 1 ? 1.4 : 1.7 } };
+  return {
+    color,
+    glyph: { strokes, width: chars.length > 1 ? 1.4 : 1.7, scale: LETTER_SCALE },
+  };
 }
 
-/** 整幅字形徽标（字形已按 16 格画好）。 */
-function glyphBadge(d: string, color: string): FileIconDef {
-  return { color, path: "", badge: { strokes: [{ d, dx: 0, dy: 0 }], width: 1.7 } };
+interface GlyphOpts {
+  width?: number;
+  filled?: boolean;
 }
 
-/** 知识库原有的两枚：Markdown「M」、网页「< >」。 */
-export const MARKDOWN_ICON = glyphBadge("M4.9 11V5.2l3.1 3.6 3.1-3.6V11", "var(--aide-success)");
-export const HTML_ICON = glyphBadge(
-  "M6.6 5.6 4.2 8l2.4 2.4M9.4 5.6 11.8 8 9.4 10.4",
+/** 整幅符号（坐标已按 16 格画好，不再放大）。 */
+function glyph(d: string, color: string, opts: GlyphOpts = {}): FileIconDef {
+  return glyphStrokes([d], color, opts);
+}
+
+/** 多笔符号（如 SQL 圆柱：顶椭圆 + 柱身 + 腰线）。 */
+function glyphStrokes(ds: string[], color: string, opts: GlyphOpts = {}): FileIconDef {
+  return {
+    color,
+    glyph: {
+      strokes: ds.map((d) => ({ d, dx: 0, dy: 0 })),
+      width: opts.width ?? 1.7,
+      filled: opts.filled,
+    },
+  };
+}
+
+// ── 文档 ──
+
+/** Markdown「M」（知识库共用）。 */
+export const MARKDOWN_ICON = glyph("M4.2 11.6V4.4l3.8 4.5 3.8-4.5v7.2", "var(--aide-success)", {
+  width: 1.8,
+});
+/** 网页「< >」。 */
+export const HTML_ICON = glyph(
+  "M6.2 4.6 3.4 8l2.8 3.4M9.8 4.6 12.6 8l-2.8 3.4",
   "var(--aide-syntax-keyword, var(--aide-accent))",
+  { width: 1.8 },
 );
 const XML_ICON = { ...HTML_ICON, color: "var(--aide-warning)" };
+
+// ── Agent 专属（文件名识别）──
+
+/** Agent 指令：四角星，agentAccent。 */
+const AGENT_ICON = glyph(
+  "M8 2.6c.4 3 1.9 4.5 4.9 4.9-3 .4-4.5 1.9-4.9 4.9-.4-3-1.9-4.5-4.9-4.9 3-.4 4.5-1.9 4.9-4.9z",
+  "var(--aide-agent-accent)",
+  { width: 1.6 },
+);
+/** Agent 技能：六边形 + 星芒。 */
+const SKILL_ICON = glyphStrokes(
+  [
+    "M8 2.4 12.6 5v6L8 13.6 3.4 11V5z",
+    "M8 5.6v4.8M5.9 6.8l4.2 2.4M10.1 6.8 5.9 9.2",
+  ],
+  "var(--aide-agent-accent)",
+  { width: 1.3 },
+);
+/** Agent 规则：盾牌 + 对勾。 */
+const RULES_ICON = glyphStrokes(
+  [
+    "M8 2.4 12.4 4v4.2c0 2.9-1.8 4.9-4.4 5.8-2.6-.9-4.4-2.9-4.4-5.8V4z",
+    "M5.8 8.2l1.5 1.5 2.9-3",
+  ],
+  "var(--aide-agent-accent)",
+  { width: 1.4 },
+);
+
+// ── 语言符号 ──
+
+/** CSS 的 #（形状本身就是几根线，16px 下比「CS」字母更好认）。 */
+const CSS_ICON = glyph("M6.4 4.2 5.6 11.8M9.6 4.2 8.8 11.8M4 6.6h8M4 9.4h8", "var(--aide-info)", {
+  width: 1.8,
+});
+
+/** Vue 的 V（实心折角；字母 V 和 TS/JS 的字容易混）。 */
+const VUE_ICON = glyph("M3.2 4.2h2.6L8 8.6l2.2-4.4h2.6L8 12.4z", "var(--aide-success)", {
+  filled: true,
+});
+
+/** SQL 圆柱（顶椭圆 + 柱身 + 腰线）。 */
+const SQL_ICON = glyphStrokes(
+  [
+    "M3.6 4.6a4.4 1.9 0 1 0 8.8 0a4.4 1.9 0 1 0-8.8 0",
+    "M3.6 4.6v6.4c0 1 2 1.8 4.4 1.8s4.4-.8 4.4-1.8V4.6",
+    "M3.6 8c0 1 2 1.8 4.4 1.8s4.4-.8 4.4-1.8",
+  ],
+  "var(--aide-warning)",
+);
+
+// ── 配置 / 资源符号（与语言图标同一套描边）──
+
+/** JSON 花括号。 */
+const JSON_ICON = glyphStrokes(
+  [
+    "M6.3 3.6c-.9 0-1.3.5-1.3 1.4v1.6c0 .8-.5 1.2-1.2 1.2.7 0 1.2.4 1.2 1.2v1.6c0 .9.4 1.4 1.3 1.4",
+    "M9.7 3.6c.9 0 1.3.5 1.3 1.4v1.6c0 .8.5 1.2 1.2 1.2-.7 0-1.2.4-1.2 1.2v1.6c0 .9-.4 1.4-1.3 1.4",
+  ],
+  "var(--aide-text-muted)",
+  { width: 1.6 },
+);
+/** YAML / TOML：滑杆（配置）。 */
+const CONFIG_ICON = glyph("M3 5.2h10M3 10.8h10M6.2 3.4v3.6M9.8 9v3.6", "var(--aide-text-muted)", {
+  width: 1.6,
+});
+/** 图片：画框 + 山 + 太阳。 */
+const IMAGE_ICON = glyphStrokes(
+  ["M4.1 4.1h7.8v7.8H4.1z", "M4.6 10.6l2.3-2.5 1.7 1.8 1.3-1.3 2.4 2.4", "M6 6.2h.01"],
+  "var(--aide-accent)",
+  { width: 1.4 },
+);
+/** 脚本：终端提示符（>_）。 */
+const SHELL_ICON = (color: string) =>
+  glyph("M4.4 4.8 6.9 8l-2.5 3.2M8.5 11.2h3.2", color, { width: 1.7 });
+/** 锁文件。 */
+const LOCK_ICON = glyphStrokes(
+  ["M4.5 7.2h7v5.2h-7z", "M6.1 7.2V5.7a1.9 1.9 0 0 1 3.8 0v1.5"],
+  "var(--aide-text-muted)",
+  { width: 1.5 },
+);
+/** .gitignore：圆圈加斜杠。 */
+const IGNORE_ICON = glyphStrokes(
+  ["M8 2.7a5.3 5.3 0 1 0 0 10.6a5.3 5.3 0 1 0 0-10.6", "M4.6 4.6l6.8 6.8"],
+  "var(--aide-text-muted)",
+  { width: 1.5 },
+);
+/** 默认文件：折角文档。 */
+const DOC_ICON = glyphStrokes(
+  ["M4.6 2.8h4.2L12 6v7.2H4.6z", "M8.8 2.8V6H12", "M6.6 9.2h3.2M6.6 11.2h3.2"],
+  "var(--aide-text-muted)",
+  { width: 1.4 },
+);
 
 export const FILE_ICONS: Record<string, FileIconDef> = {
   // ── 文档 ──
@@ -92,69 +221,79 @@ export const FILE_ICONS: Record<string, FileIconDef> = {
   htm:   HTML_ICON,
   xml:   XML_ICON,
   // ── 语言 ──
-  java:  badge("J",  "var(--aide-danger)"),
-  kt:    badge("K",  "var(--aide-accent)"),
-  kts:   badge("K",  "var(--aide-accent)"),
-  scala: badge("SC", "var(--aide-danger)"),
-  groovy: badge("G", "var(--aide-info)"),
-  gradle: badge("G", "var(--aide-success)"),
-  rs:    badge("RS", "var(--aide-warning)"),
-  ts:    badge("TS", "var(--aide-info)"),
-  tsx:   badge("TS", "var(--aide-info)"),
-  mts:   badge("TS", "var(--aide-info)"),
-  cts:   badge("TS", "var(--aide-info)"),
-  js:    badge("JS", "var(--aide-warning)"),
-  jsx:   badge("JS", "var(--aide-warning)"),
-  mjs:   badge("JS", "var(--aide-warning)"),
-  cjs:   badge("JS", "var(--aide-warning)"),
-  vue:   badge("V",  "var(--aide-success)"),
-  css:   badge("CS", "var(--aide-info)"),
-  scss:  badge("S",  "var(--aide-danger)"),
-  less:  badge("L",  "var(--aide-info)"),
-  py:    badge("PY", "var(--aide-info)"),
-  go:    badge("GO", "var(--aide-info)"),
-  c:     badge("C",  "var(--aide-info)"),
-  h:     badge("H",  "var(--aide-text-secondary)"),
-  cpp:   badge("C+", "var(--aide-info)"),
-  cc:    badge("C+", "var(--aide-info)"),
-  cxx:   badge("C+", "var(--aide-info)"),
-  hpp:   badge("H+", "var(--aide-text-secondary)"),
-  cs:    badge("C#", "var(--aide-success)"),
-  swift: badge("SW", "var(--aide-danger)"),
-  rb:    badge("RB", "var(--aide-danger)"),
-  php:   badge("P",  "var(--aide-accent)"),
-  lua:   badge("LU", "var(--aide-info)"),
-  dart:  badge("DA", "var(--aide-info)"),
-  sql:   badge("SQ", "var(--aide-warning)"),
-  // ── 图形图标 ──
-  json: { color: "var(--aide-text-muted)", path: "M5 3h2v2H5v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5h2v2H5c-1.1 0-2-.9-2-2v-4a2 2 0 0 0-2-2v-2a2 2 0 0 0 2-2V5c0-1.1.9-2 2-2zm14 0c1.1 0 2 .9 2 2v4a2 2 0 0 0 2 2v2a2 2 0 0 0-2 2v4c0 1.1-.9 2-2 2h-2v-2h2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5h-2V3h2z" },
-  toml: { color: "var(--aide-text-muted)", path: "M3 3h18v18H3V3zm3 3v3h3V6H6zm4.5 0v3h3V6h-3zM15 6v3h3V6h-3zM6 10.5v3h12v-3H6zM6 15v3h12v-3H6z" },
-  yaml: { color: "var(--aide-text-muted)", path: "M3 3h18v18H3V3zm3 3v3h3V6H6zm4.5 0v3h3V6h-3zM15 6v3h3V6h-3zM6 10.5v3h12v-3H6zM6 15v3h12v-3H6z" },
-  yml:  { color: "var(--aide-text-muted)", path: "M3 3h18v18H3V3zm3 3v3h3V6H6zm4.5 0v3h3V6h-3zM15 6v3h3V6h-3zM6 10.5v3h12v-3H6zM6 15v3h12v-3H6z" },
-  sh:   { color: "var(--aide-success)",  path: "M4 17l6-5-6-5v10zm8 0h8v-2h-8v2z" },
-  ps1:  { color: "var(--aide-info)",     path: "M4 17l6-5-6-5v10zm8 0h8v-2h-8v2z" },
-  png:  { color: "var(--aide-accent)",   path: "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" },
-  jpg:  { color: "var(--aide-accent)",   path: "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" },
-  svg:  { color: "var(--aide-accent)",   path: "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" },
-  ico:  { color: "var(--aide-accent)",   path: "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" },
-  lock: { color: "var(--aide-text-muted)", path: "M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6V9A6 6 0 0 0 6 9v2a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2zM8 9a4 4 0 1 1 8 0v2H8V9z" },
-  gitignore: { color: "var(--aide-text-muted)", path: "M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8zm3.5-12.5L12 11l-3.5-3.5L7 9l3.5 3.5L7 16l1.5 1.5L12 14l3.5 3.5L17 16l-3.5-3.5L17 9l-1.5-1.5z" },
+  java:  letters("J",  "var(--aide-danger)"),
+  kt:    letters("K",  "var(--aide-accent)"),
+  kts:   letters("K",  "var(--aide-accent)"),
+  scala: letters("SC", "var(--aide-danger)"),
+  groovy: letters("G", "var(--aide-info)"),
+  gradle: letters("G", "var(--aide-success)"),
+  rs:    letters("RS", "var(--aide-warning)"),
+  ts:    letters("TS", "var(--aide-icon-blue)"),
+  tsx:   letters("TS", "var(--aide-icon-blue)"),
+  mts:   letters("TS", "var(--aide-icon-blue)"),
+  cts:   letters("TS", "var(--aide-icon-blue)"),
+  js:    letters("JS", "var(--aide-warning)"),
+  jsx:   letters("JS", "var(--aide-warning)"),
+  mjs:   letters("JS", "var(--aide-warning)"),
+  cjs:   letters("JS", "var(--aide-warning)"),
+  vue:   VUE_ICON,
+  css:   CSS_ICON,
+  scss:  letters("S",  "var(--aide-danger)"),
+  less:  letters("L",  "var(--aide-info)"),
+  py:    letters("PY", "var(--aide-info)"),
+  go:    letters("GO", "var(--aide-icon-cyan)"),
+  c:     letters("C",  "var(--aide-info)"),
+  h:     letters("H",  "var(--aide-text-secondary)"),
+  cpp:   letters("C+", "var(--aide-icon-indigo)"),
+  cc:    letters("C+", "var(--aide-icon-indigo)"),
+  cxx:   letters("C+", "var(--aide-icon-indigo)"),
+  hpp:   letters("H+", "var(--aide-text-secondary)"),
+  cs:    letters("C#", "var(--aide-success)"),
+  swift: letters("SW", "var(--aide-danger)"),
+  rb:    letters("RB", "var(--aide-danger)"),
+  php:   letters("P",  "var(--aide-accent)"),
+  lua:   letters("LU", "var(--aide-info)"),
+  dart:  letters("DA", "var(--aide-info)"),
+  sql:   SQL_ICON,
+  // ── 配置 / 资源 ──
+  json:  JSON_ICON,
+  toml:  CONFIG_ICON,
+  yaml:  CONFIG_ICON,
+  yml:   CONFIG_ICON,
+  sh:    SHELL_ICON("var(--aide-success)"),
+  ps1:   SHELL_ICON("var(--aide-info)"),
+  png:   IMAGE_ICON,
+  jpg:   IMAGE_ICON,
+  svg:   IMAGE_ICON,
+  ico:   IMAGE_ICON,
+  lock:  LOCK_ICON,
+  gitignore: IGNORE_ICON,
 };
 
-export const DEFAULT_ICON: FileIconDef = {
-  color: "var(--aide-text-muted)",
-  path: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 8V3.5L18.5 8H14zM6 20V4h6v6h6v10H6z",
-};
+export const DEFAULT_ICON: FileIconDef = DOC_ICON;
 
 /** 文件夹图标（TreeNodeItem 未展开态），芯片/列表复用同一个 path。 */
 export const FOLDER_ICON_PATH =
   "M3 7c0-1.1.9-2 2-2h4.6L12 7h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2V7z";
 
-/** 按完整文件名识别（优先于扩展名）。 */
+/** 按完整文件名识别（优先于扩展名）。Agent 相关文件在这里拿到专属图标。 */
 const NAME_ICONS: Record<string, FileIconDef> = {
-  dockerfile: badge("D",  "var(--aide-info)"),
-  makefile:   badge("MK", "var(--aide-text-secondary)"),
-  "pom.xml":  badge("MV", "var(--aide-danger)"),
+  // Agent 指令文件
+  "claude.md":        AGENT_ICON,
+  "claude.local.md":  AGENT_ICON,
+  "agents.md":        AGENT_ICON,
+  "agent.md":         AGENT_ICON,
+  // Agent 技能
+  "skill.md":         SKILL_ICON,
+  // Agent 规则（各家 agent 的规则文件）
+  ".cursorrules":       RULES_ICON,
+  ".windsurfrules":     RULES_ICON,
+  ".clinerules":        RULES_ICON,
+  "copilot-instructions.md": RULES_ICON,
+  // 构建
+  dockerfile:         letters("D",  "var(--aide-info)"),
+  makefile:           letters("MK", "var(--aide-text-secondary)"),
+  "pom.xml":          letters("MV", "var(--aide-danger)"),
 };
 
 export function getFileIcon(name: string): FileIconDef {

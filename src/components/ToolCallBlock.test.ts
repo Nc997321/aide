@@ -63,6 +63,24 @@ describe("ToolCallBlock — 工具行", () => {
     expect(none.find(".ti-narr").text()).toBe("在项目里搜索了「foo」，没找到");
   });
 
+  it("读取 / 修改文件的行首图标 = 目标文件的类型图标；查询类仍是旁白图标", () => {
+    const read = mountBlock({ block: block({ name: "Read", input: { file_path: "src/main.ts" }, result: "x" }) });
+    expect(read.find(".ti-icon .file-type-icon").exists()).toBe(true);
+    expect(read.find(".ti-icon .narr-icon").exists()).toBe(false);
+
+    const write = mountBlock({ block: block({ name: "Write", input: { file_path: "src/Main.java", content: "x" }, result: "ok" }) });
+    expect(write.find(".ti-icon .file-type-icon").exists()).toBe(true);
+
+    const search = mountBlock({ block: block() });
+    expect(search.find(".ti-icon .narr-icon").exists()).toBe(true);
+    expect(search.find(".ti-icon .file-type-icon").exists()).toBe(false);
+  });
+
+  it("@目录 合成卡不是文件，行首仍是旁白图标", () => {
+    const dir = mountBlock({ block: block({ name: "Read", input: { file_path: "src" }, isDir: true }) });
+    expect(dir.find(".ti-icon .narr-icon").exists()).toBe(true);
+  });
+
   it("强制 card 的调用点保持卡片外观，没有结果摘要", () => {
     const mention = mountBlock({ block: block({ name: "Read" }), card: true, current: true });
     expect(mention.classes()).not.toContain("tool-item--line");

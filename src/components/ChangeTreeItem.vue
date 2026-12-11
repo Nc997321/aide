@@ -35,16 +35,16 @@ const rowPadding = () => `${props.depth * 14 + 8}px`;
         >
           <path d="M4.5 2.5L8 6L4.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
-        <svg class="cft-folder" :class="{ open: !isCollapsed() }" width="14" height="14" viewBox="0 0 24 24" fill="none">
+        <svg class="cft-folder" :class="{ open: !isCollapsed() }" width="15" height="15" viewBox="0 0 24 24" fill="none">
           <path
             v-if="!isCollapsed()"
             d="M5 19h14c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2h-6.6L10 5H5C3.9 5 3 5.9 3 7v10c0 1.1.9 2 2 2zM3 17l3-8h16l-3 8H3z"
-            stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"
+            stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
           />
           <path
             v-else
             d="M3 7c0-1.1.9-2 2-2h4.6L12 7h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2V7z"
-            stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"
+            stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
           />
         </svg>
         <span class="cft-dir-name" v-tooltip="node.path">{{ node.name }}</span>
@@ -74,7 +74,7 @@ const rowPadding = () => `${props.depth * 14 + 8}px`;
         @click="props.openDiff(node.file)"
       >
         <span class="cft-status" :class="`status-${node.file.status || 'M'}`">{{ node.file.status || 'M' }}</span>
-        <FileTypeIcon class="cft-file-icon" :name="node.file.path" :size="14" />
+        <FileTypeIcon class="cft-file-icon" :name="node.file.path" :size="15" />
         <span class="cft-name">{{ node.name }}</span>
         <span v-if="node.file.additions > 0 || node.file.deletions > 0" class="cft-stats">
           <span v-if="node.file.additions > 0" class="cft-add">+{{ node.file.additions }}</span>
