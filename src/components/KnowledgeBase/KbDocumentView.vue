@@ -18,7 +18,7 @@ import { createAssetLoader, type AssetLoader } from "./assetLoader";
 import { previewKindFor } from "./previewKind";
 import { useKbDocLock } from "@/composables/useKbDocLock";
 import { useModal } from "@/composables/useModal";
-import { useRightPanel } from "@/composables/useRightPanel";
+import { useTabOpeners } from "@/composables/useTabOpeners";
 import KbHistory from "./KbHistory.vue";
 import KbMarkdownEditor from "./KbMarkdownEditor.vue";
 import KbOutline from "./KbOutline.vue";
@@ -102,7 +102,7 @@ async function openPreview(): Promise<void> {
   openErr.value = null;
   try {
     const { token } = await kb.previewToken(props.doc.id);
-    useRightPanel().openInBrowser(`${getBaseUrl()}/p/${token}`);
+    useTabOpeners().openPageUrl(`${getBaseUrl()}/p/${token}`);
   } catch (e) {
     openErr.value = e instanceof KbError ? e.message : `打开失败：${String(e)}`;
   } finally {

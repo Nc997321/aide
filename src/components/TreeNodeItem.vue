@@ -169,7 +169,7 @@ async function onDrop(e: DragEvent) {
 const isExpanded = () => props.expandedDirs.has(props.node.path);
 
 // ── Git 装饰（VSCode 风格：文件变色+字母徽标，目录聚合变色无徽标） ──
-const { fileGitStatus, dirGitStatus } = useGit();
+const { fileGitStatus, dirGitStatus } = useGit(props.projectRoot || undefined);
 
 const gitStatusLetter = computed<string | null>(() => {
   if (props.node.is_dir) return dirGitStatus(props.node.path);

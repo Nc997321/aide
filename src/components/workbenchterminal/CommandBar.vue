@@ -32,19 +32,19 @@ function approve() {
   const value = (editing.value ? draft.value : props.task.command ?? "").trim();
   if (!value) return;
   editing.value = false;
-  void wb.approveTask(value);
+  void wb.approveTask(value, props.task.sessionId);
 }
 
 function reject() {
-  wb.rejectTask();
+  wb.rejectTask(props.task.sessionId);
 }
 
 function dismiss() {
-  wb.dismissTask();
+  wb.dismissTask(props.task.sessionId);
 }
 
 function stop() {
-  wb.stopTask();
+  wb.stopTask(props.task.sessionId);
 }
 </script>
 

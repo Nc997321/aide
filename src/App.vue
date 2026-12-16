@@ -1,52 +1,40 @@
 <script setup lang="ts">
 import SidebarLeft from "./components/SidebarLeft.vue";
-import FileTree from "./components/FileTree.vue";
-import ChangeLogPanel from "./components/ChangeLogPanel.vue";
+import NarrowDock from "./components/narrow/NarrowDock.vue";
 import FileResolveOverlay from "./components/FileResolveOverlay.vue";
 import ContextMenu from "./components/ContextMenu.vue";
 import ModalDialog from "./components/ModalDialog.vue";
 import { defineAsyncComponent } from "vue";
 const FileViewer = defineAsyncComponent(() => import("./components/FileViewer.vue"));
 const SettingsPanel = defineAsyncComponent(() => import("./components/SettingsPanel.vue"));
-const MemoryObservatory = defineAsyncComponent(() => import("./components/MemoryObservatory/MemoryObservatory.vue"));
-const KnowledgeBase = defineAsyncComponent(() => import("./components/KnowledgeBase/KnowledgeBase.vue"));
 const OnboardingWizard = defineAsyncComponent(() => import("./components/onboarding/OnboardingWizard.vue"));
 const RunConfigsDialog = defineAsyncComponent(() => import("./components/RunConfigsDialog.vue"));
-const BrowserPanel = defineAsyncComponent(() => import("./components/Browser/BrowserPanel.vue"));
-const AppPanel = defineAsyncComponent(() => import("./components/apps/AppPanel.vue"));
 import PaneLayout from "./components/PaneLayout.vue";
-import AutomationMain from "./components/automation/AutomationMain.vue";
-import MarketplaceTab from "./components/marketplace/MarketplaceTab.vue";
+import { OPEN_SETTINGS_KEY } from "./components/panelayout/keys";
+import { chromeOverlayOpen } from "./directives/overlayLayer";
 import { useAutomation } from "./composables/useAutomation";
 import { useMarketplace } from "./composables/useMarketplace";
-import { useMemoryObservatory } from "./composables/useMemoryObservatory";
-import { useKnowledgeBase } from "./composables/useKnowledgeBase";
-import { useRightPanel, rightPanelWidthSource, type RightTabId } from "./composables/useRightPanel";
-import { useApps, appTabId, appIdOfTab, type AppIcon } from "./composables/useApps";
+import { useApps } from "./composables/useApps";
+import { useNarrowTabs } from "./composables/useNarrowTabs";
+import { useTabOpeners } from "./composables/useTabOpeners";
+import type { NarrowTabKind } from "./composables/paneLayout/catalog";
 import { useAppProcesses } from "./composables/useAppProcesses";
 import { useBrowserViews } from "./composables/browser/useBrowserViews";
 import { useChatSession, setAuthRequiredHandler } from "./composables/useChatSession";
 import { usePaneLayout } from "./composables/usePaneLayout";
 import { usePaneLayoutPersistence } from "./composables/paneLayout/persistence";
 import { useSessionNames } from "./composables/useSessionNames";
-import GitPanel from "./components/GitPanel.vue";
-import SearchPanel from "./components/SearchPanel.vue";
-import CallHierarchyPanel from "./components/callhierarchy-panel/CallHierarchyPanel.vue";
 import { useCallHierarchy } from "./composables/useCallHierarchy";
-import PermissionsPanel from "./components/permissions/PermissionsPanel.vue";
-import WorkbenchTerminal from "./components/WorkbenchTerminal.vue";
 import TitleBar from "./components/titlebar/TitleBar.vue";
 import HostConnectionBanner from "./components/HostConnectionBanner.vue";
 import HostLauncherDialog from "./components/HostLauncherDialog.vue";
 import ACommandPalette from "./ui/ACommandPalette.vue";
-import { ARailBar } from "./ui";
-import type { Tab } from "./ui";
 import { useResizable, staticWidthSource } from "./composables/useResizable";
 import { useConversationChanges } from "./composables/useConversationChanges";
 import { TURN_CHANGES_KEY, type TurnChangesFeed } from "./components/ChatPanel/turnChanges";
 import { useWorkbenchTerminal } from "./composables/useWorkbenchTerminal";
 import { api } from "./api";
-import { isDailyKey, dailyWorkspaceBind, ensureDailyWorkspace, workspaceDisplayName } from "@aide/sdk/utils/dailyWorkspace";
+import { dailyWorkspaceBind, ensureDailyWorkspace, workspaceDisplayName } from "@aide/sdk/utils/dailyWorkspace";
 import { HOST_OPEN_FOLDER_EVENT, hostApi } from "@aide/sdk";
 import { marketplaceApi } from "./api/marketplace";
 import { useNotifications } from "./composables/useNotifications";
@@ -81,31 +69,19 @@ import { installMediaFeedbackBridge } from "./composables/useMediaPreview/feedba
 import { useBrowserHistory } from "./composables/browser/useBrowserHistory";
 
 const leftCollapsed = ref(false);
-// 右侧栏状态的主人是 useRightPanel（模块单例）：折叠态、当前 tab、最大化、两档宽度都在那里，
-// 三态裁决也搬到了它的 `select`。这两个别名只为少改模板与既有函数——它们就是 store 里的 ref 本身。
-// 注意调用层级面板在 rootQuery 变化时会强制展开（见下方 watch）。
-const rightPanel = useRightPanel();
-// 浏览器视图的常驻订阅在这里安装**一次**（面板是懒挂载的，agent 可能在它之前就开 tab / 请求 focus）。
-// 逻辑全在 useBrowserViews 里，App 只负责"活着"这件事。
-useBrowserViews();
-const rightAvailable = rightPanel.available;
-const rightCollapsed = computed({
-  get: () => !rightAvailable.value || rightPanel.collapsed.value,
-  set: (value: boolean) => { if (rightAvailable.value) rightPanel.collapsed.value = value; },
-});
-const rightTab = rightPanel.tab;
-const { unstagedFiles, hasChanges, loadStatus, currentBranch } = useGit();
+// 浏览器视图 ↔ 页面中标签的常驻协调器（App 安装一次订阅；页面内容由各 BrowserPage 渲染）。
+const browserViews = useBrowserViews();
+const { currentBranch } = useGit();
+const openers = useTabOpeners();
+const narrow = useNarrowTabs();
+const hasNarrowTabs = narrow.hasTabs;
 
-// 调用层级面板状态（模块单例；gutter ⇄ 触发点在编辑器深处）。根变化 = 换根查询 →
-// 自动切到面板 tab 并展开右栏（点击 ⇄ 即看面板，无需手动切）。
+// 调用层级（gutter ⇄ 触发点在编辑器深处）：根变化 → 打开/聚焦对应工作区的窄标签。
 const callHierarchy = useCallHierarchy();
 watch(
   () => callHierarchy.rootQuery.value,
   (q) => {
-    if (q) {
-      rightTab.value = "callhierarchy";
-      rightCollapsed.value = false;
-    }
+    if (q) openers.openCallHierarchyNarrow(q.workspaceRoot);
   },
 );
 
@@ -115,36 +91,7 @@ const leftResize = useResizable({
   source: staticWidthSource({ initial: 280, min: 220, max: 450 }),
 });
 
-/** 右栏宽档的边界要看窗口：量 .app-layout 与**非 overlay 态**的左侧栏真实宽度
- *  （overlay 态侧栏脱离 grid 不吃轨道，不能算进去）。 */
-function measureLayout() {
-  const layout = document.querySelector<HTMLElement>(".app-layout");
-  const left = document.querySelector<HTMLElement>(".panel-left:not(.overlay)");
-  return {
-    appW: layout?.getBoundingClientRect().width ?? 0,
-    leftW: left?.getBoundingClientRect().width ?? 0,
-  };
-}
-
-// 宽度真相住在 useRightPanel（两档：工具窄档 / 浏览器宽档），这里只把它绑到 CSS 变量。
-const rightResize = useResizable({
-  cssVar: "--aide-right-w",
-  direction: "right",
-  source: rightPanelWidthSource(measureLayout),
-});
-
-/** grid 轨道宽度的单一数据源：折叠态直接决定轨道本身，而不是只改子元素
- *  自身的 CSS 宽度——子元素默认按轨道 stretch，不需要再单独设 !important
- *  宽度。收起需要联动 .panel-center 的真实包围盒变化，FileViewer 的悬浮
- *  窗口层靠 ResizeObserver 量 .panel-center 才能正确重新平铺（见
- *  FileViewer.vue 顶部注释）——轨道不真的变，那层就量不到变化。
- *  左侧栏未固定（QQ 式自动隐藏）时轨道归 0：侧栏脱离 grid 改走 overlay
- *  绝对定位（见 .panel-left.overlay），不占布局、覆盖内容。 */
-/** 最大化 = 右栏吃满主区：中心轨道归 0、右栏拿 1fr。聊天区已被 v-show 换下（保活不卸载），
- *  所以这里不动任何 DOM 结构——原生视图的「洞」只是换了个更大的 rect。 */
-const browserMaximized = rightPanel.maximized;
-
-// 侧栏应用：右栏 rail 的动态 tab + 左侧导航组里占主区的那一类（见 composables/useApps）。
+// 侧栏应用状态（左侧栏「应用」区 + 中标签/窄标签里的 AppPanel 共用）。
 const sidebarApps = useApps();
 sidebarApps.start();
 // 应用起的进程：标题栏徽标与面板顶条共用。「去那个工作区」走侧栏的切换入口（唯一入口，不另开一条）。
@@ -154,24 +101,6 @@ appProcesses.setWorkspaceSwitcher((path) => {
   const ws = useWorkspaces().workspaces.value.find((w) => w.name === path);
   if (ws) void sidebarRef.value?.switchToWorkspaceByKey(ws.key);
 });
-/** 右栏应用面板首次激活才挂、之后保活（同浏览器的 browserEverActive）：切走不丢应用里的状态。 */
-const rightAppsEverActive = ref<string[]>([]);
-watch(
-  [rightTab, rightCollapsed],
-  ([tab, collapsed]) => {
-    const id = appIdOfTab(tab);
-    if (id && !collapsed && !rightAppsEverActive.value.includes(id)) rightAppsEverActive.value.push(id);
-  },
-  { immediate: true },
-);
-const rightAppPanels = computed(() =>
-  sidebarApps.rightApps.value.filter((a) => rightAppsEverActive.value.includes(a.id)),
-);
-// 正看着的应用没了（卸载 / 工作区换了）→ 退回文件 tab，别留一块空白。
-watch(sidebarApps.rightApps, (list) => {
-  const id = appIdOfTab(rightTab.value);
-  if (id && !list.some((a) => a.id === id)) rightTab.value = "files";
-});
 
 const gridTemplateColumns = computed(() => {
   const left = !leftPinned.value
@@ -179,10 +108,8 @@ const gridTemplateColumns = computed(() => {
     : leftCollapsed.value
       ? "10px"
       : "var(--aide-left-w, 280px)";
-  if (!rightAvailable.value) return `${left} 1px minmax(400px, 1fr) 0px 0px`;
-  if (browserMaximized.value) return `${left} 1px 0px 1px 1fr`;
-  const right = rightCollapsed.value ? "var(--aide-rail-w, 40px)" : "var(--aide-right-w, 300px)";
-  return `${left} 1px minmax(400px, 1fr) 1px ${right}`;
+  const narrowCol = hasNarrowTabs.value ? "var(--aide-narrow-w, 268px)" : "0px";
+  return `${left} 1px minmax(400px, 1fr) ${narrowCol}`;
 });
 
 // ── 左侧栏 QQ 式自动隐藏（钉子未固定时）──
@@ -190,6 +117,7 @@ const gridTemplateColumns = computed(() => {
 // 移开延迟收回。钉子固定后回到常驻 dock（上方 grid 轨道恢复）。
 const leftPinned = computed(() => settings.leftSidebarPinned ?? true);
 const leftOverlayOpen = ref(false);
+watch(leftOverlayOpen, (open) => { chromeOverlayOpen.value = open; });
 let leftShowTimer: ReturnType<typeof setTimeout> | null = null;
 let leftHideTimer: ReturnType<typeof setTimeout> | null = null;
 const LEFT_SHOW_DELAY = 60;  // 贴边 intent 延迟，防路过误触
@@ -231,25 +159,19 @@ function onToggleLeft() {
 }
 
 const sidebarRef = ref<InstanceType<typeof SidebarLeft> | null>(null);
-const fileTreeRef = ref<InstanceType<typeof FileTree> | null>(null);
-const searchPanelRef = ref<InstanceType<typeof SearchPanel> | null>(null);
-const gitPanelRef = ref<InstanceType<typeof GitPanel> | null>(null);
 const titleBarRef = ref<InstanceType<typeof TitleBar> | null>(null);
 const paletteOpen = ref(false);
 const paletteRef = ref<InstanceType<typeof ACommandPalette> | null>(null);
-// 内嵌浏览器：主区已不认它——它是右栏的一个 tab（rail 图标 / Ctrl+8 / Ctrl+Shift+B），
-// 开合状态同住在 useRightPanel（`browserEverActive` 管懒挂载）。桌面壳专属，原生子 webview。
-// 「当前会话」= 聚焦分屏组激活 tab 的会话——布局层的计算属性，所有下游
-// （右面板 / 权限弹窗 / 标题栏 / 侧栏高亮）沿用旧的单一 activeSessionId 语义。
+// 「当前会话」= 聚焦分屏组激活 tab 的会话——布局层的计算属性。
 const paneLayout = usePaneLayout();
-watch(paneLayout.activeChatMode, mode => { rightAvailable.value = mode !== "chat"; }, { immediate: true, flush: "sync" });
 const automation = useAutomation();
 const marketplace = useMarketplace();
-// 观测台面板开关（模块级状态，主区视图范式；数据闭包在 MemoryObservatory 组件内部）
-const observatory = useMemoryObservatory();
-const knowledgeBase = useKnowledgeBase();
 const paneLayoutPersistence = usePaneLayoutPersistence();
 const activeSessionId = paneLayout.activeSessionId;
+const highlightedSessionId = paneLayout.highlightedSessionId;
+const openWorkspaces = computed(() =>
+  paneLayout.distinctWorkspaces.value.map((ws) => ({ label: ws.label, path: ws.wsPath })),
+);
 // App 级 useChatSession 只用来拿全局单例的 onSessionCreated 回调（module 级
 // Set，跟传入的 session id 无关）——权限弹窗已经下沉进每个 PaneGroup 自己的
 // ChatPanel（消息区和输入框之间，见 ChatPanel.vue/PermissionDialog.vue），
@@ -272,6 +194,7 @@ onSessionCreated((tempId, realId) => {
     useSessionNames().takePendingTitle(realId) || pendingName || realId.substring(0, 8);
   useSessionNames().setName(realId, name);
   useBrowserHistory().finalizeSession(realId);
+  paneLayout.noteSessionStarted(realId);
   void api.createSession(realId, name).then((session) => {
     sidebarRef.value?.addSession({ id: session.id, name: session.name, timestamp: session.timestamp });
     // 归属读注册表（首发时 seed 的创建时绑定），不用「当前」工作区——
@@ -299,8 +222,8 @@ let unlistenOpenFile: (() => void) | null = null;
 let unlistenCloseRequested: (() => void) | null = null;
 let unlistenOpenSessionFromNotification: (() => void) | null = null;
 let unlistenHostOpenFolder: (() => void) | null = null;
-const workbenchHeight = ref(settings.workbenchHeight || Math.floor(window.innerHeight * 0.45));
 const wb = useWorkbenchTerminal();
+const wbHostEl = ref<HTMLDivElement | null>(null);
 const { runStates, start: startRunProcess, stop: stopRunProcess, restart: restartRunProcess } = useRunProcess();
 const { configs: runConfigs, activeConfig: activeRunConfig, load: loadRunConfigs, setActive: setActiveRunConfig } = useRunConfigs();
 // 工作区级 JDK 单例：工作区切换时 loadFor 刷新（run 注入 / 提示判定 / 只读展示同源）
@@ -353,11 +276,6 @@ async function onRemoveWorkspaceConfirm(mode: "hide" | "delete") {
   removeWsTarget.value = null;
 }
 
-// Persist workbench height changes to settings
-function onWorkbenchHeightChange(v: number) {
-  workbenchHeight.value = v;
-  updateSettings({ workbenchHeight: v });
-}
 
 // ── 会话完成只走桌面通知（useNotification）；内部浮层已移除 ──
 // 点击定位由 Windows toast 的进程内 Activated 回调驱动：notify_send 聚焦窗口
@@ -377,144 +295,9 @@ provide(TURN_CHANGES_KEY, computed<TurnChangesFeed>(() => ({
   rounds: rounds.value,
   revertSingleFile,
 })));
-
-const changeCount = computed(() => {
-  let n = 0;
-  for (const r of rounds.value) n += r.files.length;
-  return n;
-});
-
-const tabIconFiles = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7c0-1.1.9-2 2-2h4.6L12 7h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2V7z"/></svg>';
-const tabIconChanges = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
-const tabIconGit = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>';
-const tabIconSearch = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
-const tabIconCallhierarchy = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2v6h-6"/><path d="M7 22v-6h6"/><path d="M17 8c0 5-3 8-10 8"/><path d="M7 16c0-5 3-8 10-8"/></svg>';
-const tabIconPermissions = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
-// 地球（圆 + 赤道 + 两弧）：与侧栏那几个入口同一字形语言。
-const tabIconBrowser = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a9 9 0 0 1 0 18"/><path d="M12 3a9 9 0 0 0 0 18"/></svg>';
-
-// 拼图块：侧栏应用的统一字形。
-const tabIconApp = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4a2 2 0 1 1 4 0v2h4a1 1 0 0 1 1 1v4h-2a2 2 0 1 0 0 4h2v4a1 1 0 0 1-1 1h-4v-2a2 2 0 1 0-4 0v2H6a1 1 0 0 1-1-1v-4H3a2 2 0 1 1 0-4h2V7a1 1 0 0 1 1-1h4z"/></svg>';
-
-/** 应用图标的 rail 标记。地址是我们自己 `createObjectURL` 出来的 blob 地址，不含应用可控的字符。 */
-function appIconHtml(icon: AppIcon | undefined): string {
-  if (!icon || !icon.url.startsWith("blob:")) return tabIconApp;
-  const url = encodeURI(icon.url);
-  const box = "display:block;width:1em;height:1em;flex-shrink:0"; // rail 的图标格是 1em 见方
-  return icon.kind === "mask"
-    ? `<span style="${box};background:currentColor;-webkit-mask:url(${url}) center/contain no-repeat;mask:url(${url}) center/contain no-repeat"></span>`
-    : `<img src="${url}" alt="" style="${box};object-fit:contain" />`;
-}
-
-const rightTabs = computed<Tab[]>(() => [
-  { id: "files", icon: tabIconFiles, label: "文件 (Ctrl+1)" },
-  { id: "changes", icon: tabIconChanges, badge: changeCount.value || undefined, label: "变更 (Ctrl+2)" },
-  { id: "git", icon: tabIconGit, badge: unstagedFiles.value.length || undefined, label: "Git (Ctrl+3)" },
-  { id: "search", icon: tabIconSearch, label: "搜索 (Ctrl+4)" },
-  { id: "callhierarchy", icon: tabIconCallhierarchy, label: "调用层级 (Ctrl+7)" },
-  { id: "browser", icon: tabIconBrowser, label: "浏览器 (Ctrl+8)" },
-  // rail 这里是 v-html：应用自带的图标只以**图片地址**的形式进来（appIconHtml），内容本身绝不进 HTML。
-  ...sidebarApps.rightApps.value.map((a) => ({
-    id: appTabId(a.id),
-    icon: appIconHtml(sidebarApps.icons[a.id]),
-    badge: sidebarApps.badges[a.id] || undefined,
-    label: a.name,
-  })),
-  { id: "permissions", icon: tabIconPermissions, label: "权限 (Ctrl+5)", bottom: true },
-]);
-
-/** 右侧竖直工具栏选择（IDEA 式）：展开 / 折叠 / 切换的三态裁决住在 `useRightPanel.select`。
- *  标题栏 toggle-right 走 rightCollapsed 直翻。 */
-function onRailSelect(id: string) {
-  rightPanel.select(id as RightTabId);
-}
-
-/** Ctrl+1~8 → 右侧栏 tab（IDEA Alt+数字语义，走 onRailSelect 的现成裁决：按当前
- *  激活项 = 折叠右栏）。key 用 e.code 物理键位而非 e.key：AZERTY 等布局数字在
- *  Shift 层，e.key 产出的是 "&" 不是 "1"。 */
-const RAIL_DIGIT_TABS: Record<string, RightTabId> = {
-  Digit1: "files",
-  Digit2: "changes",
-  Digit3: "git",
-  Digit4: "search",
-  Digit5: "permissions",
-  Digit7: "callhierarchy",
-  Digit8: "browser",
-};
-
-/** 快捷键打开搜索面板：展开右侧 + 切到 search tab + 预选模式并聚焦输入框。
- *  面板已打开时重复按快捷键 = 聚焦输入框（IDEA 行为）。 */
-function openSearchPanel(mode: "search" | "replace") {
-  if (!rightAvailable.value) return;
-  if (rightCollapsed.value) {
-    rightTab.value = "search";
-    rightCollapsed.value = false;
-  } else if (rightTab.value !== "search") {
-    rightTab.value = "search";
-  }
-  // v-show 的 DOM 更新（摘除 display:none）要等下一轮 flush，同步 focus 会打在
-  // 仍隐藏的输入框上（HTML 规范下对 display:none 元素 focus 是 no-op）——nextTick
-  // 后再聚焦，折叠/跨 tab 打开两条路径才生效。
-  nextTick(() => searchPanelRef.value?.focusInput(mode));
-}
-
-function onSearchFilesChanged() {
-  fileTreeRef.value?.loadRoot();
-}
-
-// 自动化 ⇄ 插件市场 ⇄ 记忆观测台 ⇄ 知识库四者互斥：主区 v-if 链有优先级
-// （自动化 > 市场 > 观测台 > 知识库），不互斥的话先开的那个会一直挡住后开的，点侧栏入口
-// 毫无反应（自动化漏了互斥就是这个症状）。放在 App 层做，覆盖全部入口（侧栏任务节点、
-// 底部入口行、市场的 ⋯ 菜单「打开市场」、标题栏/通知的 openPanel）。
-//
-// 内嵌浏览器**不在这条链上**：它是右栏 tab，不占主区（2026-09-20 前它与聊天互斥，
-// 导致"看着聊天时视图必然隐藏 → agent 截图永远等不到帧"）。唯一还互斥的是**最大化**
-// ——右栏吃满主区，等同占用了主区，见下方两条 watch。
-function closeOtherPanels(except: string) {
-  if (except !== "marketplace") marketplace.closePanel();
-  if (except !== "observatory") observatory.closePanel();
-  if (except !== "automation") automation.closePanel();
-  if (except !== "kb") knowledgeBase.closePanel();
-  if (except !== "app") sidebarApps.closeMain();
-}
-watch(marketplace.panelOpen, (open) => { if (open) closeOtherPanels("marketplace"); });
-watch(observatory.panelOpen, (open) => { if (open) closeOtherPanels("observatory"); });
-watch(knowledgeBase.panelOpen, (open) => { if (open) closeOtherPanels("kb"); });
-watch(sidebarApps.mainPanelOpen, (open) => { if (open) closeOtherPanels("app"); });
-watch(() => automation.state.view, (v) => { if (v !== null) closeOtherPanels("automation"); });
-
-// 切进日常对话就收起右栏（用户 2026-09-20 定：日常 = 面板收起来）。
-// **只在归属 key 真的换到日常时才收**：不在两个日常会话之间反复收（那会和用户手动
-// 打开右栏打架），也不在切回工程时自动展开（避免开合抖动）。
-// 这是布局动作，不是归属变更 —— 活动工作区一动不动（「不跟随焦点」的既定决策）。
-watch(
-  () => paneLayout.activeTabWsKey.value,
-  (wsKey) => { if (isDailyKey(wsKey)) rightPanel.collapse(); },
-);
-
-// 最大化 = 右栏吃满主区，与其它主区面板互斥：开最大化先关掉它们；它们被打开则退最大化。
-// **只在有面板真的开着时才退**——否则 closeOtherPanels 关掉它们的瞬间会反过来把刚开的
-// 最大化取消掉（顺序：设 true → 关它们 → 它们的 watch 触发 → 无条件 setMaximized(false) → 白开）。
-watch(browserMaximized, (on) => {
-  if (on) closeOtherPanels("browser");
-});
-watch(
-  [marketplace.panelOpen, observatory.panelOpen, knowledgeBase.panelOpen, () => automation.state.view, sidebarApps.mainPanelOpen],
-  ([mk, ob, kb, auto, app]) => {
-    if (mk || ob || kb || app || auto !== null) rightPanel.setMaximized(false);
-  },
-);
+provide(OPEN_SETTINGS_KEY, () => openSettings());
 
 function onSessionChanged(id: string) {
-  // 选中会话时关掉自动化/插件市场/记忆观测台/知识库，主区切回聊天
-  // （知识库虽与会话/工作区无关，但它占主区、v-if 链优先级高于聊天，不关的话点会话毫无反应）。
-  // 浏览器也不关：它是右栏 tab——2026-09-20 前这里会 closePanel()，正是"切会话就把浏览器
-  // 踢掉、视图随之隐藏、agent 截图永远等不到帧"那条死路的入口。
-  automation.closePanel();
-  marketplace.closePanel();
-  observatory.closePanel();
-  knowledgeBase.closePanel();
-  sidebarApps.closeMain();
   // 打开语义（预览覆盖/全局唯一聚焦）由布局层统一裁决
   paneLayout.openSession(id);
 }
@@ -542,12 +325,7 @@ function onNewSession(name: string, ws?: { wsKey: string; wsPath: string }) {
 async function onSidebarWsChanged(path: string) {
   workspacePath.value = path;
   projectName.value = workspaceDisplayName(path);
-  // 混合 tab 布局：切换活动工作区不动聊天区的 tab（布局是全局一份）
-  await fileTreeRef.value?.loadRoot();
-  // git 面板数据是工作区级的（分支/提交/状态/标签/对比），右栏 git 徽标也读
-  // useGit 状态——无条件刷新，不依赖 git tab 是否激活；否则面板隐藏期间切走
-  // 再切回会看到上一个工作区的陈旧数据（分支 unknown / 提交全空 / 对比报错）
-  gitPanelRef.value?.reload();
+  void useGit().loadAll();
   // Load run configurations for this workspace (auto-detects on first open).
   await loadRunConfigs(path);
   // 顺序敏感：list_run_configs 在 Rust 侧做存量 JAVA_HOME→工作区 JDK 迁移，
@@ -556,11 +334,6 @@ async function onSidebarWsChanged(path: string) {
   // 加载完再判断是否需要预防式 JDK 提示（await 保证 runConfigs 已就绪）。
   void maybePromptJdk(path);
 }
-
-// Sync workbench terminal's active workspace when switching workspaces
-watch(activeWorkspaceKey, (k) => {
-  if (k) wb.setActiveWorkspace(k);
-});
 
 // Host 启动页的「最近项目」：本窗口的 Host 每打开一个项目就记一笔（桌面自己记、Host 由窗口定）。
 // 日常工作区是每台 Host 自带的草稿目录而不是「项目」，不记。
@@ -580,15 +353,12 @@ watch(workspacePath, async (p) => {
   }
 });
 
-// ── 文件树定位：FileWindow 按钮 → 切到文件标签 → 展开并高亮 ──
+// ── 文件树定位：FileWindow 按钮 → 打开对应工作区的文件树窄标签 → 展开并高亮 ──
 const { revealInTreePath } = useFileViewer();
 watch(revealInTreePath, (path) => {
   if (!path) return;
-  rightTab.value = "files";
-  nextTick(() => {
-    fileTreeRef.value?.revealFile(path);
-    revealInTreePath.value = null; // 消费后重置
-  });
+  openers.revealInFileTree(path);
+  revealInTreePath.value = null;
 });
 
 /** 把绝对路径转成相对当前工作区的展示路径；不在工作区内则原样返回。 */
@@ -612,9 +382,10 @@ function openSettings() {
   settingsVisible.value = true;
 }
 
-// 插件市场已迁出设置页为一级主区视图：通知「查看」动作 → 打开主区市场面板
+// 插件市场是主区中标签：通知「查看」动作 → 打开/聚焦市场标签（插件分类）
 function openMarketplacePanel() {
-  marketplace.openPanel({ category: "plugins" });
+  marketplace.requestedCategory.value = "plugins";
+  openers.openView("marketplace");
 }
 
 async function onRunProject(id?: string) {
@@ -737,16 +508,53 @@ async function maybePromptMigration(): Promise<void> {
   }
 }
 
+/** 命令面板可打开的工具与应用（中标签 / 窄标签；含已安装的 Aide 应用）。 */
+function paletteCommandItems(): PaletteResult[] {
+  const items: PaletteResult[] = [
+    { id: "cmd-terminal", label: "打开终端", description: "在当前组新开一张终端中标签", group: "命令", icon: "command", action: () => { openers.openTerminalForFocused(); } },
+    { id: "cmd-page", label: "打开页面", description: "新开一张页面中标签（内嵌浏览器）", group: "命令", icon: "command", action: () => { openers.openPageFocused(); } },
+    { id: "cmd-files", label: "打开文件树", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("files") },
+    { id: "cmd-changes", label: "打开变更", description: "右侧窄标签 · 当前会话", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("changes") },
+    { id: "cmd-git", label: "打开 Git", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("git") },
+    { id: "cmd-search", label: "打开搜索", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("search") },
+    { id: "cmd-permissions", label: "打开权限", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("permissions") },
+    { id: "cmd-callhierarchy", label: "打开调用层级", description: "右侧窄标签", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("callhierarchy") },
+    { id: "cmd-market", label: "打开 Aide 市场", description: "中标签 · 插件 / 语言服务器 / 应用", group: "视图", icon: "command", action: () => openers.openView("marketplace") },
+    { id: "cmd-observatory", label: "打开记忆观测台", description: "中标签", group: "视图", icon: "command", action: () => openers.openView("observatory") },
+    { id: "cmd-kb", label: "打开资料库", description: "中标签", group: "视图", icon: "command", action: () => openers.openView("kb") },
+    { id: "cmd-automation", label: "打开自动化", description: "中标签", group: "视图", icon: "command", action: () => openers.openView("automation") },
+  ];
+  for (const app of sidebarApps.apps.value) {
+    items.push({
+      id: `cmd-app-${app.id}`,
+      label: `打开应用：${app.name}`,
+      description: app.placement === "right" ? "Aide 应用 · 窄标签" : "Aide 应用 · 中标签",
+      group: "应用",
+      icon: "command",
+      action: () => openers.openApp(app.id, { fromSidebar: true }),
+    });
+  }
+  return items;
+}
+
+/** Ctrl+1/2/3/4/5/7 → 打开/聚焦对应窄标签（文件树/变更/Git/搜索/权限/调用层级）。 */
+const NARROW_DIGIT_TABS: Record<string, NarrowTabKind> = {
+  Digit1: "files",
+  Digit2: "changes",
+  Digit3: "git",
+  Digit4: "search",
+  Digit5: "permissions",
+  Digit7: "callhierarchy",
+};
+
 function handleKeydown(e: KeyboardEvent) {
   // ── App-level shortcuts (fire regardless of focus, including inside xterm.js) ──
 
-  // Ctrl+`: toggle workbench terminal — checked FIRST, before any potentially-
-  // throwing settings lookups. Use e.code (physical key, layout-independent)
-  // rather than e.key (which Ctrl may alter on some platforms).
+  // Ctrl+`: 在当前组新开一张终端中标签（每次新开，同名加序号）
   if (e.ctrlKey && (e.code === "Backquote" || e.key === "`")) {
     e.preventDefault();
     e.stopPropagation();
-    wb.toggle();
+    openers.openTerminalForFocused();
     return;
   }
 
@@ -757,23 +565,6 @@ function handleKeydown(e: KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
     paletteOpen.value = true;
-    return;
-  }
-
-  // Esc: collapse workbench if visible (but don't steal from other overlays:
-  // settings, palette, or the titlebar run-config dropdown).
-  const fromRunDropdown = e.target instanceof Element && !!e.target.closest(".config-drop-panel");
-  if (
-    e.key === "Escape" &&
-    wb.visible.value &&
-    !settingsVisible.value &&
-    !paletteOpen.value &&
-    !fromRunDropdown
-  ) {
-    // 消费标记：本 handler 在 capture 相最先跑，preventDefault 是给下游（如
-    // PermissionDialog 的 window 键盘确认）的让路信号——一次 Esc 只产生一个效果。
-    e.preventDefault();
-    wb.hide();
     return;
   }
 
@@ -797,13 +588,13 @@ function handleKeydown(e: KeyboardEvent) {
     paneLayout.closeActiveTab();
     return;
   }
-  // Ctrl+1~5：右侧栏 tab 切换（映射与键位选择见 RAIL_DIGIT_TABS 注释）
+  // Ctrl+1/2/3/4/5/7：打开/聚焦对应窄标签（文件树/变更/Git/搜索/权限/调用层级）
   if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-    const railTab = RAIL_DIGIT_TABS[e.code];
-    if (railTab) {
+    const narrowKind = NARROW_DIGIT_TABS[e.code];
+    if (narrowKind) {
       e.preventDefault();
       e.stopPropagation();
-      onRailSelect(railTab);
+      openers.openNarrowShortcut(narrowKind);
       return;
     }
   }
@@ -832,26 +623,26 @@ function handleKeydown(e: KeyboardEvent) {
     return;
   }
 
-  // Ctrl+Shift+B：内嵌浏览器（右栏 tab；已激活则折叠，与 rail 点击同语义）
+  // Ctrl+Shift+B：新开一张页面中标签
   if (e.ctrlKey && e.shiftKey && (e.code === "KeyB" || e.key === "B")) {
     e.preventDefault();
     e.stopPropagation();
-    rightPanel.select("browser");
+    openers.openPageFocused();
     useUsageTips().markUsed("browser");
     return;
   }
 
-  // Ctrl+Shift+F：全局搜索（只查找）；Ctrl+Shift+R：全局搜索+替换（IDEA 语义）
+  // Ctrl+Shift+F：全局搜索（打开/聚焦搜索窄标签）
   if (e.ctrlKey && e.shiftKey && (e.code === "KeyF" || e.key === "F")) {
     e.preventDefault();
     e.stopPropagation();
-    openSearchPanel("search");
+    openers.openSearchNarrow();
     return;
   }
   if (e.ctrlKey && e.shiftKey && (e.code === "KeyR" || e.key === "R")) {
     e.preventDefault();
     e.stopPropagation();
-    openSearchPanel("replace");
+    openers.openSearchNarrow();
     return;
   }
 
@@ -871,6 +662,7 @@ function handleKeyup(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  if (wbHostEl.value) wb.init(wbHostEl.value);
   // 首屏主题：优先 localStorage 缓存的主题 id（上次切换时 SettingsPanel 写入），
   // 避免浅色主题用户每次启动先闪一帧暗色兜底；无缓存才用默认主题 glass。
   let cachedTheme = "glass";
@@ -936,6 +728,7 @@ onMounted(async () => {
   paneLayoutPersistence.install();
 
   // Seed workbench cwd from the current project root.
+  let restorePromise: Promise<void> = Promise.resolve();
   try {
     const info = await api.getProjectInfo();
     if (info?.root) {
@@ -948,12 +741,12 @@ onMounted(async () => {
       await loadWorkspaceJdk(info.root);
       void maybePromptJdk(info.root);
       void maybePromptMigration();
-      void paneLayoutPersistence.restoreAtStartup();
+      restorePromise = paneLayoutPersistence.restoreAtStartup();
     }
   } catch (_) { /* best effort */ }
-
-  // Sync workbench terminal's active workspace with the current project root
-  if (activeWorkspaceKey.value) wb.setActiveWorkspace(activeWorkspaceKey.value);
+  // 标题栏分支/状态与默认工作区的 git 实例；布局恢复后再对账浏览器视图
+  void useGit().loadAll();
+  void restorePromise.then(() => browserViews.reconcile());
 
   // Initialize search providers for the title bar search box
   const { initProviders: initSearchProviders, search: searchProviders } = useSearchProviders();
@@ -969,25 +762,29 @@ onMounted(async () => {
   nextTick(() => {
     paletteRef.value?.setSearchFn(async (q: string, limit: number) => {
       const rawResults = await searchProviders(q, limit);
-      return rawResults.map((r) => ({
-        ...r,
-        group: r.icon === "session" ? "会话" : r.icon === "file" ? "文件" : (r.icon === "link" || r.icon === "search") ? "代码定义" : "其他",
-      }));
+      const needle = q.toLowerCase();
+      const commands = paletteCommandItems().filter((c) =>
+        `${c.label} ${c.description ?? ""}`.toLowerCase().includes(needle),
+      );
+      return [
+        ...commands,
+        ...rawResults.map((r) => ({
+          ...r,
+          group: r.icon === "session" ? "会话" : r.icon === "file" ? "文件" : (r.icon === "link" || r.icon === "search") ? "代码定义" : "其他",
+        })),
+      ];
     });
   });
 
-  // 把「最近访问」注入面板：空查询时展示最近会话 + 最近文件
+  // 空查询时也把可开的工具与应用列出来（命令面板 = 全部入口）
   nextTick(() => {
     paletteRef.value?.setRecentFn(async (): Promise<PaletteResult[]> => {
       const { sessions, files } = useRecent();
       const { names } = useSessionNames();
-      const out: PaletteResult[] = [];
+      const out: PaletteResult[] = [...paletteCommandItems()];
       for (const s of sessions.value) {
         out.push({
           id: "rs-" + s.session_id,
-          // 显示名以共享注册表为准（手动改名/自动标题当次运行内即时生效）；
-          // 未注册（重启后未加载该工作区）回落 recent 快照——后端 list_recent
-          // 已用权威元数据自愈覆盖，两条路径同源。
           label: names[s.session_id] || s.name,
           description: `${s.ws_name} · ${timeAgo(s.ts)}`,
           icon: "session",
@@ -1138,9 +935,8 @@ onUnmounted(() => {
       :active-run-config="activeRunConfig"
       :run-states="runStates"
       :left-collapsed="leftCollapsed"
-      :right-collapsed="rightCollapsed"
-      :right-available="rightAvailable"
       :workspace-root="workspacePath"
+      :open-workspaces="openWorkspaces"
       @open-palette="paletteOpen = true"
       @run-project="onRunProject"
       @stop-project="onStopProject"
@@ -1148,10 +944,9 @@ onUnmounted(() => {
       @select-run-config="onSelectRunConfig"
       @edit-run-configs="runConfigsDialogVisible = true"
       @toggle-left="onToggleLeft"
-      @toggle-right="rightCollapsed = !rightCollapsed"
       @open-folder="onOpenFolder"
       @open-hosts="hostLauncherVisible = true"
-      @open-workbench="wb.toggle()"
+      @open-workbench="openers.openTerminalForFocused()"
       @open-settings-providers="openSettingsProviders"
     >
       <template #search>
@@ -1170,12 +965,7 @@ onUnmounted(() => {
 
     <div
       class="app-layout"
-      :class="{
-        'is-dragging': leftResize.isDragging.value || rightResize.isDragging.value,
-        'right-animating': rightPanel.layoutMotion.value === 'resize',
-        'right-opening': rightPanel.layoutMotion.value === 'open',
-        'right-closing': rightPanel.layoutMotion.value === 'close',
-      }"
+      :class="{ 'is-dragging': leftResize.isDragging.value }"
       :style="{ gridTemplateColumns }"
     >
       <!-- 贴边热区：未固定时鼠标贴左边缘滑出侧栏（QQ 式自动隐藏）。
@@ -1204,7 +994,7 @@ onUnmounted(() => {
         <SidebarLeft
           v-show="!leftPinned || !leftCollapsed"
           ref="sidebarRef"
-          :active-session-id="activeSessionId"
+          :active-session-id="highlightedSessionId"
           :pinned="leftPinned"
           @session-changed="onSessionChanged"
           @new-session="onNewSession"
@@ -1223,100 +1013,14 @@ onUnmounted(() => {
         @mousedown="leftResize.onMousedown"
       />
 
-      <!-- Center panel: 多 tab + 任意分屏（每组自治接线见 panelayout/PaneGroup.vue）。
-           自动化/插件市场面板激活时盖在上面；PaneLayout 用 v-show 保活（流式会话不掉线） -->
+      <!-- Center panel: 会话/终端/页面/应用/一级视图统一为主区中标签 + 任意分屏 -->
       <div class="panel-center">
-        <AutomationMain v-if="automation.state.view !== null" class="h-full" />
-        <MarketplaceTab
-          v-else-if="marketplace.panelOpen.value"
-          class="h-full"
-          :workspace-root="workspacePath"
-          @go-settings="openSettings"
-        />
-        <MemoryObservatory
-          v-else-if="observatory.panelOpen.value && activeWorkspaceKey"
-          class="h-full"
-          :workspace-key="activeWorkspaceKey"
-          :workspace-name="projectName"
-          :current-session-id="activeSessionId"
-          @close="observatory.closePanel()"
-        />
-        <!-- 知识库不接 workspaceKey：它连的是独立进程 knowledge-server，
-             与当前打开的工作区、会话、配对状态都无关——没配对也能用。 -->
-        <KnowledgeBase v-else-if="knowledgeBase.panelOpen.value" class="h-full" @close="knowledgeBase.closePanel()" />
-        <!-- 占主区的侧栏应用（placement: main）。:key 按应用换：切到另一个应用是另一块面板。 -->
-        <AppPanel
-          v-else-if="sidebarApps.mainOpenApp.value"
-          :key="sidebarApps.mainOpenApp.value.id"
-          :app="sidebarApps.mainOpenApp.value"
-          :workspace-root="workspacePath"
-          class="h-full"
-        />
-        <!-- 内嵌浏览器已不在主区：它是右栏的一个 tab（见 .panel-right-inner）。
-             这里只剩"最大化 = 右栏吃满主区"时把聊天换下。 -->
-        <PaneLayout
-          v-show="automation.state.view === null && !marketplace.panelOpen.value && !observatory.panelOpen.value && !knowledgeBase.panelOpen.value && !sidebarApps.mainPanelOpen.value && !browserMaximized"
-          :workspace-path="workspacePath"
-          class="h-full"
-        />
+        <PaneLayout :workspace-path="workspacePath" class="h-full" />
       </div>
 
-      <!-- Right resize handle -->
-      <div
-        v-show="rightAvailable && !rightCollapsed"
-        class="resize-handle resize-handle-right"
-        :class="{ active: rightResize.isDragging.value }"
-        @mousedown="rightResize.onMousedown"
-      />
-
-      <!-- Right panel：content + 常驻竖直工具栏（IDEA 式） -->
-      <div v-show="rightAvailable" class="panel-right" :class="{ collapsed: rightCollapsed }">
-        <!-- 收起动画期间内容留着（否则轨道还在收、里面已经空了）；动画一落定才真摘掉 -->
-        <div v-show="!rightCollapsed || rightPanel.layoutAnimating.value" class="panel-right-inner">
-          <div class="tab-content">
-            <FileTree
-              v-show="rightTab === 'files'"
-              ref="fileTreeRef"
-              :session-id="activeSessionId"
-              @switch-workspace="(wsKey) => sidebarRef?.switchToWorkspaceByKey(wsKey)"
-            />
-            <ChangeLogPanel
-              v-show="rightTab === 'changes'"
-              :session-id="activeSessionId"
-              :rounds="rounds"
-              :revert-round="revertRound"
-              :revert-single-file="revertSingleFile"
-              :revert-file-globally="revertFileGlobally"
-            />
-            <GitPanel v-show="rightTab === 'git'" ref="gitPanelRef" />
-            <SearchPanel
-              v-show="rightTab === 'search'"
-              :workspace-path="workspacePath"
-              ref="searchPanelRef"
-              @files-changed="onSearchFilesChanged"
-            />
-            <CallHierarchyPanel v-show="rightTab === 'callhierarchy'" />
-            <PermissionsPanel
-              v-show="rightTab === 'permissions'"
-              :workspace-path="workspacePath"
-            />
-            <!-- 内嵌浏览器：与其它工具 tab 并列的单例槽位（视图属于本窗口，Host 窗口各有各的）。首次激活才挂（异步 chunk 不在启动时拉），
-                 挂上后常驻——关面板/切 tab 只 setDisplayed(false)，页面、滚动位置与前进后退历史都留着。 -->
-            <BrowserPanel
-              v-if="rightPanel.browserEverActive.value"
-              v-show="rightTab === 'browser'"
-            />
-            <!-- 侧栏应用（placement: right）：首次激活才挂，之后 v-show 保活 -->
-            <AppPanel
-              v-for="a in rightAppPanels"
-              v-show="rightTab === appTabId(a.id)"
-              :key="a.id"
-              :app="a"
-              :workspace-root="workspacePath"
-            />
-          </div>
-        </div>
-        <ARailBar :tabs="rightTabs" :model-value="rightTab" :collapsed="rightCollapsed" @select="onRailSelect" />
+      <!-- 右侧窄标签列（文件树/变更/Git/搜索/权限/调用层级/窄应用）：有标签才出现，全部手动关闭后收起 -->
+      <div v-if="hasNarrowTabs" class="panel-narrow">
+        <NarrowDock />
       </div>
 
       <!-- 文件窗口层：左缘起、止于文件树侧栏（可盖会话侧栏），边界随侧栏拖动实测 -->
@@ -1340,7 +1044,8 @@ onUnmounted(() => {
         v-if="runConfigsDialogVisible"
         @close="runConfigsDialogVisible = false"
       />
-      <WorkbenchTerminal :workspace-key="activeWorkspaceKey ?? ''" :cwd="workspacePath" :height="workbenchHeight" @update:height="onWorkbenchHeightChange" />
+      <!-- 终端 xterm 的离屏宿主容器：新会话先落在这里，标签挂载后搬进标签容器 -->
+      <div ref="wbHostEl" class="wb-host" aria-hidden="true" />
     </div>
   </div>
 </template>
@@ -1371,56 +1076,17 @@ onUnmounted(() => {
   cursor: col-resize;
 }
 
-/* 右栏动画（时长与 useRightPanel 的 LAYOUT_ANIM_MS 对齐；动的是什么由它的 layoutMotion 定）。
-
-   开合：**轨道一步到位，不过渡**——过渡轨道 = 聊天区（消息按百分比宽度折行）与右栏内容
-   逐帧重排，长对话里掉帧。这里只动 clip-path（重绘，不重排）：
-   - 展开：轨道已是终值，面板从 rail 那一条起向左揭开；
-   - 收起：轨道已收成 rail，内容层脱离文档流、按原宽贴在 rail 左侧盖在聊天区上，再向右盖回。
-     （内容层靠 v-show 的 layoutAnimating 那一半留到动画落定。）
-
-   换档（窄 ↔ 浏览器宽档）仍过渡轨道，只在 .right-animating 期间挂——拖动分隔条时
-   --aide-right-w 逐帧变，挂着过渡会让拖动发黏，故拖动态强制关掉。 */
-@media (prefers-reduced-motion: no-preference) {
-  .app-layout.right-animating:not(.is-dragging) {
-    transition: grid-template-columns 0.24s var(--aide-ease);
-  }
-
-  .app-layout.right-opening .panel-right {
-    animation: right-reveal 0.24s var(--aide-ease) both;
-  }
-
-  .app-layout.right-closing .panel-right {
-    overflow: visible;
-  }
-  .app-layout.right-closing .panel-right-inner {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: var(--aide-rail-w, 40px);
-    width: calc(var(--aide-right-w, 300px) - var(--aide-rail-w, 40px));
-    flex: none;
-    background-color: var(--aide-bg-deep);
-    border-left: 1px solid var(--aide-border);
-    animation: right-conceal 0.24s var(--aide-ease) both;
+/* 窄标签列固定宽度（窄屏响应 210px）；有窄标签才占轨道（见 gridTemplateColumns）。 */
+.app-layout {
+  --aide-narrow-w: 268px;
+}
+@media (max-width: 820px) {
+  .app-layout {
+    --aide-narrow-w: 210px;
   }
 }
 
-@keyframes right-reveal {
-  from { clip-path: inset(0 0 0 calc(100% - var(--aide-rail-w, 40px))); }
-  to { clip-path: inset(0); }
-}
-@keyframes right-conceal {
-  from { clip-path: inset(0); }
-  to { clip-path: inset(0 0 0 100%); }
-}
-
-/* 五个轨道靠 grid-column 显式钉住，不依赖 DOM 书写顺序的自动布局——
-   两侧的 resize-handle 收起时 v-show 会从文档流里摘掉（display:none 的元素
-   不参与 grid 自动放置），少了一个参与放置的元素，后面所有兄弟就会顺位
-   往前占位：panel-center 顶替进第 2 条（分隔线）轨道、panel-right 顶替进
-   第 4 条，各自被压成 1px，聊天区整个视觉消失。显式钉死列号后，任何一侧
-   隐藏都不会牵动其余四个的位置。 */
+/* 四个轨道靠 grid-column 显式钉住（左侧栏 / 分隔线 / 主区 / 窄标签列）。 */
 .panel-left {
   grid-column: 1;
   height: 100%;
@@ -1433,10 +1099,6 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-/* ── 左侧栏 overlay（QQ 式自动隐藏，钉子未固定）──
-   脱离 grid（轨道已归 0），绝对定位浮在内容上；背景仍是 --aide-bg-deep
-   （玻璃主题为半透明）+ SidebarLeft 根的 backdrop-filter: var(--aide-surface-blur)
-   ——毛玻璃主题下悬浮侧栏自动带毛玻璃，无需特判。 */
 .panel-left.overlay {
   position: absolute;
   left: 0;
@@ -1445,7 +1107,6 @@ onUnmounted(() => {
   width: var(--aide-left-w, 280px);
   transform: translateX(-100%);
   transition: transform 0.22s var(--aide-ease), box-shadow 0.22s var(--aide-ease);
-  /* 高于 FileViewer 悬浮窗口层（40）与 WorkbenchTerminal dock（80），低于通知/弹窗层 */
   z-index: 90;
 }
 
@@ -1454,7 +1115,6 @@ onUnmounted(() => {
   box-shadow: var(--aide-shadow-lg);
 }
 
-/* 贴边热区：平时唯一接收 hover 的触发条（24px），z 高于 overlay 侧栏 */
 .left-edge-hotzone {
   position: absolute;
   left: 0;
@@ -1468,7 +1128,6 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-/* 边缘提示细线：未展开时暗示"这里能拉出来"（原型同款） */
 .left-edge-hint {
   position: absolute;
   left: 0;
@@ -1493,16 +1152,13 @@ onUnmounted(() => {
   background-color: var(--aide-bg-base);
 }
 
-.panel-right {
-  grid-column: 5;
+.panel-narrow {
+  grid-column: 4;
   height: 100%;
-  background-color: var(--aide-bg-deep);
-  border-left: 1px solid var(--aide-border);
-  display: flex;
-  flex-direction: row; /* content + 常驻竖直工具栏 */
-  position: relative;
-  overflow: hidden;
   min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .resize-handle {
@@ -1515,10 +1171,6 @@ onUnmounted(() => {
 
 .resize-handle-left {
   grid-column: 2;
-}
-
-.resize-handle-right {
-  grid-column: 4;
 }
 
 .resize-handle::after {
@@ -1536,20 +1188,15 @@ onUnmounted(() => {
   box-shadow: none;
 }
 
-/* ── Right panel inner ── */
-
-.panel-right-inner {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.tab-content {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
+/* 终端 xterm 的离屏宿主：保持布局尺寸供初始 fit，但不可见、不接收输入 */
+.wb-host {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 800px;
+  height: 480px;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
 }
 </style>

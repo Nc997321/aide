@@ -8,6 +8,7 @@ import { useSettings } from "../../composables/useSettings";
 import { installGuideFor } from "../../lspInstallGuide";
 import { useLanguagePacks } from "../../composables/useLanguagePacks";
 import { useMarketplace } from "../../composables/useMarketplace";
+import { useTabOpeners } from "../../composables/useTabOpeners";
 import { api } from "../../api";
 import type { JdkEntry } from "../../types";
 import ThemedSelect from "../ThemedSelect.vue";
@@ -160,9 +161,11 @@ async function setEnabled(v: boolean) {
 // ── 安装向导（随包分发的 lsp-install-guide.html，系统浏览器打开）──
 /** 主入口：插件市场「语言服务器」分类（一键安装）。 */
 const marketplace = useMarketplace();
+const openers = useTabOpeners();
 function openLanguagePacks() {
   open.value = false;
-  marketplace.openPanel({ category: "langpacks" });
+  marketplace.requestedCategory.value = "langpacks";
+  openers.openView("marketplace");
 }
 
 /** 次入口：手动安装说明（还没有语言包的语言，如 Go / Java / Kotlin）。 */

@@ -45,3 +45,40 @@ describe("ComposerPlusMenu · 新建子会话", () => {
     w.unmount();
   });
 });
+
+describe("ComposerPlusMenu · 打开分组（标签与浏览器融合）", () => {
+  function openMenuItems() {
+    return [...document.querySelectorAll<HTMLButtonElement>(".cplus-item")];
+  }
+
+  it("新会话页（canOpen 缺省）：只有输入三项，没有「打开」分组", async () => {
+    const w = open({});
+    await w.find(".cplus").trigger("click");
+    expect(document.querySelector(".cplus-section")).toBeNull();
+    expect(openMenuItems().map((b) => b.textContent).join("")).not.toContain("终端");
+    w.unmount();
+  });
+
+  it("已有会话：有「打开」分组五项，点击发出对应 open-* 动作", async () => {
+    const w = open({ canOpen: true, workspaceAvailable: true });
+    await w.find(".cplus").trigger("click");
+    expect(document.querySelector(".cplus-section")?.textContent).toContain("打开");
+    const kinds = [...document.querySelectorAll<HTMLButtonElement>("[data-open-kind]")].map((b) => b.dataset.openKind);
+    expect(kinds).toEqual(["terminal", "page", "files", "changes", "git"]);
+
+    document.querySelector<HTMLButtonElement>('[data-open-kind="terminal"]')!.click();
+    expect(w.emitted("pick")?.[0]).toEqual(["open-terminal"]);
+    await w.find(".cplus").trigger("click");
+    document.querySelector<HTMLButtonElement>('[data-open-kind="changes"]')!.click();
+    expect(w.emitted("pick")?.[1]).toEqual(["open-changes"]);
+    w.unmount();
+  });
+
+  it("无工作区（日常）时隐藏文件树与 Git，终端/页面/变更仍在", async () => {
+    const w = open({ canOpen: true, workspaceAvailable: false });
+    await w.find(".cplus").trigger("click");
+    const kinds = [...document.querySelectorAll<HTMLButtonElement>("[data-open-kind]")].map((b) => b.dataset.openKind);
+    expect(kinds).toEqual(["terminal", "page", "changes"]);
+    w.unmount();
+  });
+});

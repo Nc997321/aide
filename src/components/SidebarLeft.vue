@@ -6,7 +6,7 @@ import { useSessionState } from "../composables/useSessionState";
 import { sessionContinuations } from "@aide/sdk/composables/useSessionContinuations";
 import { useUpdate } from "../composables/useUpdate";
 import { useRecent } from "../composables/useRecent";
-import { useRightPanel } from "../composables/useRightPanel";
+import { useNarrowTabs } from "../composables/useNarrowTabs";
 import { useSessionNames } from "../composables/useSessionNames";
 import { seedFromSessions } from "../composables/useSubsessions";
 import { useSidebarNesting } from "../composables/useSidebarNesting";
@@ -24,7 +24,7 @@ import SidebarDailySection from "./SidebarDailySection.vue";
 import SidebarNavGroup from "./SidebarNavGroup.vue";
 import SidebarSectionHead from "./SidebarSectionHead.vue";
 import LinkConnectPopover from "./LinkConnectPopover.vue";
-import { dailyWorkspaceBind, ensureDailyWorkspace } from "@aide/sdk/utils/dailyWorkspace";
+import { dailyWorkspaceBind, ensureDailyWorkspace, workspaceDisplayName } from "@aide/sdk/utils/dailyWorkspace";
 import { useToast } from "../composables/useToast";
 import type { Session, WorkspaceInfo } from "../types";
 import { orderByRecency, collapseProjects } from "../utils/projectRecency";
@@ -402,11 +402,18 @@ async function switchToWorkspaceByKey(wsKey: string) {
 
 /** 「日常」分区 ⋯：新建之外多一项「切到日常目录」。 */
 function onDailySectionMenu(e: MouseEvent) {
-  // 菜单项叫「查看日常文件」：切过去之后把文件树亮出来（日常会话默认是收起右栏的）
+  // 菜单项叫「查看日常文件」：切过去之后把文件树亮出来（打开日常工作区的文件树窄标签）
   const switchTo = dailyKey.value
     ? () => {
-        void switchToWorkspaceByKey(dailyKey.value);
-        useRightPanel().ensureTabShown("files");
+        const key = dailyKey.value!;
+        void switchToWorkspaceByKey(key);
+        const bind = dailyWorkspaceBind();
+        useNarrowTabs().openNarrow("files", {
+          type: "workspace",
+          wsKey: key,
+          wsPath: bind?.wsPath ?? key,
+          wsLabel: bind?.wsPath ? workspaceDisplayName(bind.wsPath) : undefined,
+        });
       }
     : undefined;
   show(e.clientX, e.clientY, sessionSectionMenuItems(newSession, switchTo));
@@ -708,7 +715,6 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
         <div
           class="workspace-item"
           :class="{
-            active: ws.key === activeWorkspace,
             expanded: expandedWorkspaces.has(ws.key),
             missing: ws.missing,
           }"

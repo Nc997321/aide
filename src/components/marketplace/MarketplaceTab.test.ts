@@ -170,12 +170,12 @@ it("本地任务面板可以在市场禁用、重新启用并卸载", async () =
 });
 
 describe("MarketplaceTab 头部关闭入口", () => {
-  it("✕ 关闭面板（与记忆观测台同语义：主区切回聊天，不卸载会话）", async () => {
+  it("✕ 关闭 = 让宿主关闭这张中标签（emit close）", async () => {
     const m = useMarketplace();
     m.openPanel();
     const w = await mountTab();
     await w.find(".mkt-close").trigger("click");
-    expect(m.panelOpen.value).toBe(false);
+    expect(w.emitted("close")).toHaveLength(1);
   });
 });
 

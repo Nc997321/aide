@@ -1,16 +1,21 @@
-import { computed, reactive, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import {
   createEmptyRoot,
+  createMediumTab,
   createTab,
   findGroup,
   findTabById,
   findTabBySession,
+  isSessionTab,
   listGroups,
+  moveTabToGroup,
   normalize,
   removeTab,
   restoreSnapshot,
   setSplitSizes,
   splitGroup,
+  splitTabOut,
+  tabKind,
   toSnapshot,
   type Direction,
   type GroupNode,
@@ -19,10 +24,16 @@ import {
   type TabItem,
   viewSessionOf,
 } from "./paneLayout/tree";
+import {
+  MEDIUM_KIND_SPECS,
+  type MediumTabKind,
+  type MediumViewKind,
+} from "./paneLayout/catalog";
 import { useSessionProfiles } from "@aide/sdk/composables/useSessionProfiles";
-import { isDailyKey } from "@aide/sdk/utils/dailyWorkspace";
+import { isDailyKey, workspaceDisplayName } from "@aide/sdk/utils/dailyWorkspace";
 import { useSubsessions } from "./useSubsessions";
 import { useSessionState } from "./useSessionState";
+import { useNarrowTabs } from "./useNarrowTabs";
 // 模式表是全项目唯一一份定义（ChatPanel/modes.ts，零依赖的叶子模块）：这里只借它的
 // 字面量联合与默认值，不反向耦合——布局层与 hero 组件都用同一份，别各写一个。
 import { DEFAULT_CHAT_MODE, type ChatMode } from "@/components/ChatPanel/modes";
@@ -67,6 +78,74 @@ function emptyState(): LayoutState {
 
 const layout = reactive<LayoutState>(emptyState());
 
+/** 最近打开的工作区（最近激活或新开始的会话所属工作区；标签/终端/页面/应用/窄标签都不更新）。 */
+export interface WorkspaceRef {
+  wsKey: string;
+  wsPath: string;
+  label: string;
+}
+const recentWorkspace = ref<WorkspaceRef | null>(null);
+
+function workspaceRefOf(wsKey: string, wsPath: string): WorkspaceRef {
+  return { wsKey, wsPath, label: workspaceDisplayName(wsPath) };
+}
+
+function updateRecentWorkspaceFromSession(sessionId: string | null) {
+  if (!sessionId) return;
+  const ws = useSessionWorkspaces().workspaceOf(sessionId);
+  if (ws?.wsPath) recentWorkspace.value = workspaceRefOf(ws.wsKey, ws.wsPath);
+}
+
+/** 任意中标签归属的工作区快照（会话读注册表/创建时绑定，其余标签读标签字段）。 */
+export function tabWorkspaceOf(tab: TabItem | null | undefined): WorkspaceRef | null {
+  if (!tab) return null;
+  if (isSessionTab(tab)) {
+    if (tab.sessionId) {
+      const ws = useSessionWorkspaces().workspaceOf(tab.sessionId);
+      if (ws?.wsPath) return workspaceRefOf(ws.wsKey, ws.wsPath);
+    }
+    if (tab.pendingWs?.wsPath) return workspaceRefOf(tab.pendingWs.wsKey, tab.pendingWs.wsPath);
+    return null;
+  }
+  if (tab.wsPath) return workspaceRefOf(tab.wsKey ?? "", tab.wsPath);
+  return null;
+}
+
+/** 某个分屏组的当前工作区：激活标签的归属优先，否则组内第一个有归属的标签。 */
+export function groupWorkspaceOf(group: GroupNode | null | undefined): WorkspaceRef | null {
+  if (!group) return null;
+  const active = group.tabs.find((t) => t.id === group.activeTabId);
+  const fromActive = tabWorkspaceOf(active);
+  if (fromActive) return fromActive;
+  for (const t of group.tabs) {
+    const ws = tabWorkspaceOf(t);
+    if (ws) return ws;
+  }
+  return null;
+}
+
+function recomputeRecentWorkspace() {
+  const groups = listGroups(layout.root);
+  const focused = groups.find((g) => g.id === layout.focusedGroupId);
+  const active = focused?.tabs.find((t) => t.id === focused.activeTabId);
+  const activeWs = active && isSessionTab(active) ? tabWorkspaceOf(active) : null;
+  if (activeWs) {
+    recentWorkspace.value = activeWs;
+    return;
+  }
+  for (let gi = groups.length - 1; gi >= 0; gi -= 1) {
+    for (let ti = groups[gi].tabs.length - 1; ti >= 0; ti -= 1) {
+      const tab = groups[gi].tabs[ti];
+      if (!isSessionTab(tab) || !tab.sessionId) continue;
+      const ws = tabWorkspaceOf(tab);
+      if (ws) {
+        recentWorkspace.value = ws;
+        return;
+      }
+    }
+  }
+}
+
 const { state: sessionState } = useSessionState();
 
 /**
@@ -101,6 +180,7 @@ function focusedTab(): TabItem | null {
  */
 export function tabWsKeyOf(tab: TabItem | null): string {
   if (!tab) return "";
+  if (!isSessionTab(tab)) return tab.wsKey ?? "";
   if (tab.sessionId) return useSessionWorkspaces().workspaceOf(tab.sessionId)?.wsKey ?? "";
   return tab.pendingWs?.wsKey ?? "";
 }
@@ -129,6 +209,8 @@ function activateTab(group: GroupNode, tabId: string) {
   group.activeTabId = tabId;
   layout.focusedGroupId = group.id;
   if (!mruFrozen) touchMru(tabId);
+  const tab = group.tabs.find((t) => t.id === tabId);
+  if (tab && isSessionTab(tab) && tab.sessionId) updateRecentWorkspaceFromSession(tab.sessionId);
 }
 
 // ── MRU 切换（OS Alt+Tab 语义）────────────────────────────────────────────────
@@ -181,6 +263,7 @@ export function usePaneLayout() {
         delete preview.pendingName;
         delete preview.pendingWs; // 改绑已存在会话：归属走注册表，空白快照作废
         activateTab(group, preview.id);
+        updateRecentWorkspaceFromSession(sessionId);
         retireSilentSession(oldSid);
         return;
       }
@@ -273,6 +356,7 @@ export function usePaneLayout() {
     if (!isStarted(sessionId)) res.newGroup.previewTabId = tab.id;
     commitRoot(res.root);
     layout.focusedGroupId = res.newGroup.id;
+    updateRecentWorkspaceFromSession(sessionId);
   }
 
   /**
@@ -350,7 +434,7 @@ export function usePaneLayout() {
   async function closeTab(groupId: string, tabId: string) {
     const group = findGroup(layout.root, groupId);
     const tab = group?.tabs.find((t) => t.id === tabId);
-    const sid = tab?.sessionId;
+    const sid = tab && isSessionTab(tab) ? tab.sessionId : null;
     if (sid && !(await stopSessionById(sid))) {
       console.warn(`[paneLayout] ${sid} 的停止命令未送达，保留标签页（进程可能还活着）`);
       return;
@@ -406,17 +490,159 @@ export function usePaneLayout() {
   /** 空白 tab 首次发消息：绑定现场生成的临时 session id。 */
   function bindSession(tabId: string, sessionId: string) {
     const hit = findTabById(layout.root, tabId);
-    if (hit) {
-      hit.tab.sessionId = sessionId;
-      delete hit.tab.pendingProfile;
-      delete hit.tab.pendingWs; // 归属已种进注册表（sendMessage seed），tab 不留冗余
+    if (!hit) return;
+    const pendingWs = hit.tab.pendingWs;
+    hit.tab.sessionId = sessionId;
+    delete hit.tab.pendingProfile;
+    delete hit.tab.pendingWs; // 归属已种进注册表（sendMessage seed），tab 不留冗余
+    useNarrowTabs().bindPendingSession(tabId, sessionId);
+    if (pendingWs?.wsPath && !useSessionWorkspaces().workspaceOf(sessionId)) {
+      useSessionWorkspaces().setWorkspace(sessionId, { wsKey: pendingWs.wsKey, wsPath: pendingWs.wsPath });
     }
+    updateRecentWorkspaceFromSession(sessionId);
   }
 
   /** SDK session_init 确认真实 id：临时 id → 真实 id（App.vue 的 onSessionCreated 里调）。 */
   function rebindSession(oldSessionId: string, newSessionId: string) {
     const hit = findTabBySession(layout.root, oldSessionId);
     if (hit) hit.tab.sessionId = newSessionId;
+    useNarrowTabs().rebindSession(oldSessionId, newSessionId);
+    updateRecentWorkspaceFromSession(newSessionId);
+  }
+
+  /** 会话开始（session_init/定名后）：刷新「最近打开的工作区」。 */
+  function noteSessionStarted(sessionId: string) {
+    updateRecentWorkspaceFromSession(sessionId);
+  }
+
+  // ── 通用中标签操作（终端 / 页面 / 应用 / 一级视图）─────────────────────────
+
+  function resolveTargetGroup(opts: { ownerTabId?: string | null; groupId?: string | null } = {}): GroupNode {
+    if (opts.groupId) {
+      const g = findGroup(layout.root, opts.groupId);
+      if (g) return g;
+    }
+    if (opts.ownerTabId) {
+      const hit = findTabById(layout.root, opts.ownerTabId);
+      if (hit) return hit.group;
+    }
+    return focusedGroup();
+  }
+
+  /** 往某组追加一张非会话中标签并激活（不负责去重/单实例策略，由调用方按目录表裁决）。 */
+  function addMediumTab(
+    kind: Exclude<MediumTabKind, "session">,
+    fields: Partial<TabItem> = {},
+    opts: { ownerTabId?: string | null; groupId?: string | null; activate?: boolean } = {},
+  ): { tab: TabItem; group: GroupNode } {
+    const group = resolveTargetGroup(opts);
+    const hadActive = !!group.activeTabId && group.tabs.some((t) => t.id === group.activeTabId);
+    const tab = createMediumTab(kind, fields);
+    group.tabs.push(tab);
+    if (opts.activate !== false || !hadActive) {
+      group.activeTabId = tab.id;
+      layout.focusedGroupId = group.id;
+      touchMru(tab.id);
+    }
+    return { tab, group };
+  }
+
+  /** 打开一级视图（市场 / 观测台 / 资料库 / 自动化）：策略来自目录表（当前为单实例）。 */
+  function openViewTab(
+    kind: MediumViewKind,
+    opts: { ownerTabId?: string | null; groupId?: string | null; fields?: Partial<TabItem> } = {},
+  ): string {
+    const spec = MEDIUM_KIND_SPECS[kind];
+    if (spec.openMode === "single") {
+      for (const g of listGroups(layout.root)) {
+        const existing = g.tabs.find((t) => tabKind(t) === kind);
+        if (existing) {
+          activateTab(g, existing.id);
+          return existing.id;
+        }
+      }
+    }
+    const { tab } = addMediumTab(kind, { title: spec.label, ...opts.fields }, opts);
+    return tab.id;
+  }
+
+  function findMediumTab(kind: MediumTabKind): { group: GroupNode; tab: TabItem } | null {
+    for (const g of listGroups(layout.root)) {
+      const tab = g.tabs.find((t) => tabKind(t) === kind);
+      if (tab) return { group: g, tab };
+    }
+    return null;
+  }
+
+  function findTab(tabId: string) {
+    return findTabById(layout.root, tabId);
+  }
+
+  function hasTab(tabId: string): boolean {
+    return !!findTabById(layout.root, tabId);
+  }
+
+  function hasSessionTab(sessionId: string): boolean {
+    return !!findTabBySession(layout.root, sessionId);
+  }
+
+  /** 更新非会话中标签的展示基名（终端 shell 名 / 页面标题等）。 */
+  function setMediumTabTitle(tabId: string, title: string) {
+    const hit = findTabById(layout.root, tabId);
+    if (hit && !isSessionTab(hit.tab)) hit.tab.title = title;
+  }
+
+  function updateMediumTab(tabId: string, patch: Partial<TabItem>) {
+    const hit = findTabById(layout.root, tabId);
+    if (hit) Object.assign(hit.tab, patch);
+  }
+
+  /** 拖拽落点：左/右边缘分屏（单组）或并入相邻组（多组）；中间/已有组 = 移动或只激活。 */
+  function moveTab(
+    tabId: string,
+    opts: { placement: "left" | "center" | "right" | "existing"; targetGroupId?: string | null },
+  ) {
+    const hit = findTabById(layout.root, tabId);
+    if (!hit) return;
+    const sourceGroupId = hit.group.id;
+    const placement = opts.placement;
+    const groups = listGroups(layout.root);
+    let result: { root: PaneNode; focusGroupId: string } | null = null;
+
+    if (placement === "left" || placement === "right") {
+      if (groups.length >= 2) {
+        const targetId = opts.targetGroupId ?? (placement === "left" ? groups[0].id : groups[groups.length - 1].id);
+        result = targetId === sourceGroupId
+          ? { root: layout.root, focusGroupId: sourceGroupId }
+          : moveTabToGroup(layout.root, tabId, targetId);
+      } else {
+        result = splitTabOut(layout.root, tabId, placement);
+      }
+      if (result && result.root === layout.root && result.focusGroupId === sourceGroupId) {
+        hit.group.activeTabId = tabId;
+        layout.focusedGroupId = sourceGroupId;
+        return;
+      }
+    } else if (placement === "existing" || (placement === "center" && opts.targetGroupId)) {
+      const targetId = opts.targetGroupId ?? sourceGroupId;
+      result = moveTabToGroup(layout.root, tabId, targetId);
+    } else {
+      // 单组内落在中心 = 只激活
+      hit.group.activeTabId = tabId;
+      layout.focusedGroupId = sourceGroupId;
+      if (!mruFrozen) touchMru(tabId);
+      return;
+    }
+
+    if (!result) return;
+    commitRoot(result.root);
+    layout.focusedGroupId = result.focusGroupId;
+    const target = findGroup(layout.root, result.focusGroupId);
+    if (target) {
+      const moved = target.tabs.find((t) => t.id === tabId);
+      if (moved) target.activeTabId = tabId;
+    }
+    if (!mruFrozen) touchMru(tabId);
   }
 
   /** 取走空白面板预起的名字（一次性），App.vue 落盘会话元数据时用。 */
@@ -491,6 +717,7 @@ export function usePaneLayout() {
     const s = emptyState();
     layout.root = s.root;
     layout.focusedGroupId = s.focusedGroupId;
+    recentWorkspace.value = null;
   }
 
   function serialize(): LayoutSnapshot | null {
@@ -524,25 +751,45 @@ export function usePaneLayout() {
         fg.previewTabId = fg.activeTabId;
       }
     }
+    recomputeRecentWorkspace();
     return true;
   }
 
   return {
     /** 只读浏览布局树用（渲染层）；变更一律走下面的操作函数 */
     layout,
-    /** 聚焦组激活 tab 的 session id（"" = 空白面板）——全体下游的「当前会话」 */
+    /** 聚焦组激活 tab 的 session id（"" = 空白面板 / 当前不是会话标签）——全体下游的「当前会话」 */
     activeSessionId: computed(() => {
       const g = findGroup(layout.root, layout.focusedGroupId) ?? listGroups(layout.root)[0];
       const tab = g.tabs.find((t) => t.id === g.activeTabId);
       return viewSessionOf(tab) ?? "";
     }),
-    /** 聚焦组激活 tab 的工作区归属 key（"" = 无归属 / 欢迎态）。右栏模式策略等下游用，
-     *  与 activeSessionId 同一处取值，走同一个 tabWsKeyOf —— 别在别处重算。 */
+    /** 侧栏会话高亮：只看当前激活标签是不是会话标签（激活终端/页面/应用/一级视图时不亮）。 */
+    highlightedSessionId: computed(() => {
+      const g = findGroup(layout.root, layout.focusedGroupId) ?? listGroups(layout.root)[0];
+      const tab = g.tabs.find((t) => t.id === g.activeTabId);
+      return tab && isSessionTab(tab) ? (viewSessionOf(tab) ?? "") : "";
+    }),
+    /** 聚焦组激活 tab 的工作区归属 key（"" = 无归属 / 欢迎态）。 */
     activeTabWsKey: computed(() => tabWsKeyOf(focusedTab())),
     activeChatMode: computed(() => chatModeOf(focusedTab(), layout.chatMode)),
     /** 是否一个 tab 都没有（零会话欢迎态）——此时欢迎页本身就是新建会话页，
      *  「新建会话」动作（Ctrl+N / 侧栏 +）应 no-op，不再开冗余空白 tab */
     hasAnyTab: computed(() => listGroups(layout.root).some((g) => g.tabs.length > 0)),
+    /** 当前打开的中标签涉及的不同工作区（用于多工作区时的标签后缀与标题栏）。 */
+    distinctWorkspaces: computed<WorkspaceRef[]>(() => {
+      const seen = new Map<string, WorkspaceRef>();
+      for (const g of listGroups(layout.root)) {
+        for (const t of g.tabs) {
+          const ws = tabWorkspaceOf(t);
+          if (!ws) continue;
+          const key = ws.wsKey || ws.wsPath;
+          if (!seen.has(key)) seen.set(key, ws);
+        }
+      }
+      return [...seen.values()];
+    }),
+    recentWorkspace: computed(() => recentWorkspace.value),
     openSession,
     openBlankTab,
     setTabPendingWs,
@@ -561,9 +808,19 @@ export function usePaneLayout() {
     promoteTabById,
     bindSession,
     rebindSession,
+    noteSessionStarted,
     takePendingName,
     focusGroup,
     setActiveTab,
+    addMediumTab,
+    openViewTab,
+    findMediumTab,
+    findTab,
+    hasTab,
+    hasSessionTab,
+    setMediumTabTitle,
+    updateMediumTab,
+    moveTab,
     mruSwitch,
     endMruSwitch,
     setSizes,
@@ -580,6 +837,7 @@ export function __resetPaneLayoutForTest(startedProbe?: (sid: string) => boolean
   layout.focusedGroupId = s.focusedGroupId;
   layout.defaultWs = null;
   layout.chatMode = DEFAULT_CHAT_MODE;
+  recentWorkspace.value = null;
   isStarted = startedProbe ?? defaultIsStarted;
   mru.length = 0;
   mruFrozen = false;

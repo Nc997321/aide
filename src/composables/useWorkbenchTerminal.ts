@@ -1,4 +1,4 @@
-import { ref, shallowReactive, shallowRef, watch, nextTick } from "vue";
+import { ref, shallowReactive, reactive, watch, nextTick } from "vue";
 import { listen } from "../api";
 import { Terminal } from "xterm";
 import { FitAddon } from "xterm-addon-fit";
@@ -11,21 +11,13 @@ import { isTerminalReply } from "../utils/terminalReply";
 import { MONO_FONT_STACK } from "../utils/fonts";
 import { windowsPtyConfig } from "../utils/platform";
 import {
-  setActiveWorkspace as coreSetActiveWorkspace,
-  activeWorkspaceKey,
   genSessionId,
   addTab,
   removeTab,
   markExited,
   clearExited,
-  killWorkspace,
   allSessionIds,
-  workspaceKeyOf,
-  setActiveTab,
   setShellName,
-  tabs as coreTabs,
-  activeId as coreActiveId,
-  activeExited as coreActiveExited,
   resetWorkbenchState,
   type WbTabKind,
 } from "./workbenchTerminalState";
@@ -48,7 +40,6 @@ export interface TerminalTask {
   generatingNext: boolean;
   command?: string;
   message?: string;
-  /** 最近一次已执行命令的结果摘要——卡片盖住失败输出时，用户仍能一眼看到原因。 */
   lastResult?: { exitCode: number; outputTail: string };
   history: Map<number, TerminalSuggestionTurn>;
   currentTurn?: TerminalSuggestionTurn;
@@ -71,17 +62,17 @@ interface TaskExecutionResult {
   output: string;
 }
 
-// 仅保留 xterm/div 物理对象；tab 元数据/分组/激活全在核心
 interface WbSession {
   id: string;
-  workspaceKey: string;   // 冗余存一份，便于 display 判断 & dispose
+  workspaceKey: string;
   kind: WbTabKind;
   shellName: string;
   terminal: Terminal;
   fitAddon: FitAddon;
   div: HTMLDivElement;
-  observer: ResizeObserver;
+  observer: ResizeObserver | null;
   spawned: boolean;
+  mounted: boolean;
   inputToken?: string;
   awaitingInlineRequest?: boolean;
   ssh?: TerminalRemoteShell;
@@ -89,17 +80,18 @@ interface WbSession {
   execution?: TaskExecution;
 }
 
-const sessions = new Map<string, WbSession>();   // sessionId -> xterm/div
-const activeTask = shallowRef<TerminalTask>();
+const sessions = new Map<string, WbSession>();
+const sessionVersion = ref(0);
+const shellNames = reactive<Record<string, string>>({});
+const exitedMap = reactive<Record<string, boolean>>({});
+const tasks = shallowReactive<Record<string, TerminalTask | undefined>>({});
 let nextTaskId = 0;
-/** 全局单调递增的模型轮次 id：新任务也从旧值继续，sidecar 才能复用同一个
- *  CLI 会话（`turn_id <= lastTurn` 会触发重建）。 */
 let nextSuggestionTurnId = 0;
 
-/** 单条命令回传模型的最大输出（尾部字符数）。 */
 const MAX_COMMAND_OUTPUT = 3000;
-/** 原始输出尾缓冲，用于识别 sudo 密码 / y-n 这类等待输入提示。 */
 const MAX_OUTPUT_TAIL = 8000;
+
+function bump() { sessionVersion.value++; }
 
 function closeSuggestions(conversation?: string) {
   if (conversation) {
@@ -114,11 +106,9 @@ function closeSessionSuggestions(session: WbSession) {
   closeSuggestions(session.ssh?.guard);
 }
 
-function refreshActiveTask() {
-  activeTask.value = sessions.get(coreActiveId.value)?.task;
+function syncTask(session: WbSession) {
+  tasks[session.id] = session.task;
 }
-
-watch(coreActiveId, refreshActiveTask);
 
 // ---- 任务生命周期 -----------------------------------------------------------
 
@@ -136,7 +126,7 @@ function startTask(session: WbSession, text: string) {
     seq: 0,
   });
   session.task = task;
-  refreshActiveTask();
+  syncTask(session);
   void runSuggestion(session, task);
 }
 
@@ -193,11 +183,16 @@ async function runSuggestion(session: WbSession, task: TerminalTask) {
   }
 }
 
-async function approveTask(command: string) {
-  const session = sessions.get(coreActiveId.value);
+function resolveSession(sessionId?: string): WbSession | undefined {
+  if (sessionId) return sessions.get(sessionId);
+  for (const s of sessions.values()) if (s.task) return s;
+  return undefined;
+}
+
+async function approveTask(command: string, sessionId?: string) {
+  const session = resolveSession(sessionId);
   const task = session?.task;
   if (!session || !task || task.phase !== "review" || !session.spawned || session.kind !== "shell") return;
-  if (!visible.value || session.id !== coreActiveId.value) return;
   const value = command.trim();
   if (!value) return;
   if (session.terminal.buffer.active.type === "alternate") {
@@ -231,17 +226,14 @@ async function approveTask(command: string) {
     if (sessions.get(session.id) === session) session.terminal.options.disableStdin = false;
   }
   if (session.task !== task) return;
-  // 命令可能马上要 sudo 密码 / y-n：焦点留在终端，用户能直接输入。
-  if (visible.value && coreActiveId.value === session.id) session.terminal.focus();
+  if (session.mounted) session.terminal.focus();
   if (!exitPromise) {
-    // 这个 shell 没有退出码钩子（cmd/sh/fish…）：保留一发式行为，不假装能重试。
     clearTask(session, true);
     return;
   }
   const result = await exitPromise;
   if (result.code === null || session.task !== task) return;
   if (result.code === 130) {
-    // 用户按了 Ctrl+C：循环到此为止，不再问模型「下一步换什么」。
     clearTask(session, true);
     return;
   }
@@ -259,23 +251,23 @@ function lastOutputLine(output: string): string {
   return line.length > 120 ? `${line.slice(0, 117)}…` : line;
 }
 
-function rejectTask() {
-  const session = sessions.get(coreActiveId.value);
+function rejectTask(sessionId?: string) {
+  const session = resolveSession(sessionId);
   const task = session?.task;
   if (!session || !task || task.phase !== "review") return;
   if (task.currentTurn) task.currentTurn.outcome = "rejected";
   clearTask(session, true);
 }
 
-function dismissTask() {
-  const session = sessions.get(coreActiveId.value);
+function dismissTask(sessionId?: string) {
+  const session = resolveSession(sessionId);
   const task = session?.task;
   if (!session || !task) return;
   if (task.phase === "done" || task.phase === "needs_details") clearTask(session, true);
 }
 
-function stopTask() {
-  const session = sessions.get(coreActiveId.value);
+function stopTask(sessionId?: string) {
+  const session = resolveSession(sessionId);
   const task = session?.task;
   if (!session || !task || task.phase !== "waiting") return;
   api.ptyWrite(session.id, "\x03").catch((error) => {
@@ -304,22 +296,19 @@ function clearTask(session: WbSession, focus = false) {
   if (!task) return;
   if (task.doneTimer) clearTimeout(task.doneTimer);
   session.task = undefined;
+  syncTask(session);
   settleExecution(session, null);
-  refreshActiveTask();
-  if (focus && visible.value && coreActiveId.value === session.id) session.terminal.focus();
+  if (focus && session.mounted) session.terminal.focus();
 }
 
 // ---- 命令执行 / 退出码 ------------------------------------------------------
 
-/** 只有带 Aide 退出码钩子的 shell 才走「执行→看结果→换命令」循环；其余退化成
- *  一发式。钩子注入见 terminal_input（bash/zsh/pwsh + SSH/WSL 嵌套 shell）。 */
 function supportsExitTracking(session: WbSession): boolean {
   if (session.kind !== "shell") return false;
   if (session.ssh) return session.ssh.shell === "bash" || session.ssh.shell === "zsh";
   const raw = (session.shellName || "").toLowerCase();
   const name = raw.replace(/\.exe$/, "");
   if (name === "pwsh" || name === "powershell") return true;
-  // Windows 上的 Git Bash 是 bash.exe，不经过 Unix rc 注入，没有退出码钩子。
   if (name === "bash" || name === "zsh") return !raw.endsWith(".exe");
   return false;
 }
@@ -376,18 +365,11 @@ function handleExitFrame(session: WbSession, code: number) {
   settleExecution(session, code);
 }
 
-// 工作台可见性门控轮询频率:展开 100ms 保持实时,隐藏 500ms 降频。
-// 隐藏期不停轮询:ConPTY 内核输出缓冲有限,完全不抽会让持续输出的子进程写满
-// 缓冲后被背压阻塞(卡住构建/长输出);500ms 仍抽,IPC 量砍 80% 且无背压风险。
-const POLL_INTERVAL_VISIBLE = 100;
-const POLL_INTERVAL_HIDDEN = 500;
+const POLL_INTERVAL = 100;
 
-const visible = ref(false);
-let containerEl: HTMLDivElement | null = null;
+let hostEl: HTMLDivElement | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
-let pollTimerInterval = 0;
 let unlistenExit: (() => void) | null = null;
-
 let settingsRef: ReturnType<typeof useSettings>["settings"] | null = null;
 let watchersInitialized = false;
 
@@ -410,9 +392,7 @@ function ensureSettingsWatchers() {
   watch(() => settings.theme, async () => {
     await nextTick();
     for (const [, s] of sessions) {
-      if (s.terminal) {
-        s.terminal.options.theme = buildXtermTheme();
-      }
+      if (s.terminal) s.terminal.options.theme = buildXtermTheme();
     }
     useTerminalSearch().refreshTheme();
   });
@@ -430,14 +410,8 @@ function deriveShellName(path: string): string {
   return base;
 }
 
-function currentPollInterval(): number {
-  return visible.value ? POLL_INTERVAL_VISIBLE : POLL_INTERVAL_HIDDEN;
-}
-
 function ensurePolling() {
-  const want = currentPollInterval();
-  if (pollTimer && pollTimerInterval === want) return;
-  if (pollTimer) clearInterval(pollTimer);
+  if (pollTimer) return;
   pollTimer = setInterval(async () => {
     for (const [, s] of sessions) {
       if (!s.spawned) continue;
@@ -448,12 +422,11 @@ function ensurePolling() {
         if (s.execution) noteExecutionOutput(s, s.execution, data);
       } catch (_) { /* ignore */ }
     }
-  }, want);
-  pollTimerInterval = want;
+  }, POLL_INTERVAL);
 }
 
 function stopPolling() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; pollTimerInterval = 0; }
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 }
 
 function ensureExitListener() {
@@ -461,17 +434,12 @@ function ensureExitListener() {
   listen<string>("pty-exit", (event) => {
     try {
       const p = JSON.parse(event.payload) as { session_id: string; success?: boolean };
-      // 物理对象：标记并清理 DOM
       const s = sessions.get(p.session_id);
       if (s) {
         clearTask(s);
         s.spawned = false;
+        exitedMap[s.id] = true;
         closeSessionSuggestions(s);
-        // run tab：不套 shell 的退出覆盖层（覆盖层会盖住程序输出且要交互重启），
-        // 改为在 xterm 末尾直接写一行退出提示——程序自己的 BUILD SUCCESS/FAILURE
-        // 已说明成败，这里只标「进程到此结束」的边界，让用户一眼看出已退出而非卡死。
-        // 先尽力冲刷尾部输出再写退出行：Rust waiter 是先移除 session 再 emit，尾部
-        // 可能尚未经过 100ms 轮询；spawned=false 后轮询不再碰此 session，由这里收尾。
         if (s.kind === "run") {
           void api.pollPtyOutput(s.id).then((tail) => {
             if (tail) s.terminal.write(tail);
@@ -480,27 +448,49 @@ function ensureExitListener() {
           });
         }
       }
-      // 元数据：标 exited（核心 tabs 反映）
       markExited(p.session_id);
+      bump();
     } catch (_) { /* ignore */ }
   }).then((fn) => { unlistenExit = fn; });
+}
+
+function createTerminalDiv() {
+  const div = document.createElement("div");
+  div.className = "wb-term-pane";
+  div.style.display = "";
+  const target = hostEl ?? document.body;
+  target.appendChild(div);
+  return div;
+}
+
+function wireTerminal(id: string, terminal: Terminal, div: HTMLDivElement, observerRef: { current: ResizeObserver | null }) {
+  const fitAddon = new FitAddon();
+  terminal.loadAddon(fitAddon);
+  registerSearch(id, terminal);
+  terminal.open(div);
+  fitAddon.fit();
+  const observer = new ResizeObserver(() => {
+    if (!sessions.get(id)?.mounted) return;
+    fitAddon.fit();
+    api.ptyResize(id, terminal.rows, terminal.cols).catch(() => {});
+  });
+  observer.observe(div);
+  observerRef.current = observer;
+  return fitAddon;
 }
 
 export function useWorkbenchTerminal() {
   ensureSettingsWatchers();
 
+  /** App 挂载一个常驻宿主容器（离屏），新会话的 xterm div 先落在这里，标签挂载后搬进标签容器。 */
   function init(container: HTMLDivElement) {
-    containerEl = container;
+    hostEl = container;
   }
 
-  function createSession(workspaceKey: string, cwd: string, initialCommand?: string): string {
-    if (!containerEl) return "";
-    const id = genSessionId(workspaceKey);
-    // ensureSettingsWatchers 在 useWorkbenchTerminal() 入口已执行，settingsRef 契约非空
+  function newTerminal(): Terminal {
     const stg = settingsRef!;
-
     const wpCfg = windowsPtyConfig();
-    const terminal = new Terminal({
+    return new Terminal({
       cursorBlink: true,
       fontSize: stg.fontSize,
       fontFamily: stg.terminalFontFamily || MONO_FONT_STACK,
@@ -508,17 +498,29 @@ export function useWorkbenchTerminal() {
       allowProposedApi: true,
       ...(wpCfg ? { windowsPty: wpCfg } : {}),
     });
-    const fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    registerSearch(id, terminal);
+  }
 
-    const div = document.createElement("div");
-    div.className = "wb-term-pane";
-    div.style.display = "none";
-    containerEl.appendChild(div);
-    div.style.display = "";
-    terminal.open(div);
-    fitAddon.fit();
+  /** 建/取一个 shell 会话（id 可由中标签预先生成）。返回 id。 */
+  function ensureShellSession(id: string, opts: { workspaceKey: string; cwd: string; initialCommand?: string }): string {
+    const existing = sessions.get(id);
+    if (existing) return id;
+    const terminal = newTerminal();
+    const div = createTerminalDiv();
+    const observerRef = { current: null as ResizeObserver | null };
+    const fitAddon = wireTerminal(id, terminal, div, observerRef);
+    const session: WbSession = {
+      id,
+      workspaceKey: opts.workspaceKey,
+      kind: "shell",
+      shellName: "",
+      terminal,
+      fitAddon,
+      div,
+      observer: observerRef.current,
+      spawned: false,
+      mounted: false,
+    };
+    sessions.set(id, session);
 
     terminal.parser.registerOscHandler(633, (data) => {
       const s = sessions.get(id);
@@ -547,7 +549,7 @@ export function useWorkbenchTerminal() {
       }
       const prefix = "AideInputBlock;";
       if (!data.startsWith(prefix)) return false;
-      if (!s?.inputToken || !s.spawned || !s.awaitingInlineRequest || !visible.value || coreActiveId.value !== id) return true;
+      if (!s?.inputToken || !s.spawned || !s.awaitingInlineRequest || !s.mounted) return true;
       const marker = prefix + s.inputToken + ";";
       if (!data.startsWith(marker)) return true;
       const payload = data.slice(marker.length);
@@ -559,9 +561,7 @@ export function useWorkbenchTerminal() {
           s.awaitingInlineRequest = false;
           startTask(s, text);
         }
-      } catch {
-        // Ignore malformed terminal output.
-      }
+      } catch { /* ignore malformed */ }
       return true;
     });
 
@@ -577,8 +577,6 @@ export function useWorkbenchTerminal() {
         }
       }
       api.ptyWrite(id, data).catch((e) => {
-        // 高频路径静默 = 键击无声丢失，用户以为 shell 还活着。失败且 shell
-        // 未被标记退出时，warn + 在 xterm 写一行可见反馈。
         const sess = sessions.get(id);
         if (sess && sess.spawned) {
           console.warn("[terminal] ptyWrite failed:", id, e);
@@ -586,32 +584,59 @@ export function useWorkbenchTerminal() {
         }
       });
     });
-    const observer = new ResizeObserver(() => {
-      fitAddon.fit();
-      api.ptyResize(id, terminal.rows, terminal.cols).catch(() => {});
-    });
-    observer.observe(div);
 
-    const session: WbSession = { id, workspaceKey, kind: "shell", shellName: "", terminal, fitAddon, div, observer, spawned: false };
-    sessions.set(id, session);
-    addTab(workspaceKey, { id, label: initialCommand || "", shellName: "", exited: false, kind: "shell" });
-    switchTo(id);
-    spawnShell(id, cwd, initialCommand);
+    addTab(opts.workspaceKey, { id, label: opts.initialCommand || "", shellName: "", exited: false, kind: "shell" });
+    spawnShell(id, opts.cwd, opts.initialCommand);
     ensurePolling();
     ensureExitListener();
+    bump();
     return id;
   }
 
-  function switchTo(id: string) {
-    for (const [, s] of sessions) s.div.style.display = "none";
-    const wk = workspaceKeyOf(id);
-    if (wk) setActiveTab(wk, id);
+  function hasSession(id: string): boolean {
+    return sessions.has(id);
+  }
+
+  /** 把一个会话的 xterm div 搬进标签容器并适配尺寸。 */
+  function attachContainer(id: string, container: HTMLElement) {
     const s = sessions.get(id);
-    if (s && wk === activeWorkspaceKey() && visible.value) {
-      s.div.style.display = "";
-      s.fitAddon.fit();
-      s.terminal.focus();
+    if (!s) return false;
+    if (s.div.parentElement !== container) {
+      container.appendChild(s.div);
     }
+    s.mounted = true;
+    nextTick(() => {
+      s.fitAddon.fit();
+      if (s.terminal.rows > 0 && s.terminal.cols > 0) {
+        api.ptyResize(id, s.terminal.rows, s.terminal.cols).catch(() => {});
+      }
+      s.terminal.focus();
+    });
+    return true;
+  }
+
+  /** 标签卸载：只摘挂载态，不销毁会话（标签跨分屏组移动时复用原会话）。 */
+  function detachContainer(id: string) {
+    const s = sessions.get(id);
+    if (!s) return;
+    s.mounted = false;
+    if (s.div.parentElement && hostEl) {
+      hostEl.appendChild(s.div);
+    }
+  }
+
+  function shellNameOf(id: string): string {
+    void sessionVersion.value;
+    return shellNames[id] ?? "";
+  }
+
+  function isExited(id: string): boolean {
+    void sessionVersion.value;
+    return exitedMap[id] === true;
+  }
+
+  function taskOf(id: string): TerminalTask | undefined {
+    return tasks[id];
   }
 
   function closeSession(id: string) {
@@ -619,28 +644,23 @@ export function useWorkbenchTerminal() {
     if (!s) return;
     clearTask(s);
     closeSessionSuggestions(s);
-    const wk = s.workspaceKey;            // 先存，removeTab 后 workspaceKeyOf 查不到
     api.ptyKill(id).catch((e) => console.warn("[terminal] ptyKill failed:", id, e));
-    s.observer.disconnect();
+    s.observer?.disconnect();
     s.terminal.dispose();
     s.div.remove();
     sessions.delete(id);
     unregisterSearch(id);
+    delete shellNames[id];
+    delete exitedMap[id];
+    delete tasks[id];
     removeTab(id);
-    // 若删的是当前激活工作空间的 tab，切到该组剩下的最后一个（核心已回退 activeId；同步显示）
-    const newActive = coreActiveId.value;
-    if (newActive && wk === activeWorkspaceKey()) switchTo(newActive);
-    refreshActiveTask();
-    if (allSessionIds().length === 0) {
-      stopPolling();
-      visible.value = false;
-    }
+    bump();
+    if (allSessionIds().length === 0) stopPolling();
   }
 
   async function spawnShell(id: string, cwd: string, initialCommand?: string) {
     const s = sessions.get(id);
     if (!s || s.spawned) return;
-    // 同 createSession：入口 ensureSettingsWatchers 已保证非空
     const stg = settingsRef!;
     try {
       closeSessionSuggestions(s);
@@ -653,58 +673,56 @@ export function useWorkbenchTerminal() {
         id, s.terminal.rows, s.terminal.cols, cwd, stg.shellPath ?? "", s.inputToken,
       );
       s.spawned = true;
-      setShellName(id, deriveShellName(s.shellName));
+      const name = deriveShellName(s.shellName);
+      shellNames[id] = name;
+      setShellName(id, name);
+      bump();
       if (initialCommand) {
-        // Give the shell a moment to print its prompt before we send input
         await new Promise<void>(r => setTimeout(r, 400));
         await api.ptyWrite(id, initialCommand + "\r");
       }
     } catch (e) {
       s.terminal.writeln(`\r\nFailed to start shell: ${e}`);
       markExited(id);
+      exitedMap[id] = true;
+      bump();
     }
   }
 
-  // attach 一个 run 专用终端 tab 到一个即将 spawn 的 PTY session（run 流程专用）。
-  // 与 createSession 不同：此处 **不 spawn PTY**——run 流程的 spawn 由调用方
-  // （useRunProcess）在拿到本函数返回的真实 cols 后再发起，让 ConPTY 从第一帧
-  // 起即与 xterm 列宽一致，避免用固定 80 列 spawn 导致 spawn→resize 窗口期内
-  // 长行被提前 wrap 割裂（割裂的输出会永久留在 buffer 里）。
-  // 返回 fit 出的 {rows, cols}（下限 clamp），容器无宽度时返回 null。
+  /** attach 一个 run 专用终端会话（PTY 由调用方 runProcessStart 拉起）。 */
   function attachSession(workspaceKey: string, id: string, label: string, clearFirst = false): { rows: number; cols: number } | null {
     ensureSettingsWatchers();
+    const stg = settingsRef!;
     const dimsOf = (t: Terminal) => ({ rows: Math.max(2, t.rows), cols: Math.max(10, t.cols) });
     const existing = sessions.get(id);
     if (existing) {
       existing.spawned = true;
-      clearExited(id); // run 重启时把 exited 复位（核心已导出 clearExited）
+      delete exitedMap[id];
+      clearExited(id);
       if (clearFirst) existing.terminal.clear();
-      setActiveTab(workspaceKey, id);
-      switchTo(id);
       ensurePolling();
+      bump();
       return dimsOf(existing.terminal);
     }
-    if (!containerEl) return null;
-    // 同 createSession：入口 ensureSettingsWatchers 已保证非空
-    const stg = settingsRef!;
-    const wpCfg2 = windowsPtyConfig();
-    const terminal = new Terminal({
-      cursorBlink: true, fontSize: stg.fontSize, fontFamily: stg.terminalFontFamily || MONO_FONT_STACK,
-      theme: buildXtermTheme(), allowProposedApi: true,
-      ...(wpCfg2 ? { windowsPty: wpCfg2 } : {}),
-    });
-    const fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    registerSearch(id, terminal);
-    const div = document.createElement("div");
-    div.className = "wb-term-pane";
-    containerEl.appendChild(div);
-    div.style.display = "";
-    terminal.open(div);
-    fitAddon.fit();
+    const terminal = newTerminal();
+    const div = createTerminalDiv();
+    const observerRef = { current: null as ResizeObserver | null };
+    const fitAddon = wireTerminal(id, terminal, div, observerRef);
+    const session: WbSession = {
+      id,
+      workspaceKey,
+      kind: "run",
+      shellName: "",
+      terminal,
+      fitAddon,
+      div,
+      observer: observerRef.current,
+      spawned: false,
+      mounted: false,
+    };
+    sessions.set(id, session);
     terminal.onData((data) => {
       api.ptyWrite(id, data).catch((e) => {
-        // 同 createSession：高频路径失败必须有可见反馈，防键击无声丢失。
         const sess = sessions.get(id);
         if (sess && sess.spawned) {
           console.warn("[terminal] ptyWrite failed:", id, e);
@@ -712,58 +730,30 @@ export function useWorkbenchTerminal() {
         }
       });
     });
-    const observer = new ResizeObserver(() => {
-      fitAddon.fit(); api.ptyResize(id, terminal.rows, terminal.cols).catch(() => {});
-    });
-    observer.observe(div);
-    // spawned=false：PTY 尚未 spawn（调用方稍后 runProcessStart + markSpawned）。
-    // ensurePolling 自动跳过未 spawn session；poll_pty_output 对不存在 session
-    // 返回空字符串，无写入副作用。
-    const session: WbSession = { id, workspaceKey, kind: "run", shellName: "", terminal, fitAddon, div, observer, spawned: false };
-    sessions.set(id, session);
     addTab(workspaceKey, { id, label, shellName: "", exited: false, kind: "run" });
-    switchTo(id);
     ensurePolling();
     ensureExitListener();
+    void stg;
+    bump();
     return dimsOf(terminal);
   }
 
-  // run 流程 spawn 成功后由 useRunProcess 调用：开启该 session 的输出轮询。
-  // 在 attachSession 之后再调，保证 ConPTY 用真实 cols 创建后才取数。
   function markSpawned(id: string) {
     const s = sessions.get(id);
-    if (s) s.spawned = true;
+    if (s) { s.spawned = true; bump(); }
   }
 
-  async function show() {
-    visible.value = true;
-    ensurePolling();
-    setTimeout(() => {
-      const s = sessions.get(coreActiveId.value);
-      if (s) { s.fitAddon.fit(); s.terminal.focus(); }
-    }, 200);
-  }
-
-  function hide() {
-    visible.value = false;
-    ensurePolling();   // 切到隐藏低频:visible 已 false,ensurePolling 检测到频率变化重建 timer
-  }
-
-  function toggle() {
-    if (visible.value) hide();
-    else show();
-  }
-
-  function clear() {
-    const s = sessions.get(coreActiveId.value);
-    if (s) s.terminal.clear();
+  function clear(id: string) {
+    sessions.get(id)?.terminal.clear();
   }
 
   async function restart(id: string, cwd: string) {
     const s = sessions.get(id);
-    if (!s || s.kind !== "shell") return;   // run tab 不在此重启
+    if (!s || s.kind !== "shell") return;
     clearTask(s);
+    delete exitedMap[id];
     clearExited(id);
+    bump();
     await spawnShell(id, cwd);
     s.terminal.focus();
   }
@@ -776,50 +766,39 @@ export function useWorkbenchTerminal() {
       clearTask(s);
       closeSessionSuggestions(s);
       api.ptyKill(id).catch((e) => console.warn("[terminal] ptyKill failed:", id, e));
-      s.observer.disconnect();
+      s.observer?.disconnect();
       s.terminal.dispose();
       s.div.remove();
       unregisterSearch(id);
+      delete shellNames[id];
+      delete exitedMap[id];
+      delete tasks[id];
     }
     sessions.clear();
-    refreshActiveTask();
     resetWorkbenchState();
-    containerEl = null;
+    hostEl = null;
   }
 
   function killWorkspaceTerminals(workspaceKey: string) {
-    const ids = killWorkspace(workspaceKey); // 核心返回待 kill 的 id
-    for (const id of ids) {
-      const s = sessions.get(id);
-      if (s) {
-        clearTask(s);
-        closeSessionSuggestions(s);
-        api.ptyKill(id).catch((e) => console.warn("[terminal] ptyKill failed:", id, e));
-        s.observer.disconnect();
-        s.terminal.dispose();
-        s.div.remove();
-        sessions.delete(id);
-        unregisterSearch(id);
-      }
-    }
-    refreshActiveTask();
+    const ids: string[] = [];
+    for (const [id, s] of sessions) if (s.workspaceKey === workspaceKey) ids.push(id);
+    for (const id of ids) closeSession(id);
   }
 
   return {
-    visible,
-    activeTask,
-    tabs: coreTabs,
-    activeId: coreActiveId,
-    activeExited: coreActiveExited,
+    sessionVersion,
     init,
-    createSession,
+    genSessionId,
+    ensureShellSession,
+    hasSession,
     attachSession,
+    attachContainer,
+    detachContainer,
     markSpawned,
-    switchTo,
+    shellNameOf,
+    isExited,
+    taskOf,
     closeSession,
-    show,
-    hide,
-    toggle,
     clear,
     restart,
     approveTask,
@@ -828,6 +807,5 @@ export function useWorkbenchTerminal() {
     stopTask,
     dispose,
     killWorkspaceTerminals,
-    setActiveWorkspace: coreSetActiveWorkspace,
   };
 }

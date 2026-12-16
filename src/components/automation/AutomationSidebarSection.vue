@@ -4,19 +4,21 @@
  *  有任务在跑时亮呼吸点。数据全走 useAutomation 单例；
  *  选中任务 → 主区 AutomationDetail。 */
 import { useAutomation, scheduleText, shortTime } from "../../composables/useAutomation";
+import { useTabOpeners } from "../../composables/useTabOpeners";
 import { useContextMenu } from "../../composables/useContextMenu";
 import { automationSectionMenuItems } from "../../menus/contextMenus";
 import SidebarSectionHead from "../SidebarSectionHead.vue";
 import type { AutomationTask } from "../../api/automation";
 
 const auto = useAutomation();
+const openers = useTabOpeners();
 const { show } = useContextMenu();
 /** 折叠态：父级可 v-model 接管（侧栏「全部折叠/展开」），不接管时是组件自己的本地态 */
 const collapsed = defineModel<boolean>("collapsed", { default: false });
 
 /** 导航行 ⋯：新建任务入口（与右键体系同一个 useContextMenu）。 */
 function onSectionMenu(e: MouseEvent) {
-  show(e.clientX, e.clientY, automationSectionMenuItems(() => auto.openEditor(null)));
+  show(e.clientX, e.clientY, automationSectionMenuItems(() => { openers.openView("automation"); auto.openEditor(null); }));
 }
 
 /** 节点第二行的状态摘要 */
@@ -63,7 +65,7 @@ function metaText(t: AutomationTask): string {
         :key="t.id"
         class="task-node"
         :class="{ on: auto.state.selectedTaskId === t.id && auto.state.view !== null }"
-        @click="auto.selectTask(t.id)"
+        @click="openers.openView('automation'); auto.selectTask(t.id)"
       >
         <div class="r1">
           <span class="nm">{{ t.name }}<span v-if="!t.enabled" class="off">停</span></span>

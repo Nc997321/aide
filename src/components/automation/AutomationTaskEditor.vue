@@ -6,6 +6,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useAutomation } from "../../composables/useAutomation";
 import { useWorkspaces } from "../../composables/useWorkspaces";
 import { useToast } from "../../composables/useToast";
+import { useTabOpeners } from "../../composables/useTabOpeners";
 import { EFFORT_OPTIONS } from "@aide/sdk/utils/effort";
 import { mcpServerApi } from "../../api/customization";
 import ThemedSelect from "../ThemedSelect.vue";
@@ -23,6 +24,7 @@ import type { AutomationTaskInput, Schedule } from "../../api/automation";
 const auto = useAutomation();
 const { workspaces } = useWorkspaces();
 const { showToast } = useToast();
+const openers = useTabOpeners();
 
 const editing = computed(() => auto.state.tasks.find((t) => t.id === auto.state.editingTaskId) ?? null);
 
@@ -292,7 +294,7 @@ async function save(andRun: boolean) {
       <h2>{{ editing ? `编辑 · ${editing.name}` : "新建自动化任务" }}</h2>
       <span class="e-spacer" />
       <!-- ✕ = 关闭面板回聊天；「返回」/「取消」= 回详情。两级退出，别合并 -->
-      <button class="e-close" v-tooltip="'关闭面板'" @click="auto.closePanel()">
+      <button class="e-close" v-tooltip="'关闭面板'" @click="openers.closeView('automation')">
         <Icon name="close" :size="13" :stroke-width="1.4" />
       </button>
     </div>

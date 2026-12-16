@@ -1,84 +1,316 @@
-// 浏览器视图的**常驻订阅层**：面板是懒挂载的（第一次点开才挂），而 agent 可能在那之前就开了 tab、
-// 甚至请求 focus——这些事件必须有人接住，否则"agent 开了 tab 但面板里什么都没有"。
-//
-// # 通道只有一条
-//
-// 事件**一律先进缓冲**，面板 watch 缓冲并 `takeViewEvents()` 取走（取走即清空）。面板**不要**再自己
-// `onBrowserView` 订阅一次——那样 live 事件与缓冲会各应用一次（同一个 created 应用两遍），
-// 而且面板挂载前收到的事件会丢。
-//
-// # focus 是请求
-//
-// 显示权在面板（方案 A）：这里只做两件事——幂等展开右栏、把待切的视图 id 记下来。
-// 真正切标签由面板消费 `pendingFocusViewId` 完成。
-import { ref } from "vue";
-
-import { useRightPanel } from "../useRightPanel";
-import { onBrowserFocus, onBrowserNav, onBrowserView, type ViewEventDto } from "./useEmbeddedBrowser";
+/**
+ * 浏览器原生视图 ↔ 主区「页面」中标签的协调器（常驻订阅，App 安装一次）。
+ *
+ * 一个页面中标签 ↔ 一个原生视图（spec 2026-12-16）。职责：
+ *   - 常驻订阅 browser-view / browser-nav / browser-focus，把视图状态收进 `views`；
+ *   - agent / 外部创建的视图 → 自动落成一张页面中标签（不抢前台）；
+ *   - 关闭事件 → 摘掉对应页面标签；focus 请求 → 激活对应页面标签与分屏组；
+ *   - 用户首次导航创建视图走 `createViewForTab`（回调期间押后未知 created 回声，防重复标签）。
+ *
+ * 原生视图的几何/显隐由各 BrowserPage 按自己的占位区同步（分屏时多个页面可同时可见）。
+ */
+import { reactive, ref } from "vue";
+import { onBrowserFocus, onBrowserNav, onBrowserView, useEmbeddedBrowser, type BrowserViewDto, type NavEventDto, type NavStateDto, type ViewEventDto } from "./useEmbeddedBrowser";
+import { usePaneLayout } from "../usePaneLayout";
+import { findTabById, listGroups, type TabItem } from "../paneLayout/tree";
+import { tabLabelOf, urlOfNav } from "../../utils/browser";
 import { useBrowserHistory } from "./useBrowserHistory";
 
-/** 面板挂载后要切过去的视图（focus 先到、面板后到）。 */
+export interface BrowserViewSnapshot {
+  id: string;
+  nav: NavStateDto;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  label: string | null;
+  origin: "user" | "agent";
+}
+
+const views = reactive<Record<string, BrowserViewSnapshot>>({});
 const pendingFocusViewId = ref<string | null>(null);
 
-/** 待面板消费的增量。**整数组替换**（不是 push）：watch 靠引用变化触发，原地改数组不会唤醒面板。 */
-const buffered = ref<ViewEventDto[]>([]);
-
+let creating = 0;
+let heldEvents: Array<() => void> = [];
 let installed = false;
+let subscribed = false;
 
-function handleView(e: ViewEventDto): void {
-  buffered.value = [...buffered.value, e];
-  // 视图没了就别再等它：pending 挂在已关闭的 id 上会把下一次 focus 也带偏。
-  if (e.kind === "closed" && pendingFocusViewId.value === e.id) {
-    pendingFocusViewId.value = null;
+function findPageTabByView(viewId: string): { groupId: string; tab: TabItem } | null {
+  const pl = usePaneLayout();
+  for (const g of listGroups(pl.layout.root)) {
+    const tab = g.tabs.find((t) => (t.kind ?? "session") === "page" && t.viewId === viewId);
+    if (tab) return { groupId: g.id, tab };
+  }
+  return null;
+}
+
+function titleFromNav(nav: NavStateDto | null): string {
+  if (nav?.state === "ready" && nav.title.trim()) return nav.title.trim();
+  return "";
+}
+
+function snapshotFromDto(dto: BrowserViewDto): BrowserViewSnapshot {
+  return {
+    id: dto.id,
+    nav: dto.nav,
+    canGoBack: dto.can_go_back,
+    canGoForward: dto.can_go_forward,
+    label: dto.label,
+    origin: dto.origin,
+  };
+}
+
+function setSnapshot(id: string, patch: Partial<BrowserViewSnapshot>) {
+  const cur = views[id];
+  if (cur) {
+    Object.assign(cur, patch);
+  } else {
+    views[id] = {
+      id,
+      nav: { state: "idle" },
+      canGoBack: false,
+      canGoForward: false,
+      label: null,
+      origin: "user",
+      ...patch,
+    };
   }
 }
 
-function handleFocus(e: { id: string }): void {
-  // 幂等展开，**不是** `select('browser')`——那是 toggle，用户正看着浏览器时会把它收起来。
-  useRightPanel().ensureBrowserShown();
+function applyViewSnapshot(dto: BrowserViewDto): BrowserViewSnapshot {
+  const snap = snapshotFromDto(dto);
+  views[dto.id] = snap;
+  const hit = findPageTabByView(dto.id);
+  if (hit) {
+    const url = urlOfNav(dto.nav);
+    const title = titleFromNav(dto.nav);
+    const patch: Partial<TabItem> = {};
+    if (url) patch.pageUrl = url;
+    if (title) patch.title = title;
+    if (Object.keys(patch).length) usePaneLayout().updateMediumTab(hit.tab.id, patch);
+  }
+  return snap;
+}
+
+function activatePageTab(tabId: string) {
+  const pl = usePaneLayout();
+  const hit = findTabById(pl.layout.root, tabId);
+  if (!hit) return;
+  activateTabAndGroup(hit.group.id, tabId);
+}
+
+function activateTabAndGroup(groupId: string, tabId: string) {
+  const pl = usePaneLayout();
+  pl.setActiveTab(groupId, tabId);
+}
+
+function adoptView(
+  viewId: string,
+  info: { label?: string | null; origin?: "user" | "agent"; title?: string },
+  activate: boolean,
+): TabItem | null {
+  const pl = usePaneLayout();
+  const existing = findPageTabByView(viewId);
+  if (existing) {
+    if (activate) activatePageTab(existing.tab.id);
+    return existing.tab;
+  }
+  const title = info.title || info.label || "新页面";
+  const { tab, group } = pl.addMediumTab(
+    "page",
+    { title, viewId, ...(info.origin === "agent" ? {} : {}) },
+    { activate: false },
+  );
+  if (activate) activateTabAndGroup(group.id, tab.id);
+  return tab;
+}
+
+function deferWhileCreating(replay: () => void) {
+  if (creating === 0) return false;
+  heldEvents.push(replay);
+  return true;
+}
+
+function flushHeldEvents() {
+  if (creating > 0) return;
+  const pending = heldEvents;
+  heldEvents = [];
+  for (const replay of pending) replay();
+  applyPendingFocus();
+}
+
+function handleView(e: ViewEventDto) {
+  if (e.kind === "created") {
+    setSnapshot(e.id, { label: e.label, origin: e.origin });
+    const existing = findPageTabByView(e.id);
+    if (existing) return;
+    if (deferWhileCreating(() => handleView(e))) return;
+    const shouldActivate = pendingFocusViewId.value === e.id;
+    const tab = adoptView(e.id, { label: e.label, origin: e.origin }, shouldActivate);
+    if (shouldActivate && tab) pendingFocusViewId.value = null;
+    return;
+  }
+  // closed
+  delete views[e.id];
+  if (pendingFocusViewId.value === e.id) pendingFocusViewId.value = null;
+  const hit = findPageTabByView(e.id);
+  if (hit) {
+    const pl = usePaneLayout();
+    pl.updateMediumTab(hit.tab.id, { viewId: undefined });
+    void pl.closeTab(hit.groupId, hit.tab.id);
+  }
+}
+
+function handleNav(e: NavEventDto) {
+  const nav: NavStateDto = e.state === "idle"
+    ? { state: "idle" }
+    : e.state === "loading"
+      ? { state: "loading", url: e.url }
+      : e.state === "ready"
+        ? { state: "ready", url: e.url, title: e.title }
+        : { state: "failed", url: e.url, reason: e.reason };
+  setSnapshot(e.id, { nav, canGoBack: e.can_go_back, canGoForward: e.can_go_forward });
+  const hit = findPageTabByView(e.id);
+  if (!hit) {
+    if (deferWhileCreating(() => handleNav(e))) return;
+    const tab = adoptView(e.id, { title: titleFromNav(nav), label: null }, false);
+    if (!tab) return;
+    if (urlOfNav(nav)) usePaneLayout().updateMediumTab(tab.id, { pageUrl: urlOfNav(nav) });
+    return;
+  }
+  const url = urlOfNav(nav);
+  const title = titleFromNav(nav);
+  const patch: Partial<TabItem> = {};
+  if (url) patch.pageUrl = url;
+  if (title) patch.title = title;
+  if (Object.keys(patch).length) usePaneLayout().updateMediumTab(hit.tab.id, patch);
+}
+
+function applyPendingFocus() {
+  const want = pendingFocusViewId.value;
+  if (!want) return;
+  let hit = findPageTabByView(want);
+  if (!hit && views[want]) {
+    const tab = adoptView(want, { label: views[want].label, origin: views[want].origin, title: titleFromNav(views[want].nav) }, true);
+    if (tab) {
+      hit = findPageTabByView(want);
+    }
+  }
+  if (!hit) return;
+  activatePageTab(hit.tab.id);
+  pendingFocusViewId.value = null;
+}
+
+function handleFocus(e: { id: string }) {
   pendingFocusViewId.value = e.id;
+  applyPendingFocus();
+  if (pendingFocusViewId.value) void reconcile();
+}
+
+function ensureSubscribed() {
+  if (subscribed) return;
+  subscribed = true;
+  void onBrowserView(handleView).catch((error) => console.warn("浏览器标签订阅失败", error));
+  void onBrowserFocus(handleFocus).catch((error) => console.warn("浏览器聚焦订阅失败", error));
+  void onBrowserNav(handleNav).catch((error) => console.warn("浏览器导航订阅失败", error));
+  void onBrowserNav((nav) => useBrowserHistory().recordNavigation(nav))
+    .catch((error) => console.warn("浏览器历史订阅失败", error));
+}
+
+let reconcileInflight: Promise<void> | null = null;
+
+/** 对账：拉一次视图清单，补齐没标签的视图、摘掉视图已不在的页面标签（并发调用合并成一次）。 */
+function reconcile(): Promise<void> {
+  if (reconcileInflight) return reconcileInflight;
+  reconcileInflight = doReconcile().finally(() => { reconcileInflight = null; });
+  return reconcileInflight;
+}
+
+async function doReconcile() {
+  const browser = useEmbeddedBrowser();
+  try {
+    const list = await browser.listViews();
+    const alive = new Set(list.map((v) => v.id));
+    for (const v of list) {
+      views[v.id] = snapshotFromDto(v);
+      const hit = findPageTabByView(v.id);
+      if (hit) {
+        const title = titleFromNav(v.nav);
+        const url = urlOfNav(v.nav);
+        const patch: Partial<TabItem> = {};
+        if (title) patch.title = title;
+        if (url) patch.pageUrl = url;
+        if (Object.keys(patch).length) usePaneLayout().updateMediumTab(hit.tab.id, patch);
+      } else if (creating === 0) {
+        adoptView(v.id, { label: v.label, origin: v.origin, title: titleFromNav(v.nav) }, pendingFocusViewId.value === v.id);
+      }
+    }
+    for (const g of listGroups(usePaneLayout().layout.root)) {
+      for (const tab of [...g.tabs]) {
+        if ((tab.kind ?? "session") !== "page" || !tab.viewId) continue;
+        if (alive.has(tab.viewId)) continue;
+        usePaneLayout().updateMediumTab(tab.id, { viewId: undefined });
+        void usePaneLayout().closeTab(g.id, tab.id);
+      }
+    }
+    applyPendingFocus();
+  } catch (error) {
+    console.warn("浏览器视图对账失败", error);
+  }
+}
+
+/** 用户页面首次导航：建原生视图并把 id 绑定到标签（押后自己 create 的 created 回声）。 */
+async function createViewForTab(tabId: string, url: string, bounds: { x: number; y: number; w: number; h: number }): Promise<BrowserViewDto> {
+  const browser = useEmbeddedBrowser();
+  creating += 1;
+  try {
+    const dto = await browser.create(url, bounds);
+    applyViewSnapshot(dto);
+    const urlStr = urlOfNav(dto.nav) || url;
+    const title = titleFromNav(dto.nav);
+    const patch: Partial<TabItem> = { viewId: dto.id, pageUrl: urlStr };
+    if (title) patch.title = title;
+    usePaneLayout().updateMediumTab(tabId, patch);
+    return dto;
+  } finally {
+    creating -= 1;
+    flushHeldEvents();
+  }
+}
+
+/** 页面标签被关闭（组件卸载）时收口协调器状态（原生视图由调用方关闭）。 */
+function forgetView(viewId: string) {
+  delete views[viewId];
+  if (pendingFocusViewId.value === viewId) pendingFocusViewId.value = null;
+}
+
+function resetForTest() {
+  for (const k of Object.keys(views)) delete views[k];
+  pendingFocusViewId.value = null;
+  creating = 0;
+  heldEvents = [];
+  reconcileInflight = null;
+  installed = false;
+  subscribed = false;
 }
 
 export function useBrowserViews() {
   if (!installed) {
     installed = true;
-    void onBrowserView(handleView).catch((error) => console.warn("浏览器标签订阅失败", error));
-    void onBrowserFocus(handleFocus).catch((error) => console.warn("浏览器聚焦订阅失败", error));
-    // 导航历史也须常驻：面板首次挂载之前，agent 可能已经打开并关闭了网页。
-    void onBrowserNav((nav) => useBrowserHistory().recordNavigation(nav))
-      .catch((error) => console.warn("浏览器历史订阅失败", error));
+    ensureSubscribed();
   }
   return {
-    /** 待切视图（面板 watch 它）。 */
+    views,
     pendingFocusViewId,
-    /** 待消费增量（面板 watch 它，然后 `takeViewEvents()`）。 */
-    buffered,
-    /**
-     * 取走增量（取走即清空）。
-     *
-     * ⚠️ **只在真有内容时才改引用**：面板在 `watch(buffered)` 的回调里调它，无条件赋空数组
-     * 每一次都是一个新引用 → watcher 自激（实测炸出 "Maximum recursive updates exceeded"）。
-     */
-    takeViewEvents(): ViewEventDto[] {
-      const out = buffered.value;
-      if (out.length) buffered.value = [];
-      return out;
-    },
-    /** 消费一次 focus 请求：id 对得上就清掉并回 true。 */
-    consumePendingFocus(viewId: string): boolean {
-      if (pendingFocusViewId.value !== viewId) return false;
-      pendingFocusViewId.value = null;
-      return true;
-    },
-    /** 仅供测试：免事件桥直接投递载荷。 */
+    reconcile,
+    createViewForTab,
+    applyViewSnapshot,
+    forgetView,
+    /** 测试用：免事件桥直接投递载荷。 */
     __handleViewForTest: handleView,
+    __handleNavForTest: handleNav,
     __handleFocusForTest: handleFocus,
   };
 }
 
-/** 仅供测试复位模块单例（同 `__resetRightPanelForTest` 范式）。 */
 export function __resetBrowserViewsForTest() {
-  pendingFocusViewId.value = null;
-  buffered.value = [];
-  installed = false;
+  resetForTest();
 }

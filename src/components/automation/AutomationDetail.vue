@@ -11,6 +11,7 @@ import {
 import { usePaneLayout } from "../../composables/usePaneLayout";
 import { useModal } from "../../composables/useModal";
 import { useToast } from "../../composables/useToast";
+import { useTabOpeners } from "../../composables/useTabOpeners";
 import { marked } from "../../utils/markdown";
 import Icon from "../Icon.vue";
 import type { RunRecord, RunUsage } from "../../api/automation";
@@ -18,6 +19,7 @@ import { vOverlayLayer } from "../../directives/overlayLayer";
 
 const auto = useAutomation();
 const paneLayout = usePaneLayout();
+const openers = useTabOpeners();
 const modal = useModal();
 const { showToast } = useToast();
 
@@ -83,7 +85,7 @@ async function onDelete() {
 /** 打开某次运行的完整转录：关面板 → ChatPanel 开该 sessionId。 */
 function openTranscript(run: RunRecord) {
   if (!run.sessionId) return; // skipped 记录没有会话
-  auto.closePanel();
+  openers.closeView("automation");
   paneLayout.openSessionInNewTab(run.sessionId);
 }
 
@@ -161,7 +163,7 @@ const PLAYBOOK_CARD: Record<string, { title: string; desc: string }> = {
       <button class="btn sm danger-ghost" @click="onDelete">删除</button>
       <!-- 关闭面板回聊天（与记忆观测台/插件市场头部 ✕ 同规格同语义：面板关掉，
            主区切回 PaneLayout，会话不卸载）。删除是真的删任务，别混。 -->
-      <button class="d-close" v-tooltip="'关闭面板'" @click="auto.closePanel()">
+      <button class="d-close" v-tooltip="'关闭面板'" @click="openers.closeView('automation')">
         <Icon name="close" :size="13" :stroke-width="1.4" />
       </button>
     </div>

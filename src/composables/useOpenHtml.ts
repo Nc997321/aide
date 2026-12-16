@@ -2,7 +2,7 @@ import { api } from "../api";
 import { normalizeBrowserUrl } from "../utils/browser";
 import { errorText } from "../utils/errors";
 import { useNotifications } from "./useNotifications";
-import { useRightPanel } from "./useRightPanel";
+import { useTabOpeners } from "./useTabOpeners";
 
 /**
  * 本地 HTML 文件 → 在**内置浏览器**（右栏浏览器 tab）里新开一页打开，而不是交给系统默认浏览器。
@@ -14,7 +14,7 @@ import { useRightPanel } from "./useRightPanel";
 export async function openHtmlInBuiltinBrowser(path: string): Promise<void> {
   try {
     const local = await api.fileGuiPath(path);
-    useRightPanel().openInBrowser(normalizeBrowserUrl(local));
+    useTabOpeners().openPageUrl(normalizeBrowserUrl(local));
   } catch (e) {
     useNotifications().push({
       severity: "error",

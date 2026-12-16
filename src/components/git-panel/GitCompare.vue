@@ -22,8 +22,9 @@ import { useToast } from "../../composables/useToast";
 import { errorText } from "../../utils/errors";
 import type { CompareFile, CommitDetail, DiffEntry } from "../../types";
 
+const props = defineProps<{ workspacePath?: string }>();
 const { currentBranch, branches, projectRoot, compare, compareLoading, compareError, loadCompare, clearCompare, loadCommitDetail, toAbsPath } =
-  useGit();
+  useGit(props.workspacePath || undefined);
 const fileViewer = useFileViewer();
 const { showToast } = useToast();
 

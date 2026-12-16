@@ -19,6 +19,8 @@ import type { TouchedFile } from "../types";
 // 模板里 rounds/revertRound/revertSingleFile 直接按 props 名访问（script setup 展开）。
 const props = defineProps<{
   sessionId: string;
+  /** 会话所属工作区根快照（窄标签列在会话关闭后仍可用） */
+  wsPath?: string;
   rounds: ChangeRound[];
   revertRound: (round: ChangeRound) => Promise<void>;
   revertSingleFile: (round: ChangeRound, filePath: string) => Promise<void>;
@@ -32,10 +34,9 @@ const { openDiff: openDiffWindow } = useDiffWindow();
 const { toastState, showToast } = useToast();
 const sessionWs = useSessionWorkspaces();
 
-/** 会话所属工作区根。**归集时绑定的实体归属字段**，这里只查表读一次：
- *  不再「查不到就退回全局活动工作区」——那是消费端猜测，曾导致条目被拼到
- *  旧工作区根下集体报「找不到文件」。未注册就是没有，交给解析器按相对路径处理。 */
-const wsRoot = computed(() => sessionWs.workspaceOf(props.sessionId)?.wsPath || undefined);
+/** 会话所属工作区根：优先窄标签携带的归属快照（会话关闭后注册表条目已收口），
+ *  其次查会话注册表。未注册就是没有，交给解析器按相对路径处理。 */
+const wsRoot = computed(() => props.wsPath || sessionWs.workspaceOf(props.sessionId)?.wsPath || undefined);
 
 /**
  * 轮次默认收起：整块面板要能一眼扫完十几轮，摊开成 N 行文件会把结构淹掉。

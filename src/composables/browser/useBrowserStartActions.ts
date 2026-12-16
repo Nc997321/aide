@@ -3,7 +3,6 @@ import { isMediaFilePath } from "@aide/sdk/utils/mediaArtifacts";
 import { usePaneLayout } from "../usePaneLayout";
 import { findGroup, listGroups, viewSessionOf } from "../paneLayout/tree";
 import { useMediaPreview } from "../useMediaPreview";
-import { useRightPanel } from "../useRightPanel";
 import { useBrowserHistory, type BrowserRecent, type BrowserRecordTarget, type CreationMode } from "./useBrowserHistory";
 import { browserRecordTarget } from "./useBrowserHistory/target";
 
@@ -13,10 +12,6 @@ function focusedDraftKey(): string {
   if (!group) throw new Error("当前会话面板不可用，请先打开一个会话");
   const tab = group.tabs.find((item) => item.id === group.activeTabId);
   return viewSessionOf(tab ?? null) ?? blankDraftKey(tab?.id ?? `group:${group.id}`);
-}
-
-function revealConversation(): void {
-  useRightPanel().setMaximized(false);
 }
 
 function activateTarget(target: BrowserRecordTarget): string {
@@ -47,7 +42,6 @@ function prepareCreation(input: { mode: CreationMode; brief: string }): void {
   const context = creationContext(input);
   appendCreationDraft(context);
   rememberCreation(context);
-  revealConversation();
 }
 
 function creationContext(input: { mode: CreationMode; brief: string }): CreationContext {
@@ -84,8 +78,7 @@ async function resume(entry: Exclude<BrowserRecent, { kind: "web" }>): Promise<v
   if (entry.kind === "media") await previewMedia({ path: entry.path, draftKey });
   else {
     useBrowserHistory().restore({ ...entry, visitedAt: Date.now() });
-    revealConversation();
-  }
+    }
 }
 
 export function useBrowserStartActions() {

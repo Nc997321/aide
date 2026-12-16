@@ -9,8 +9,7 @@ vi.mock("@aide/sdk/api/apps", () => ({
 }));
 vi.mock("@aide/sdk", () => ({ listen: vi.fn(async () => () => {}) }));
 
-import { appIdOfTab, appTabId, useApps } from "./useApps";
-import { __resetRightPanelForTest, useRightPanel } from "./useRightPanel";
+import { useApps } from "./useApps";
 
 const app = (id: string, over: Partial<AppInfo> = {}): AppInfo => ({
   id,
@@ -36,10 +35,10 @@ const app = (id: string, over: Partial<AppInfo> = {}): AppInfo => ({
 describe("useApps", () => {
   beforeEach(() => {
     list.mockReset();
-    useApps().closeMain();
+    setPlacement.mockReset();
   });
 
-  it("按位置分到右栏与主区", async () => {
+  it("按位置分到窄应用（原 right）与中应用（原 main）", async () => {
     list.mockResolvedValue([app("snake"), app("db", { placement: "main" })]);
     const apps = useApps();
     await apps.refresh();
@@ -47,30 +46,7 @@ describe("useApps", () => {
     expect(apps.mainApps.value.map((a) => a.id)).toEqual(["db"]);
   });
 
-  it("主区一次只开一个应用，再点同一个是关", async () => {
-    list.mockResolvedValue([app("db", { placement: "main" }), app("api", { placement: "main" })]);
-    const apps = useApps();
-    await apps.refresh();
-    apps.toggleMain("db");
-    expect(apps.mainOpenApp.value?.id).toBe("db");
-    apps.toggleMain("api");
-    expect(apps.mainOpenApp.value?.id).toBe("api");
-    apps.toggleMain("api");
-    expect(apps.mainPanelOpen.value).toBe(false);
-  });
-
-  it("开着的应用从清单里消失（卸载 / 换工作区）→ 主区让出来", async () => {
-    list.mockResolvedValue([app("db", { placement: "main" })]);
-    const apps = useApps();
-    await apps.refresh();
-    apps.toggleMain("db");
-    list.mockResolvedValue([]);
-    await apps.refresh();
-    expect(apps.mainPanelOpen.value).toBe(false);
-  });
-
-  it("挪位置后在新位置打开：挪到主区占主区，挪回右栏展开到它的 tab", async () => {
-    __resetRightPanelForTest();
+  it("挪位置：调 Host 接口并刷新清单（打开动作由 openApp 负责）", async () => {
     list.mockResolvedValue([app("snake")]);
     const apps = useApps();
     await apps.refresh();
@@ -80,12 +56,11 @@ describe("useApps", () => {
     });
     await apps.moveTo("snake", "main");
     expect(setPlacement).toHaveBeenCalledWith("snake", "main");
-    expect(apps.mainOpenApp.value?.id).toBe("snake");
+    expect(apps.mainApps.value.map((a) => a.id)).toEqual(["snake"]);
 
     await apps.moveTo("snake", "right");
-    expect(apps.mainPanelOpen.value).toBe(false);
-    expect(useRightPanel().tab.value).toBe("app:snake");
-    expect(useRightPanel().collapsed.value).toBe(false);
+    expect(apps.rightApps.value.map((a) => a.id)).toEqual(["snake"]);
+    expect(apps.mainApps.value).toEqual([]);
   });
 
   it("Host 没有这条命令（旧版）→ 静默，清单保持原样", async () => {
@@ -95,11 +70,5 @@ describe("useApps", () => {
     list.mockRejectedValue("unknown command app_list");
     await expect(apps.refresh()).resolves.toBeUndefined();
     expect(apps.apps.value.map((a) => a.id)).toEqual(["snake"]);
-  });
-
-  it("右栏 tab id 与应用 id 互转", () => {
-    expect(appTabId("snake")).toBe("app:snake");
-    expect(appIdOfTab("app:snake")).toBe("snake");
-    expect(appIdOfTab("files")).toBeNull();
   });
 });

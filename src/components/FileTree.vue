@@ -17,11 +17,19 @@ import { isMediaFilePath } from "@aide/sdk/utils/mediaArtifacts";
 import { blankDraftKey } from "@aide/sdk/composables/useComposerDrafts";
 import { useFileResolver } from "../composables/useFileResolver";
 import { usePaneLayout } from "../composables/usePaneLayout";
+import { useGit } from "../composables/useGit";
 import { findGroup } from "../composables/paneLayout/tree";
 
-const props = defineProps<{ sessionId: string }>();
+const props = defineProps<{
+  sessionId?: string;
+  /** 窄标签列按归属打开：固定这个工作区根（空 = 沿用活动工作区的旧路径） */
+  workspaceKey?: string;
+  workspacePath?: string;
+  workspaceLabel?: string;
+}>();
 const emit = defineEmits<{ "switch-workspace": [wsKey: string] }>();
 const paneLayout = usePaneLayout();
+const scopedRoot = computed(() => (props.workspacePath ? props.workspacePath : null));
 const mediaDraftKey = computed(() => {
   if (props.sessionId) return props.sessionId;
   const group = findGroup(paneLayout.layout.root, paneLayout.layout.focusedGroupId);
@@ -29,7 +37,25 @@ const mediaDraftKey = computed(() => {
   return blankDraftKey(activeTab?.id ?? `group:${group?.id ?? "default"}`);
 });
 
-const projectInfo = ref({ root: "...", name: "...", branch: "" });
+const projectInfo = ref({ root: scopedRoot.value ?? "...", name: "...", branch: "" });
+
+// 文件树的 git 装饰数据：加载该工作区根对应的 git 实例（状态与 Git 窄标签共用一份）
+watch(
+  () => projectInfo.value.root,
+  (root) => {
+    if (root && root !== "...") void useGit(root).loadAll();
+  },
+  { immediate: true },
+);
+
+async function readProjectInfo(): Promise<{ root: string; name: string; branch: string }> {
+  if (scopedRoot.value) {
+    const root = scopedRoot.value;
+    const name = props.workspaceLabel || root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
+    return { root, name, branch: "" };
+  }
+  return api.getProjectInfo();
+}
 const treeData = ref<FileEntry[]>([]);
 const loading = ref(true);
 const errorMsg = ref("");
@@ -146,7 +172,7 @@ async function loadRoot() {
   loading.value = true;
   errorMsg.value = "";
   try {
-    const info = await api.getProjectInfo();
+    const info = await readProjectInfo();
     projectInfo.value = info;
     const root = info.root;
     if (!root) {
@@ -181,6 +207,12 @@ onMounted(async () => {
   // 工作区外部改动 → 自动刷新（组件 v-show 常驻挂载，监听贯穿应用生命周期；
   // unlisten 见下方 onUnmounted）
   unlistenFs = await listen<string[]>("file-tree-changed", (e) => onTreeChanged(e.payload));
+  void loadRoot();
+});
+
+// 归属工作区变化（窄标签切换归属/组件复用）时重载
+watch(scopedRoot, () => {
+  expandedDirs.value = new Set();
   void loadRoot();
 });
 
@@ -227,7 +259,7 @@ async function refreshAllExpanded(immediate = false) {
   // （treeData 存的是 root 的直属子节点），findNode 返回 null 直接退出，
   // 导致已展开目录的 children 不被重载，出现"按钮展开、内容收起"的错位。
   try {
-    projectInfo.value = await api.getProjectInfo();
+    projectInfo.value = await readProjectInfo();
   } catch {
     // 项目信息刷新失败不阻断树刷新
   }

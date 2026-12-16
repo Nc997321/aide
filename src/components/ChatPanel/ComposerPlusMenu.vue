@@ -12,8 +12,27 @@ import Icon from "../Icon.vue";
 import ComposerPopover from "./ComposerPopover.vue";
 import type { PlusAction } from "./composerPlus";
 
-const props = defineProps<{ chatOnly?: boolean; subsession?: { running: number; max: number } | null }>();
+const props = defineProps<{
+  chatOnly?: boolean;
+  subsession?: { running: number; max: number } | null;
+  /** 已有会话才显示「打开」分组（终端/页面/文件树/变更/Git）；新会话页只留输入三项 */
+  canOpen?: boolean;
+  /** 当前上下文是否有工作区（日常/无工作区时隐藏文件树与 Git） */
+  workspaceAvailable?: boolean;
+}>();
 const emit = defineEmits<{ pick: [action: PlusAction] }>();
+
+const OPEN_ITEMS = [
+  { kind: "terminal", label: "终端", needsWs: false, icon: '<rect x="1.8" y="3" width="12.4" height="10" rx="1.8" stroke="currentColor" stroke-width="1.2"/><path d="m4.6 6.4 2 1.7-2 1.7M8.4 10h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  { kind: "page", label: "页面", needsWs: false, icon: '<circle cx="8" cy="8" r="5.6" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 8h10.8M8 2.4c1.7 1.5 2.6 3.4 2.6 5.6S9.7 12.1 8 13.6C6.3 12.1 5.4 10.2 5.4 8S6.3 3.9 8 2.4Z" stroke="currentColor" stroke-width="1.1"/>' },
+  { kind: "files", label: "文件树", needsWs: true, icon: '<path d="M2.4 4.4A1.4 1.4 0 0 1 3.8 3h2.5l1.3 1.5h4.6a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V4.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>' },
+  { kind: "changes", label: "变更", needsWs: false, icon: '<rect x="3" y="2.2" width="10" height="11.6" rx="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 5.6h5M5.5 8h5M5.5 10.4h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' },
+  { kind: "git", label: "Git", needsWs: true, icon: '<circle cx="5" cy="3.6" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="5" cy="12.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="6.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5 5.2v5.6M11 8v.6c0 1.6-2 1.8-3.4 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' },
+] as const;
+
+const visibleOpenItems = computed(() =>
+  OPEN_ITEMS.filter((item) => !item.needsWs || props.workspaceAvailable !== false),
+);
 
 const subFull = computed(() => !!props.subsession && props.subsession.running >= props.subsession.max);
 
@@ -73,6 +92,22 @@ function pick(action: PlusAction) {
           <span class="cplus-key">{{ subFull ? `${subsession.running}/${subsession.max} 已满` : `在跑 ${subsession.running}/${subsession.max}` }}</span>
         </button>
       </template>
+      <template v-if="canOpen">
+        <div class="cplus-sep" role="separator" />
+        <div class="cplus-section">打开</div>
+        <button
+          v-for="item in visibleOpenItems"
+          :key="item.kind"
+          type="button"
+          role="menuitem"
+          class="cplus-item"
+          :data-open-kind="item.kind"
+          @click="pick(`open-${item.kind}` as PlusAction)"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" v-html="item.icon" />
+          <span class="cplus-label">{{ item.label }}</span>
+        </button>
+      </template>
     </div>
   </ComposerPopover>
 </template>
@@ -117,7 +152,7 @@ function pick(action: PlusAction) {
   background: var(--aide-surface-hover);
   color: var(--aide-text-primary);
 }
-.cplus-item svg {
+.cplus-item :deep(svg) {
   flex: none;
   width: 15px;
   height: 15px;
@@ -134,6 +169,12 @@ function pick(action: PlusAction) {
   height: 1px;
   margin: 4px 8px;
   background: var(--aide-border);
+}
+.cplus-section {
+  padding: 4px 10px 2px;
+  font-size: 10.5px;
+  color: var(--aide-text-muted);
+  letter-spacing: 0.04em;
 }
 .cplus-item .cplus-accent {
   color: var(--aide-accent);

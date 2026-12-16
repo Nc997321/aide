@@ -1,74 +1,95 @@
-// 常驻订阅层的回归：面板是懒挂载的，agent 可能在它挂载之前就开 tab / 请求 focus——
-// 这两类载荷必须有人接住（缓冲），否则"agent 开了 tab 但面板里什么都没有"。
+// 浏览器原生视图 ↔ 页面中标签协调器：外部/agent 视图落成页面标签、导航更新标题、
+// focus 激活对应标签、closed 摘标签；用户首次导航建视图不因 created 回声长出重复标签。
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { nextTick } from "vue";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+const { invokeMock, listenMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), listenMock: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
-import { useRightPanel, __resetRightPanelForTest } from "../useRightPanel";
 import { __resetBrowserViewsForTest, useBrowserViews } from "./useBrowserViews";
-import type { ViewEventDto } from "./useEmbeddedBrowser";
+import { __resetPaneLayoutForTest, usePaneLayout } from "../usePaneLayout";
+import { listGroups } from "../paneLayout/tree";
 
-beforeEach(() => {
-  __resetRightPanelForTest();
-  __resetBrowserViewsForTest();
-});
-
-function viewEvent(over: Partial<ViewEventDto> = {}): ViewEventDto {
-  return { id: "browser-9", kind: "created", label: null, origin: "agent", displayed: false, ...over };
+function pageTabs() {
+  return listGroups(usePaneLayout().layout.root).flatMap((g) => g.tabs).filter((t) => t.kind === "page");
 }
 
-describe("focus 请求：幂等展开 + 记 pending，消费即清", () => {
-  it("收起状态下请求 → 展开右栏到浏览器", () => {
-    const v = useBrowserViews();
-    v.__handleFocusForTest({ id: "browser-9" });
-
-    expect(useRightPanel().collapsed.value).toBe(false);
-    expect(useRightPanel().tab.value).toBe("browser");
-    expect(v.pendingFocusViewId.value).toBe("browser-9");
-  });
-
-  it("用户正看着浏览器时请求 → 不收起面板（ensureBrowserShown 不是 toggle）", () => {
-    const p = useRightPanel();
-    p.select("browser");
-    const v = useBrowserViews();
-    v.__handleFocusForTest({ id: "browser-9" });
-
-    expect(p.collapsed.value).toBe(false);
-  });
-
-  it("消费一次即清空；重复消费回 false", () => {
-    const v = useBrowserViews();
-    v.__handleFocusForTest({ id: "browser-9" });
-
-    expect(v.consumePendingFocus("browser-9")).toBe(true);
-    expect(v.pendingFocusViewId.value).toBeNull();
-    expect(v.consumePendingFocus("browser-9")).toBe(false);
+beforeEach(() => {
+  __resetBrowserViewsForTest();
+  __resetPaneLayoutForTest();
+  invokeMock.mockReset();
+  listenMock.mockReset();
+  listenMock.mockImplementation(async () => () => {});
+  invokeMock.mockImplementation(async (cmd: string) => {
+    if (cmd === "browser_views_list") return [];
+    if (cmd === "browser_create") {
+      return {
+        id: "view-new",
+        nav: { state: "ready", url: "https://example.com/", title: "Example" },
+        can_go_back: false,
+        can_go_forward: false,
+        bounds: { x: 0, y: 0, w: 800, h: 600 },
+        displayed: true,
+        label: null,
+        origin: "user",
+      };
+    }
+    return undefined;
   });
 });
 
-describe("增量缓冲", () => {
-  it("取走即清空（面板消费一次就够）", () => {
+describe("useBrowserViews 协调器", () => {
+  it("外部/agent 创建的视图落成一张页面中标签（不抢前台）", () => {
     const v = useBrowserViews();
-    v.__handleViewForTest(viewEvent());
-
-    expect(v.takeViewEvents()).toHaveLength(1);
-    expect(v.takeViewEvents()).toHaveLength(0);
+    usePaneLayout().openBlankTab("新会话");
+    v.__handleViewForTest({ id: "browser-9", kind: "created", label: "巡检页", origin: "agent", displayed: false });
+    const tabs = pageTabs();
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].viewId).toBe("browser-9");
+    expect(tabs[0].title).toBe("巡检页");
+    expect(usePaneLayout().layout.root).toBeTruthy();
   });
 
-  it("整数组替换：watch 才能被唤醒（原地 push 不会触发）", () => {
+  it("导航事件更新页面标签的 URL 与标题", () => {
     const v = useBrowserViews();
-    const before = v.buffered.value;
-    v.__handleViewForTest(viewEvent());
-    expect(v.buffered.value).not.toBe(before);
+    v.__handleViewForTest({ id: "browser-9", kind: "created", label: null, origin: "agent", displayed: false });
+    v.__handleNavForTest({ id: "browser-9", state: "ready", url: "https://docs.example/a", title: "文档页", can_go_back: false, can_go_forward: false });
+    const tab = pageTabs()[0];
+    expect(tab.title).toBe("文档页");
+    expect(tab.pageUrl).toBe("https://docs.example/a");
   });
 
-  it("视图被关掉时清掉同 id 的 pending（别再等一个不存在的视图）", () => {
+  it("focus 请求激活对应页面标签（不因面板开合而 toggle）", () => {
     const v = useBrowserViews();
+    usePaneLayout().openBlankTab("新会话");
+    v.__handleViewForTest({ id: "browser-9", kind: "created", label: "巡检页", origin: "agent", displayed: false });
     v.__handleFocusForTest({ id: "browser-9" });
-    v.__handleViewForTest(viewEvent({ kind: "closed", displayed: false }));
+    const groups = listGroups(usePaneLayout().layout.root);
+    expect(groups.some((g) => g.activeTabId === pageTabs()[0].id)).toBe(true);
+  });
 
-    expect(v.pendingFocusViewId.value).toBeNull();
-    expect(v.takeViewEvents()).toHaveLength(1); // 关闭事件照样要送达面板
+  it("视图关闭事件摘掉对应页面标签", async () => {
+    const v = useBrowserViews();
+    v.__handleViewForTest({ id: "browser-9", kind: "created", label: "巡检页", origin: "agent", displayed: false });
+    expect(pageTabs()).toHaveLength(1);
+    v.__handleViewForTest({ id: "browser-9", kind: "closed", label: null, origin: "agent", displayed: false });
+    await nextTick();
+    expect(pageTabs()).toHaveLength(0);
+  });
+
+  it("createViewForTab 绑定 viewId，并押后自己 create 的 created 回声（不重复长标签）", async () => {
+    const pl = usePaneLayout();
+    const { tab } = pl.addMediumTab("page", { title: "新页面" });
+    const v = useBrowserViews();
+    const dto = await v.createViewForTab(tab.id, "https://example.com", { x: 0, y: 0, w: 800, h: 600 });
+    // 回声在 create 期间到达（此时标签还没绑 id）→ 被押后，应答落地后回放命中同一个标签
+    v.__handleViewForTest({ id: dto.id, kind: "created", label: null, origin: "user", displayed: true });
+    await nextTick();
+    expect(pageTabs()).toHaveLength(1);
+    const bound = pageTabs()[0];
+    expect(bound.viewId).toBe("view-new");
+    expect(bound.title).toBe("Example");
+    expect(v.views["view-new"]).toBeTruthy();
   });
 });

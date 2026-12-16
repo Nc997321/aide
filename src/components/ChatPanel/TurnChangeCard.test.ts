@@ -5,7 +5,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import type { ChangeFile, ChangeRound } from "@/types";
 
 const mocks = vi.hoisted(() => ({
-  ensureTabShown: vi.fn(),
+  openChangesForSession: vi.fn(),
   openResolved: vi.fn(async () => {}),
   openDiff: vi.fn(async (_row: unknown, _opts?: unknown) => {}),
   workspaceOf: vi.fn((): { wsKey: string; wsPath: string } | null => null),
@@ -16,8 +16,8 @@ const showToastMock = vi.hoisted(() => vi.fn());
 // mock 边界：diff 窗口的载荷校验不在这里（窗口层自己的用例管），只验「点了行 →
 // 递给窗口层的载荷对不对」；撤回走 feed，不需要 mock。这一层 mock 也顺带挡住
 // useFileViewer → useRecent/useNotifications 那一串（它们不在本文件的关注面内）。
-vi.mock("../../composables/useRightPanel", () => ({
-  useRightPanel: () => ({ ensureTabShown: mocks.ensureTabShown }),
+vi.mock("../../composables/useTabOpeners", () => ({
+  useTabOpeners: () => ({ openChangesForSession: mocks.openChangesForSession }),
 }));
 vi.mock("../../composables/useFileResolver", () => ({
   useFileResolver: () => ({ openResolved: mocks.openResolved }),
@@ -193,10 +193,10 @@ describe("TurnChangeCard — 展开、清单与两个出口", () => {
     expect(showToastMock).toHaveBeenCalledWith(expect.stringContaining("加载 diff 失败"), "danger");
   });
 
-  it("「变更面板 ↗」走 ensureTabShown（不是 select 的 toggle），且不顺手展开自己", async () => {
+  it("「变更面板 ↗」按本会话打开变更窄标签，且不顺手展开自己", async () => {
     const w = mountCard(makeFeed(reactive([round(1, [f("a.ts", 1, 0)])])));
     await w.get(".tf-panel-link").trigger("click");
-    expect(mocks.ensureTabShown).toHaveBeenCalledWith("changes");
+    expect(mocks.openChangesForSession).toHaveBeenCalledWith("s1");
     expect(w.find(".tf-body").exists()).toBe(false);
   });
 

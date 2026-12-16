@@ -23,6 +23,7 @@ import {
 } from "../../composables/appBridge";
 import { useAppProcesses } from "../../composables/useAppProcesses";
 import { useApps } from "../../composables/useApps";
+import { useTabOpeners } from "../../composables/useTabOpeners";
 import { useMarketplace } from "../../composables/useMarketplace";
 import { useFileResolver } from "../../composables/useFileResolver";
 import AppProcessList from "./AppProcessList.vue";
@@ -45,6 +46,7 @@ const workspace = computed(() =>
 );
 
 const { badges, refresh, moveTo } = useApps();
+const openers = useTabOpeners();
 const { openResolved } = useFileResolver();
 const frame = ref<HTMLIFrameElement | null>(null);
 const base = ref<string | null>(null);
@@ -170,7 +172,10 @@ async function act(run: () => Promise<void>) {
   }
 }
 const consent = () => act(() => appsApi.consent(props.app.id, props.app.grant));
-const manage = () => useMarketplace().openPanel({ category: "apps" });
+const manage = () => {
+  useMarketplace().requestedCategory.value = "apps";
+  openers.openView("marketplace");
+};
 
 // ── 这个应用起的进程（顶条的「运行中」）──
 const procs = useAppProcesses();
@@ -195,10 +200,14 @@ watch(myProcesses, (list) => {
 /** 位置是用户说了算的：清单只给初值。按钮常驻在面板顶上——不摆出来，没人知道应用还能待在另一侧。 */
 const relocation = computed(() =>
   props.app.placement === "right"
-    ? { label: "移到主区", to: "main" as const, tip: "入口挪到左侧栏，点开占满主区——适合要空间的工具" }
-    : { label: "移到右栏", to: "right" as const, tip: "入口挪到右侧工具栏，和对话并排——适合小工具" },
+    ? { label: "移到主区", to: "main" as const, tip: "改为中标签：和会话排在同一条标签栏，可多开——适合要空间的工具" }
+    : { label: "移到窄列", to: "right" as const, tip: "改为窄标签：停靠在右侧窄标签列——适合小工具" },
 );
-const relocate = () => act(() => moveTo(props.app.id, relocation.value.to));
+const relocate = () => act(async () => {
+  const target = relocation.value.to;
+  await moveTo(props.app.id, target);
+  openers.openApp(props.app.id);
+});
 /** 安装成功要有回音：面板会换成安装版（带后端的还要再同意一次），用户得知道刚才发生了什么。 */
 const install = () =>
   act(async () => {

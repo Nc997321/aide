@@ -13,6 +13,7 @@ import GitCompare from "./git-panel/GitCompare.vue";
 import GitTags from "./git-panel/GitTags.vue";
 import { errorText, parseGitError } from "../utils/errors";
 
+const props = defineProps<{ workspacePath?: string; workspaceKey?: string }>();
 const {
   commits,
   branches,
@@ -67,7 +68,7 @@ const {
   clearPushError,
   clearPullError,
   clearFetchError,
-} = useGit();
+} = useGit(props.workspacePath || undefined);
 
 const fileViewer = useFileViewer();
 const { confirm: confirmDialog, prompt: promptDialog } = useModal();
@@ -107,6 +108,8 @@ const localBranches = computed(() => branches.value.filter((b) => !b.is_remote))
 const remoteBranches = computed(() => branches.value.filter((b) => b.is_remote));
 
 onMounted(() => { loadAll(); });
+
+watch(() => props.workspacePath, () => { void loadAll(); });
 
 // 切到标签 tab 时加载标签（不在 loadAll 内以保持启动瘦身；tags 不在
 // git_fingerprint 内，不会自动触发刷新，需显式加载）。手动刷新由 GitTags 按钮调 loadTags。
@@ -684,9 +687,9 @@ defineExpose({ reload });
     </div><!-- /changes-view -->
 
     <!-- 对比视图 -->
-    <GitCompare v-show="gitView === 'compare'" />
+    <GitCompare v-show="gitView === 'compare'" :workspace-path="props.workspacePath" />
     <!-- 标签视图 -->
-    <GitTags v-show="gitView === 'tags'" />
+    <GitTags v-show="gitView === 'tags'" :workspace-path="props.workspacePath" />
 
     <!-- AToast 必须留在 .git-panel 内部：组件须保持单根——App.vue 用 v-show 切 tab，
          多根组件的 v-show 会静默失效（fragment 根的 el 是文本锚点，vShow 读不到 style）。 -->

@@ -23,10 +23,10 @@ const props = defineProps<{
   // 「选中配置」的状态，下拉每行显示「该行配置」的状态，互不干扰。
   runStates?: Record<string, RunStatus>;
   leftCollapsed?: boolean;
-  rightCollapsed?: boolean;
-  rightAvailable?: boolean;
   // 当前工作区根路径（LSP 徽章/面板用）
   workspaceRoot?: string;
+  /** 当前打开的工作区列表（中标签涉及的不同工作区；标题栏不再显示单一当前工作区路径） */
+  openWorkspaces?: { label: string; path?: string }[];
 }>();
 
 // 一个窗口 = 一个 Host：品牌旁标出本窗口连着哪台 Host（本机也标，点它打开 Host 启动页）。
@@ -51,7 +51,6 @@ const emit = defineEmits<{
   "stop-project": [id?: string];
   "restart-project": [];
   "toggle-left": [];
-  "toggle-right": [];
   "open-workbench": [];
   "open-folder": [];
   "open-hosts": [];
@@ -186,6 +185,15 @@ function isRowRunning(cfg: RunConfig): boolean {
       >
         <span class="titlebar-open-folder-text">打开目录</span>
       </button>
+
+      <!-- 当前打开的工作区列表（多工作区并排时一眼看清） -->
+      <div
+        v-if="openWorkspaces && openWorkspaces.length"
+        class="titlebar-workspaces"
+        :title="openWorkspaces.map((w) => w.path || w.label).join(' · ')"
+      >
+        <span v-for="w in openWorkspaces" :key="(w.path || w.label)" class="titlebar-ws">{{ w.label }}</span>
+      </div>
 
       <!-- 供应商切换（自包含，仅「管理供应商…」向上转发开设置面板） -->
       <ProviderSwitcher @open-settings-providers="$emit('open-settings-providers')" />
@@ -347,12 +355,6 @@ function isRowRunning(cfg: RunConfig): boolean {
       <NotificationBell />
       <AppProcessIndicator :workspace-root="workspaceRoot" />
       <LspIndicator ref="lspIndicatorRef" :workspace-root="workspaceRoot" />
-      <SidebarToggle
-        v-if="rightAvailable !== false"
-        side="right"
-        :collapsed="!!rightCollapsed"
-        @toggle="$emit('toggle-right')"
-      />
       <WindowControls v-if="isWindows()" />
     </div>
   </div>
@@ -879,5 +881,25 @@ function isRowRunning(cfg: RunConfig): boolean {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.titlebar-workspaces {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 420px;
+  overflow: hidden;
+}
+.titlebar-ws {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--aide-surface-default);
+  color: var(--aide-text-secondary);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
 }
 </style>

@@ -18,12 +18,16 @@
  * 可能替换根节点的操作一律返回新根，由调用方（usePaneLayout）写回。
  */
 
+import { mediumKindOf, type MediumTabKind } from "./catalog";
+
 export type Direction = "horizontal" | "vertical";
 
 export interface TabItem {
   /** tab 自身 id，与 session id 无关 */
   id: string;
-  /** null = 空白「新建会话」面板（尚未派发过消息） */
+  /** 种类；缺省 = session（旧快照 / 旧测试兼容） */
+  kind?: MediumTabKind;
+  /** null = 空白「新建会话」面板（尚未派发过消息） / 非会话中标签 */
   sessionId: string | null;
   /** 空白面板预起的名字，等 SDK 确认真实 id 后由 App.vue 取走用于落盘 */
   pendingName?: string;
@@ -41,11 +45,49 @@ export interface TabItem {
    * 不落盘：重开应用回到父会话。
    */
   drillChildId?: string;
+
+  // ── 非会话中标签（kind ≠ session）的字段 ──
+  /** 展示基名（同名标签在标签条上按同组出现顺序自动加序号） */
+  title?: string;
+  /** 终端标签对应的 PTY 会话 id */
+  terminalId?: string;
+  /** 用户目录终端（标题固定「终端 · 用户目录」） */
+  terminalHome?: boolean;
+  /** 终端类型：shell（交互 shell）/ run（项目任务运行终端） */
+  terminalKind?: "shell" | "run";
+  /** run 终端对应的运行配置 id（同一配置复用一张标签） */
+  runConfigId?: string;
+  /** 页面标签首次打开的外部地址（资料库 / HTML 预览等） */
+  pageUrl?: string;
+  /** 页面标签绑定的浏览器原生视图 id（首次导航后由 Rust 返回） */
+  viewId?: string;
+  /** 应用标签的应用 id */
+  appId?: string;
+  /** 非会话标签打开时捕获的工作区快照（归属写在标签上，不跟焦点变） */
+  wsKey?: string;
+  wsPath?: string;
+}
+
+export function tabKind(tab: TabItem | null | undefined): MediumTabKind {
+  return tab ? mediumKindOf(tab) : "session";
+}
+
+export function isSessionTab(tab: TabItem | null | undefined): boolean {
+  return !!tab && tabKind(tab) === "session";
+}
+
+export function isBlankSessionTab(tab: TabItem | null | undefined): boolean {
+  return !!tab && isSessionTab(tab) && !tab.sessionId;
+}
+
+export function createMediumTab(kind: Exclude<MediumTabKind, "session">, fields: Partial<TabItem> = {}): TabItem {
+  return { id: newId(), kind, sessionId: null, ...fields };
 }
 
 /** tab 当前显示的会话：钻进子会话时是子会话，否则是 tab 自己的会话。 */
 export function viewSessionOf(tab: TabItem | null | undefined): string | null {
   if (!tab) return null;
+  if (!isSessionTab(tab)) return null;
   return tab.drillChildId ?? tab.sessionId;
 }
 
@@ -313,6 +355,70 @@ export function setSplitSizes(root: PaneNode, splitId: string, sizes: number[]):
   const split = findSplit(root, splitId);
   if (!split || sizes.length !== split.children.length) return;
   split.sizes = normalizeSizes(sizes, split.children.length);
+}
+
+// ── 中标签拖拽：跨组移动 / 拖到边缘分屏 ─────────────────────────────────────
+
+export interface TabMoveResult {
+  root: PaneNode;
+  focusGroupId: string;
+}
+
+/** 把一个中标签移到目标组（落自己的组 = 只激活、不移动）。源组变空由 normalize 摘除并合并。 */
+export function moveTabToGroup(root: PaneNode, tabId: string, targetGroupId: string): TabMoveResult | null {
+  const hit = findTabById(root, tabId);
+  if (!hit) return null;
+  const target = findGroup(root, targetGroupId);
+  if (!target) return null;
+  if (hit.group.id === target.id) {
+    hit.group.activeTabId = tabId;
+    return { root, focusGroupId: target.id };
+  }
+  const idx = hit.group.tabs.findIndex((t) => t.id === tabId);
+  if (idx === -1) return null;
+  hit.group.tabs.splice(idx, 1);
+  if (hit.group.previewTabId === tabId) hit.group.previewTabId = null;
+  fixGroupRefs(hit.group);
+  target.tabs.push(hit.tab);
+  target.activeTabId = hit.tab.id;
+  const nextRoot = normalize(root) ?? createEmptyRoot();
+  return { root: nextRoot, focusGroupId: target.id };
+}
+
+/**
+ * 把标签拆到左侧/右侧的新组（单组拖到主区左/右边缘）。
+ * 源组只剩这一张标签时不拆（分屏没有意义），只激活它。
+ */
+export function splitTabOut(root: PaneNode, tabId: string, side: "left" | "right"): TabMoveResult | null {
+  const hit = findTabById(root, tabId);
+  if (!hit) return null;
+  if (hit.group.tabs.length <= 1) {
+    hit.group.activeTabId = tabId;
+    return { root, focusGroupId: hit.group.id };
+  }
+  const idx = hit.group.tabs.findIndex((t) => t.id === tabId);
+  hit.group.tabs.splice(idx, 1);
+  if (hit.group.previewTabId === tabId) hit.group.previewTabId = null;
+  fixGroupRefs(hit.group);
+  const newGroup = createGroup([hit.tab]);
+  newGroup.activeTabId = hit.tab.id;
+
+  if (root === hit.group) {
+    const split: SplitNode = {
+      type: "split",
+      id: newId(),
+      direction: "horizontal",
+      children: side === "left" ? [newGroup, hit.group] : [hit.group, newGroup],
+      sizes: [0.5, 0.5],
+    };
+    return { root: split, focusGroupId: newGroup.id };
+  }
+  const parent = findParentSplit(root, hit.group.id);
+  if (!parent) return { root, focusGroupId: hit.group.id };
+  const i = parent.children.findIndex((c) => c.id === hit.group.id);
+  parent.children.splice(side === "left" ? i : i + 1, 0, newGroup);
+  parent.sizes = equalSizes(parent.children.length);
+  return { root, focusGroupId: newGroup.id };
 }
 
 // ── 持久化快照（v2）──────────────────────────────────────────────────────────

@@ -38,7 +38,7 @@ it("shows the suggested command at the prompt and approves it", async () => {
   expect(approveTask).not.toHaveBeenCalled();
 
   await wrapper.get(".terminal-task-btn.is-primary").trigger("click");
-  expect(approveTask).toHaveBeenCalledExactlyOnceWith("Set-Location ..");
+  expect(approveTask).toHaveBeenCalledExactlyOnceWith("Set-Location ..", "terminal-one");
   wrapper.unmount();
 });
 
@@ -48,7 +48,7 @@ it("approves the edited command and can cancel editing", async () => {
   const input = wrapper.get("input");
   await input.setValue("ls -l");
   await wrapper.get(".terminal-task-btn.is-primary").trigger("click");
-  expect(approveTask).toHaveBeenCalledExactlyOnceWith("ls -l");
+  expect(approveTask).toHaveBeenCalledExactlyOnceWith("ls -l", "terminal-one");
 
   await wrapper.findAll("button").find(button => button.text() === "修改")!.trigger("click");
   await wrapper.findAll("button").find(button => button.text() === "取消")!.trigger("click");
@@ -63,7 +63,7 @@ it("approves the edited command with Enter and cancels with Escape", async () =>
   const input = wrapper.get("input");
   await input.setValue("ls -l");
   await input.trigger("keydown", { key: "Enter" });
-  expect(approveTask).toHaveBeenCalledExactlyOnceWith("ls -l");
+  expect(approveTask).toHaveBeenCalledExactlyOnceWith("ls -l", "terminal-one");
 
   vi.clearAllMocks();
   await wrapper.findAll("button").find(button => button.text() === "修改")!.trigger("click");

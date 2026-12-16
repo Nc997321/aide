@@ -6,7 +6,7 @@ import { barSegments, formatCount, roundStats } from "./turnChangeStats";
 import { useSessionWorkspaces } from "../../composables/useSessionWorkspaces";
 import { useDiffWindow } from "../../composables/useDiffWindow";
 import { useFileResolver } from "../../composables/useFileResolver";
-import { useRightPanel } from "../../composables/useRightPanel";
+import { useTabOpeners } from "../../composables/useTabOpeners";
 import { useToast } from "../../composables/useToast";
 import { errorText } from "../../utils/errors";
 import ChangeFileList from "../ChangeFileList.vue";
@@ -55,7 +55,7 @@ const { workspaceOf } = useSessionWorkspaces();
 const { openResolved } = useFileResolver();
 const { openDiff: openDiffWindow } = useDiffWindow();
 const { toastState, showToast } = useToast();
-const { ensureTabShown } = useRightPanel();
+const { openChangesForSession } = useTabOpeners();
 
 /** 会话所属工作区根：会话级事实，不猜活动工作区（同 ChangeLogPanel）。 */
 const wsRoot = computed(() => workspaceOf(props.feed.sid)?.wsPath || undefined);
@@ -72,7 +72,7 @@ function toggleExpand() {
 /** `变更面板 ↗`：**确保显示**而非 select()——select 是 toggle，已经在该 tab 时
  *  点它会把面板收起来（"给我看看"变成"把你的面板关掉"）。 */
 function openPanel() {
-  ensureTabShown("changes");
+  if (props.sessionId) openChangesForSession(props.sessionId);
 }
 
 async function openFile(f: ChangeFile) {

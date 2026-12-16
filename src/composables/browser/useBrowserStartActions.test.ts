@@ -9,14 +9,12 @@ vi.mock("@aide/sdk/api/host", () => ({ hostApi: { identity: async () => ({ key: 
 vi.mock("@aide/sdk/api", () => ({ api: { sessionProfile: async () => "assistant" } }));
 import { __resetPaneLayoutForTest, usePaneLayout } from "../usePaneLayout";
 import { findGroup } from "../paneLayout/tree";
-import { __resetRightPanelForTest, useRightPanel } from "../useRightPanel";
 import { __resetBrowserHistoryForTest, useBrowserHistory } from "./useBrowserHistory";
 import { useBrowserStartActions } from "./useBrowserStartActions";
 
 beforeEach(() => {
   __resetComposerDraftsForTest();
   __resetPaneLayoutForTest();
-  __resetRightPanelForTest();
   __resetBrowserHistoryForTest();
   localStorage.clear();
   open.mockReset().mockResolvedValue(undefined);
@@ -36,13 +34,10 @@ describe("browser start actions", () => {
     panes.openBlankTab("Existing draft");
     const key = currentBlankKey();
     useComposerDrafts().draftOf(key).text = "原有草稿";
-    useRightPanel().ensureBrowserShown();
-    useRightPanel().setMaximized(true);
     useBrowserStartActions().prepareCreation({ mode: "create", brief: "一支 30 秒的介绍片" });
     expect(useComposerDrafts().draftOf(key).text).toContain("原有草稿\n\n");
     expect(useComposerDrafts().draftOf(key).text).toContain("一支 30 秒的介绍片");
     expect(panes.activeSessionId.value).toBe("");
-    expect(useRightPanel().wantMaximized.value).toBe(false);
     expect(useBrowserHistory().records.value[0]).toMatchObject({ kind: "creation", target: { kind: "draft", key } });
     await flushPromises();
     expect(JSON.parse(localStorage.getItem("aide:browser-history:v1:local") || "{}").records).toEqual([]);

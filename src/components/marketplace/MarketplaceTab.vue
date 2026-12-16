@@ -16,6 +16,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "go-settings": [];
+  close: [];
 }>();
 
 const {
@@ -260,7 +261,7 @@ const enabledCount = computed(() => {
           </div>
           <!-- 关闭 = 主区切回聊天（与记忆观测台头部 ✕ 同规格同语义：面板关掉，
                PaneLayout 由 v-show 保活，会话不掉线） -->
-          <button class="mkt-close" v-tooltip="'关闭'" @click="closePanel">
+          <button class="mkt-close" v-tooltip="'关闭'" @click="emit('close')">
             <Icon name="close" :size="13" :stroke-width="1.4" />
           </button>
         </div>

@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useWorkbenchTerminal } from "./useWorkbenchTerminal";
 import { useWorkspaces } from "./useWorkspaces";
 import { useWorkspaceJdk } from "./useWorkspaceJdk";
+import { useTabOpeners } from "./useTabOpeners";
 import type { RunConfig } from "../types";
 
 export type RunStatus = "idle" | "running" | "stopped" | "crashed";
@@ -45,6 +46,7 @@ async function ensureExitListener(): Promise<void> {
 
 export function useRunProcess() {
   const wb = useWorkbenchTerminal();
+  const openers = useTabOpeners();
   const { activeKey } = useWorkspaces();
   const { jdkHome } = useWorkspaceJdk();
   function currentWs(): string { return activeKey.value ?? ""; }
@@ -69,15 +71,13 @@ export function useRunProcess() {
       const options = { envFile: config.envFile, requiredEnv: config.requiredEnv };
       await api.checkProjectTask(config.cwd, config.command, env, options);
       await ensureExitListener();
-      const sid = sessionOf(config.id);
-      wb.visible.value = true;
-      await new Promise<void>(resolve => setTimeout(resolve, 80));
-      const dim = wb.attachSession(ws, sid, config.name, restart) ?? { rows: 24, cols: 80 };
+      const { terminalId } = openers.openRunTerminal(config);
+      const dim = wb.attachSession(ws, terminalId, config.name, restart) ?? { rows: 24, cols: 80 };
       setStatus(config.id, "running");
       try {
         // Host 校验环境后才替换旧进程。同一任务复用终端标签。
         await api.runProcessStart(config.id, config.cwd, config.command, env, dim, options);
-        if (runStates.value[config.id] === "running") wb.markSpawned(sid);
+        if (runStates.value[config.id] === "running") wb.markSpawned(terminalId);
       } catch (error) {
         setStatus(config.id, previousStatus);
         throw error;

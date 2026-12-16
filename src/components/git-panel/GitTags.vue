@@ -20,7 +20,8 @@ interface TagGroup {
   tags: TagEntry[];
 }
 
-const { tags, tagsLoading, loadTags } = useGit();
+const props = defineProps<{ workspacePath?: string }>();
+const { tags, tagsLoading, loadTags } = useGit(props.workspacePath || undefined);
 
 const VERSION_RE = /^v?(\d+)(\.|$)/;
 

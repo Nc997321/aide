@@ -24,6 +24,10 @@ const anyOpen = ref(false);
 /** 有没有浮层正盖在主区之上。只读——登记只有 `v-overlay-layer` 一条路。 */
 export const overlayLayerOpen = readonly(anyOpen);
 
+/** 外壳自身的覆盖层（如左栏自动滑出的 overlay 侧栏）：不算模态浮层，但会盖住主区，
+ *  原生浏览器视图同样要让位（原生视图不受 z-index 约束）。 */
+export const chromeOverlayOpen = ref(false);
+
 function sync() {
   anyOpen.value = open.size > 0;
 }

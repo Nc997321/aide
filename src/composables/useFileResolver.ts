@@ -2,7 +2,7 @@ import { computed, ref } from "vue";
 import { api } from "../api";
 import { useFileViewer } from "./useFileViewer";
 import { isHtmlFilePath, isHttpUrl, resolveFileLinkPath } from "../utils/fileLink";
-import { useRightPanel } from "./useRightPanel";
+import { useTabOpeners } from "./useTabOpeners";
 import { openHtmlInBuiltinBrowser } from "./useOpenHtml";
 import { isMediaFilePath } from "@aide/sdk/utils/mediaArtifacts";
 import { useMediaPreview } from "./useMediaPreview";
@@ -49,12 +49,12 @@ function reportOpenError(error: unknown): void {
 
 export function useFileResolver(context?: FileOpenContext) {
   const viewer = useFileViewer();
-  const { openInBrowser } = useRightPanel();
+  const { openPageUrl } = useTabOpeners();
   const mediaPreview = useMediaPreview();
 
   async function openTarget(target: FileTarget): Promise<void> {
     try {
-      if (isHttpUrl(target.path)) { openInBrowser(target.path); return; }
+      if (isHttpUrl(target.path)) { openPageUrl(target.path); return; }
       if (isHtmlFilePath(target.path)) { await openHtmlInBuiltinBrowser(target.path); return; }
       if (isMediaFilePath(target.path)) { await openMedia(target.path); return; }
       if (target.line !== undefined) await viewer.openAndScrollTo(target.path, target.line, target.flashCount);

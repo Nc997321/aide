@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
+import type { AppInfo } from "@aide/sdk/types/apps";
 
 const api = vi.hoisted(() => ({
   listMarketplaceSources: vi.fn(),
@@ -15,30 +16,39 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../api/marketplace", () => ({ marketplaceApi: api }));
 
+const openers = vi.hoisted(() => ({
+  openView: vi.fn(),
+  openApp: vi.fn(),
+}));
+vi.mock("../composables/useTabOpeners", () => ({
+  useTabOpeners: () => ({ openView: openers.openView, openApp: openers.openApp }),
+}));
+
 import SidebarNavGroup from "./SidebarNavGroup.vue";
 import { useMarketplace } from "../composables/useMarketplace";
-import { useMemoryObservatory } from "../composables/useMemoryObservatory";
-import { useKnowledgeBase } from "../composables/useKnowledgeBase";
+import { useApps } from "../composables/useApps";
 import { useContextMenu } from "../composables/useContextMenu";
-import type { SourceInfo } from "../api/marketplace";
+import { usePaneLayout, __resetPaneLayoutForTest } from "../composables/usePaneLayout";
 
-/** 行序（与模板同序）：0 新增会话 / 1 Aide 市场 / 2 记忆观测台 / 3 知识库 */
-const ROW = { NEW_SESSION: 0, PLUGIN: 1, OBSERVATORY: 2, KNOWLEDGE_BASE: 3 } as const;
+const app = (id: string, name: string, placement: AppInfo["placement"]): AppInfo => ({
+  id, name, version: "1", icon: null, placement, entry: "index.html", permissions: [],
+  hasServer: false, source: "user", enabled: true, consented: true, grant: "", revision: 1,
+  readOnlyTools: [], installed: false, alwaysVisible: false, error: null,
+});
 
 function mountNavGroup() {
-  return mount(SidebarNavGroup, {
-    global: { directives: { tooltip: {} } },
-  });
+  return mount(SidebarNavGroup, { global: { directives: { tooltip: {} } } });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetPaneLayoutForTest();
+  useApps().apps.value = [];
+  for (const k of Object.keys(useApps().badges)) delete useApps().badges[k];
 });
 
 describe("SidebarNavGroup 侧栏顶部导航组", () => {
-  it("渲染四个导航入口，点击 Aide 市场切换主区面板开关", async () => {
-    const m = useMarketplace();
-    m.closePanel();
+  it("渲染导航入口；点 Aide 市场 / 记忆观测台 / 资料库走中标签打开", async () => {
     const w = mountNavGroup();
     const rows = w.findAll(".nav-row");
     expect(rows.length).toBe(4);
@@ -46,63 +56,59 @@ describe("SidebarNavGroup 侧栏顶部导航组", () => {
     expect(w.text()).toContain("Aide 市场");
     expect(w.text()).toContain("记忆观测台");
     expect(w.text()).toContain("资料库");
-    // 浏览器入口 2026-09-20 搬去右栏 rail（它是右栏 tab，不再是主区一级视图）——
-    // 挡在这里，免得有人顺手往侧栏加回去。
-    expect(w.text()).not.toContain("浏览器");
-    // 面板关闭 → 无选中态
-    expect(rows[ROW.PLUGIN].classes()).not.toContain("on");
 
-    await rows[ROW.PLUGIN].trigger("click");
-    expect(m.panelOpen.value).toBe(true);
-    await w.vm.$nextTick();
-    expect(w.findAll(".nav-row")[ROW.PLUGIN].classes()).toContain("on");
-
-    await w.findAll(".nav-row")[ROW.PLUGIN].trigger("click");
-    expect(m.panelOpen.value).toBe(false);
+    await rows[1].trigger("click");
+    expect(openers.openView).toHaveBeenLastCalledWith("marketplace");
+    await rows[2].trigger("click");
+    expect(openers.openView).toHaveBeenLastCalledWith("observatory");
+    await rows[3].trigger("click");
+    expect(openers.openView).toHaveBeenLastCalledWith("kb");
   });
 
-  it("「新增会话」行 emit new-session——本组件不经手会话状态，创建归父级（Ctrl+N 同一入口）", async () => {
+  it("当前激活标签是该一级视图时对应行高亮", async () => {
+    const { openViewTab } = usePaneLayout();
+    openViewTab("marketplace");
     const w = mountNavGroup();
-    await w.findAll(".nav-row")[ROW.NEW_SESSION].trigger("click");
+    const rows = w.findAll(".nav-row");
+    expect(rows[1].classes()).toContain("on");
+  });
+
+  it("「新增会话」行 emit new-session", async () => {
+    const w = mountNavGroup();
+    await w.findAll(".nav-row")[0].trigger("click");
     expect(w.emitted("new-session")).toHaveLength(1);
   });
 
-  it("知识库行切换知识库面板；与插件/观测台各自独立的模块级状态", async () => {
-    const kb = useKnowledgeBase();
-    const m = useMarketplace();
-    kb.closePanel();
-    m.closePanel();
+  it("「应用」分组列出已安装应用：窄/中标记 + 角标，点击交给 openApp（左侧栏上下文）", async () => {
+    useApps().apps.value = [app("inspect", "资料库巡检", "right"), app("board", "发布看板", "main")];
+    useApps().badges["inspect"] = 3;
     const w = mountNavGroup();
-    const rows = w.findAll(".nav-row");
+    expect(w.text()).toContain("应用");
+    const rows = w.findAll(".nav-row--app");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].text()).toContain("资料库巡检");
+    expect(rows[0].text()).toContain("窄");
+    expect(rows[0].find(".nav-count").text()).toBe("3");
+    expect(rows[1].text()).toContain("发布看板");
+    expect(rows[1].text()).toContain("中");
 
-    await rows[ROW.KNOWLEDGE_BASE].trigger("click");
-    expect(kb.panelOpen.value).toBe(true);
-    // 开知识库不该连带打开插件面板（互斥由 App.vue 的 watch 负责，组件层只管自己）
-    expect(m.panelOpen.value).toBe(false);
-    await w.vm.$nextTick();
-    expect(w.findAll(".nav-row")[ROW.KNOWLEDGE_BASE].classes()).toContain("on");
-
-    await w.findAll(".nav-row")[ROW.KNOWLEDGE_BASE].trigger("click");
-    expect(kb.panelOpen.value).toBe(false);
+    await rows[0].trigger("click");
+    expect(openers.openApp).toHaveBeenCalledWith("inspect", { fromSidebar: true });
+    await rows[1].trigger("click");
+    expect(openers.openApp).toHaveBeenCalledWith("board", { fromSidebar: true });
   });
 
   it("插件行右键出市场菜单；「刷新全部市场源」只刷 enabled 的源", async () => {
     api.listMarketplaceSources.mockResolvedValue([
-      {
-        id: "s1", name: "源一", enabled: true, order: 0,
-        url: "https://example.com/a.json", lastFetchedAt: null, pluginCount: 0,
-      },
-      {
-        id: "s2", name: "源二", enabled: false, order: 1,
-        url: "https://example.com/b.json", lastFetchedAt: null, pluginCount: 0,
-      },
+      { id: "s1", name: "源一", enabled: true, order: 0, url: "https://example.com/a.json", lastFetchedAt: null, pluginCount: 0 },
+      { id: "s2", name: "源二", enabled: false, order: 1, url: "https://example.com/b.json", lastFetchedAt: null, pluginCount: 0 },
     ]);
     const m = useMarketplace();
     await m.fetchSources();
 
     const menu = useContextMenu();
     const w = mountNavGroup();
-    await w.findAll(".nav-row")[ROW.PLUGIN].trigger("contextmenu");
+    await w.findAll(".nav-row")[1].trigger("contextmenu");
     expect(menu.visible.value).toBe(true);
     expect(menu.items.value.map((i) => i.label)).toEqual(["打开 Aide 市场", "刷新全部市场源"]);
 
@@ -113,10 +119,7 @@ describe("SidebarNavGroup 侧栏顶部导航组", () => {
 
   it("插件行计数 = 已安装插件数（0 时不占位）", async () => {
     api.listInstalledPlugins.mockResolvedValue([
-      {
-        name: "a", market: "m", version: "1", versionId: "1", displayName: "A",
-        description: "", author: "", path: "/x", installedAt: 1, enabled: true,
-      },
+      { name: "a", market: "m", version: "1", versionId: "1", displayName: "A", description: "", author: "", path: "/x", installedAt: 1, enabled: true },
     ]);
     const m = useMarketplace();
     await m.refreshInstalled();
@@ -126,21 +129,5 @@ describe("SidebarNavGroup 侧栏顶部导航组", () => {
     api.listInstalledPlugins.mockResolvedValue([]);
     await m.refreshInstalled();
     expect(w.find(".nav-count").exists()).toBe(false);
-  });
-
-  it("记忆观测台行走主区面板开关（与插件同范式，不再向上冒泡事件）", async () => {
-    const m = useMarketplace();
-    const mo = useMemoryObservatory();
-    mo.closePanel();
-    m.closePanel();
-    const w = mountNavGroup();
-
-    await w.findAll(".nav-row")[ROW.OBSERVATORY].trigger("click");
-    expect(mo.panelOpen.value).toBe(true);
-    await w.vm.$nextTick();
-    expect(w.findAll(".nav-row")[ROW.OBSERVATORY].classes()).toContain("on");
-
-    await w.findAll(".nav-row")[ROW.OBSERVATORY].trigger("click");
-    expect(mo.panelOpen.value).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import ThemedSelect from "../ThemedSelect.vue";
 import ChatSendButton from "../ChatSendButton.vue";
 import ModelEffortPicker from "./ModelEffortPicker.vue";
 import ComposerPlusMenu from "./ComposerPlusMenu.vue";
-import type { PlusAction } from "./composerPlus";
+import type { PlusAction, PlusOpenKind } from "./composerPlus";
 import { useAutoGrow } from "@/composables/useAutoGrow";
 import ContextUsageRing from "./ContextUsageRing.vue";
 import ContextUsagePanel from "./ContextUsagePanel.vue";
@@ -120,6 +120,8 @@ const emit = defineEmits<{
   "permission-mode-changed": [mode: string];
   /** ＋ 菜单「新建子会话」：浮窗由 ChatPanel 开（与消息里选中「派给子会话」同一张） */
   "new-subsession": [];
+  /** ＋ 菜单「打开」分组：终端 / 页面 / 文件树 / 变更 / Git（由宿主按当前会话归属打开） */
+  "open-tool": [kind: PlusOpenKind];
 }>();
 
 const rootEl = ref<HTMLElement | null>(null);
@@ -1294,6 +1296,21 @@ function onPlusAction(action: PlusAction) {
     case "subsession":
       emit("new-subsession");
       return;
+    case "open-terminal":
+      emit("open-tool", "terminal");
+      return;
+    case "open-page":
+      emit("open-tool", "page");
+      return;
+    case "open-files":
+      emit("open-tool", "files");
+      return;
+    case "open-changes":
+      emit("open-tool", "changes");
+      return;
+    case "open-git":
+      emit("open-tool", "git");
+      return;
   }
 }
 
@@ -1723,7 +1740,7 @@ const { actions: quickActions } = useQuickActions();
       <!-- 单行输入（2026-10-16）：[＋] 文本 [发送] 一行横排（模型 / 权限 / 用量在下方状态行），
            文本随内容撑高（useAutoGrow），两侧控件贴底（align-items:flex-end）。 -->
       <div class="composer-row">
-        <ComposerPlusMenu :chat-only="props.mode === 'chat'" :subsession="props.mode === 'chat' ? null : (props.subsession ?? null)" @pick="onPlusAction" />
+        <ComposerPlusMenu :chat-only="props.mode === 'chat'" :can-open="!!props.sessionId" :workspace-available="props.mode !== 'daily'" :subsession="props.mode === 'chat' ? null : (props.subsession ?? null)" @pick="onPlusAction" />
         <input
           ref="filePickerEl"
           type="file"

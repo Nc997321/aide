@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   findFilesByName: vi.fn(),
   fileOpen: vi.fn(),
   openHtml: vi.fn(),
-  openInBrowser: vi.fn(),
+  openPageUrl: vi.fn(),
   mediaOpen: vi.fn(),
 }));
 
@@ -20,7 +20,7 @@ vi.mock("../api", () => ({
 }));
 vi.mock("@aide/sdk/api/media", () => ({ mediaApi: { open: mocks.mediaOpen } }));
 
-vi.mock("./useRightPanel", () => ({ useRightPanel: () => ({ openInBrowser: mocks.openInBrowser }) }));
+vi.mock("./useTabOpeners", () => ({ useTabOpeners: () => ({ openPageUrl: mocks.openPageUrl }) }));
 vi.mock("./useOpenHtml", () => ({ openHtmlInBuiltinBrowser: mocks.openHtml }));
 
 vi.mock("./useFileViewer", () => ({
@@ -106,7 +106,7 @@ describe("useFileResolver", () => {
     const r = useFileResolver();
     await r.openResolved("https://blog.csdn.net/chang100111/article/details/159617774", "C:/repo");
 
-    expect(mocks.openInBrowser).toHaveBeenCalledWith("https://blog.csdn.net/chang100111/article/details/159617774");
+    expect(mocks.openPageUrl).toHaveBeenCalledWith("https://blog.csdn.net/chang100111/article/details/159617774");
     expect(mocks.fileOpen).not.toHaveBeenCalled();
     expect(mocks.openHtml).not.toHaveBeenCalled();
     expect(mocks.fileExists).not.toHaveBeenCalled();
