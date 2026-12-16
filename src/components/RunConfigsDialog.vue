@@ -6,21 +6,29 @@ import { taskDirectoryKey, useRunConfigs } from "../composables/useRunConfigs";
 import { useRunProcess } from "../composables/useRunProcess";
 import { api } from "../api";
 import { useSettings } from "../composables/useSettings";
-import { useWorkspaceJdk } from "../composables/useWorkspaceJdk";
 import Icon from "./Icon.vue";
 import type { ProjectTaskCandidate, RunConfig } from "../types";
+
+const props = defineProps<{
+  /** 任务所属工作区（从会话 ＋ 菜单打开时取该会话的工作区）。 */
+  workspace: { wsKey: string; wsPath: string };
+}>();
 
 const emit = defineEmits<{
   close: [];
 }>();
 
-const { configs, activeId, add, update, remove, applyCandidates, currentWsKey } =
+const { configs, activeId, add, update, remove, applyCandidates, currentWsKey, load } =
   useRunConfigs();
 const { runStates, start, stop, restart, runAction } = useRunProcess();
 const error = ref("");
 const executing = ref(false);
 const { settings } = useSettings();
-const { jdkHome } = useWorkspaceJdk();
+const wsJdk = ref("");
+
+function runCtx() {
+  return { wsKey: props.workspace.wsKey, wsPath: props.workspace.wsPath, jdkHome: wsJdk.value };
+}
 
 // ── List selection ──────────────────────────────────────────────────────────
 const selectedId = ref(activeId.value || configs.value[0]?.id || "");
@@ -78,7 +86,7 @@ const isDirty = computed(
 // 注册表命中 → 名称 · 版本；未命中（被移出注册表但仍在磁盘）→ 路径 + 警示；
 // 空 → 系统默认。
 const workspaceJdkLabel = computed(() => {
-  const home = jdkHome.value;
+  const home = wsJdk.value;
   if (!home) return "";
   const entry = (settings.jdkRegistry ?? []).find((e) => e.path === home);
   return entry ? `${entry.name} · Java ${entry.version}` : `${home}（不在注册表）`;
@@ -127,10 +135,10 @@ async function execute(action: "run" | "stop" | "package" | "clean") {
     if (!config) return;
     if (action === "stop") await stop(id);
     else if (action === "run") {
-      if (runStates.value[id] === "running") await restart(config);
-      else await start(config);
+      if (runStates.value[id] === "running") await restart(config, runCtx());
+      else await start(config, runCtx());
     } else {
-      await runAction(config, action);
+      await runAction(config, action, runCtx());
     }
     if (action !== "stop") emit("close");
   } catch (cause) {
@@ -265,9 +273,10 @@ function closeDetect() {
   error.value = "";
 }
 
-// 一个配置都没有时，打开即识别一次：标题栏 ▶ 的兜底入口会走到这里。识别失败/不满意
-// 关掉再开就是重试；识别按钮在弹窗里也一直可用（不是"只有首次探测"）。
-onMounted(() => {
+// 打开时先按目标工作区加载任务配置与工作区级 JDK；一个配置都没有时立即识别一次。
+onMounted(async () => {
+  await load(props.workspace.wsPath);
+  wsJdk.value = await api.workspaceGetJdk(props.workspace.wsPath).catch(() => "");
   if (configs.value.length === 0 && currentWsKey.value) void runDetect();
 });
 

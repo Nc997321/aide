@@ -43,7 +43,6 @@ describe("PaneTabBar 标签标题与归属", () => {
     pl.openSessionInNewTab("s-a");
     const w1 = mountBar();
     expect(w1.findAll(".pane-tab__ws")).toHaveLength(0);
-    expect(w1.find(".pane-ws-chip").text()).toContain("aide");
     w1.unmount();
 
     pl.openSessionInNewTab("s-b");

@@ -42,6 +42,8 @@ const emit = defineEmits<{
   /** ws 缺省 = 用活动工作区；给了 = 在该工作区新建（不改活动工作区） */
   "new-session": [name: string, ws?: { wsKey: string; wsPath: string }];
   "workspace-changed": [path: string];
+  /** 项目分区 ⋯「新建项目」：请 App 打开登记目录弹窗（确认后回调 openWorkspaceFolder）。 */
+  "new-project": [];
   "remove-workspace": [ws: WorkspaceInfo];
   "open-settings": [];
   "toggle-pin": [];
@@ -419,7 +421,7 @@ function onDailySectionMenu(e: MouseEvent) {
   show(e.clientX, e.clientY, sessionSectionMenuItems(newSession, switchTo));
 }
 
-/** TitleBar「打开目录」确认后调用：登记目录为工作区 → 激活 → 广播 workspace-changed。
+/** 「新建项目」确认后调用：登记目录为工作区 → 激活 → 广播 workspace-changed。
  *  由 App.vue 经 defineExpose 触发。 */
 async function openWorkspaceFolder(path: string): Promise<boolean> {
   let info: WorkspaceInfo;
@@ -523,10 +525,9 @@ function onSessionContextMenu(e: MouseEvent, wsKey: string, id: string) {
   );
 }
 
-/** 分区导航行 ⋯：新建入口（v3 右槽位交互，与右键体系同一个 useContextMenu）。
- *  「项目」「日常」两个分区共用 —— 两处的 ⋯ 都是"新建对话"。 */
+/** 「项目」分区 ⋯：新建项目（原标题栏「打开目录」）+ 新建会话入口。 */
 function onSessionSectionMenu(e: MouseEvent) {
-  show(e.clientX, e.clientY, sessionSectionMenuItems(newSession));
+  show(e.clientX, e.clientY, sessionSectionMenuItems(newSession, undefined, () => emit("new-project")));
 }
 
 /** 日常会话行右键：与工作区里的会话行同一份菜单，归属 key 换成日常的。 */

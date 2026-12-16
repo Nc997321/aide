@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 标题栏供应商切换器：「打开目录」右侧，显示当前供应商，点击下拉切换。
+ * 标题栏供应商切换器：显示当前供应商，点击下拉切换。
  *
  * 自包含——切换直接走 useProviders 模块级单例（setActiveProvider 持久化 +
  * 全 app 响应式同步），不向上抛事件；只有「管理供应商…」需要开设置面板，
@@ -100,7 +100,7 @@ onUnmounted(() => document.removeEventListener("click", onClickOutside));
   min-width: 0;
 }
 
-/* 触发按钮与「打开目录」同语言：边框 + radius-sm + 26px 高 */
+/* 触发按钮与标题栏同语言：边框 + radius-sm + 26px 高 */
 .provider-trigger {
   display: flex;
   align-items: center;

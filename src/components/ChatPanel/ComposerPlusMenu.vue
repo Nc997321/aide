@@ -28,6 +28,7 @@ const OPEN_ITEMS = [
   { kind: "files", label: "文件树", needsWs: true, icon: '<path d="M2.4 4.4A1.4 1.4 0 0 1 3.8 3h2.5l1.3 1.5h4.6a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V4.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>' },
   { kind: "changes", label: "变更", needsWs: false, icon: '<rect x="3" y="2.2" width="10" height="11.6" rx="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 5.6h5M5.5 8h5M5.5 10.4h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' },
   { kind: "git", label: "Git", needsWs: true, icon: '<circle cx="5" cy="3.6" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="5" cy="12.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="6.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5 5.2v5.6M11 8v.6c0 1.6-2 1.8-3.4 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' },
+  { kind: "tasks", label: "项目任务", needsWs: true, icon: '<path d="M5.2 3.3v9.4L12.5 8Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>' },
 ] as const;
 
 const visibleOpenItems = computed(() =>

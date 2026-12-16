@@ -2,12 +2,17 @@ import { ref } from "vue";
 import { listen } from "../api";
 import { api } from "../api";
 import { useWorkbenchTerminal } from "./useWorkbenchTerminal";
-import { useWorkspaces } from "./useWorkspaces";
-import { useWorkspaceJdk } from "./useWorkspaceJdk";
 import { useTabOpeners } from "./useTabOpeners";
 import type { RunConfig } from "../types";
 
 export type RunStatus = "idle" | "running" | "stopped" | "crashed";
+
+/** 运行任务的工作区上下文：任务归属哪个工作区、用哪个工作区级 JDK。 */
+export interface RunContext {
+  wsKey: string;
+  wsPath: string;
+  jdkHome?: string;
+}
 
 // 每配置独立运行状态——支持同时启动多个模块。键 = RunConfig.id，值 = 该配置
 // 对应 run 进程的当前状态。run 进程的 session_id 是确定性的 `run__{config_id}`
@@ -47,32 +52,28 @@ async function ensureExitListener(): Promise<void> {
 export function useRunProcess() {
   const wb = useWorkbenchTerminal();
   const openers = useTabOpeners();
-  const { activeKey } = useWorkspaces();
-  const { jdkHome } = useWorkspaceJdk();
-  function currentWs(): string { return activeKey.value ?? ""; }
 
   /** 启动 env：工作区级 JDK 注入（一个工作区一个 JDK，所有配置共享——
    *  Maven/Gradle 反应堆构建只有一个启动 JDK）。空 = 系统默认，同时剥掉
    *  存量 per-config JAVA_HOME（list_run_configs 迁移已写回，这里兜底）。 */
-  function envForRun(config: RunConfig): Record<string, string> {
+  function envForRun(config: RunConfig, jdkHome: string): Record<string, string> {
     const env = { ...(config.env ?? {}) };
-    if (jdkHome.value) env.JAVA_HOME = jdkHome.value;
+    if (jdkHome) env.JAVA_HOME = jdkHome;
     else delete env.JAVA_HOME;
     return env;
   }
 
-  async function start(config: RunConfig, restart = false): Promise<void> {
+  async function start(config: RunConfig, ctx: RunContext, restart = false): Promise<void> {
     if (pending.has(config.id) || (!restart && runStates.value[config.id] === "running")) return;
     pending.add(config.id);
     const previousStatus = runStates.value[config.id] ?? "idle";
     try {
-      const ws = currentWs();
-      const env = envForRun(config);
+      const env = envForRun(config, ctx.jdkHome ?? "");
       const options = { envFile: config.envFile, requiredEnv: config.requiredEnv };
       await api.checkProjectTask(config.cwd, config.command, env, options);
       await ensureExitListener();
-      const { terminalId } = openers.openRunTerminal(config);
-      const dim = wb.attachSession(ws, terminalId, config.name, restart) ?? { rows: 24, cols: 80 };
+      const { terminalId } = openers.openRunTerminal(config, ctx);
+      const dim = wb.attachSession(ctx.wsKey, terminalId, config.name, restart) ?? { rows: 24, cols: 80 };
       setStatus(config.id, "running");
       try {
         // Host 校验环境后才替换旧进程。同一任务复用终端标签。
@@ -91,7 +92,7 @@ export function useRunProcess() {
     if (!pending.has(configId)) await api.runProcessStop(configId);
   }
 
-  function runAction(config: RunConfig, action: "package" | "clean") {
+  function runAction(config: RunConfig, action: "package" | "clean", ctx: RunContext) {
     const command = action === "package" ? config.packageCommand : config.cleanCommand;
     if (!command) return;
     return start({
@@ -100,14 +101,14 @@ export function useRunProcess() {
       name: `${config.name} · ${action === "package" ? "打包" : "清理"}`,
       command,
       requiredEnv: [],
-    });
+    }, ctx);
   }
 
   return {
     runStates,
     start,
     stop,
-    restart: (config: RunConfig) => start(config, true),
+    restart: (config: RunConfig, ctx: RunContext) => start(config, ctx, true),
     runAction,
   };
 }

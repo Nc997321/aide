@@ -25,6 +25,9 @@ async function persist(next: RunConfig[]) {
 export function useRunConfigs() {
   async function load(wsKey: string) {
     currentWsKey.value = wsKey;
+    // 换工作区时先清空，避免加载期间闪现/误用上一个工作区的任务配置
+    configs.value = [];
+    activeId.value = "";
     const saved = await api.listRunConfigs(wsKey).catch((error) => {
       console.warn("[run-configs] load failed:", error);
       return null;

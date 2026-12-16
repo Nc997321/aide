@@ -109,6 +109,23 @@ export const GLYPHS: Record<string, string> = {
   package: '<path d="M8 2.5L13 5v6L8 13.5L3 11V5z"/><path d="M3 5l5 2.5 5-2.5M8 7.5v6"/>',
   /** 咖啡杯：JDK / Java（双关——Java 即咖啡） */
   java: '<path d="M4.5 6H11l-0.5 7a1 1 0 0 1-1 0.9H6a1 1 0 0 1-1-0.9Z"/><path d="M11 7.5h1.3a1.4 1.4 0 0 1 0 2.8H11"/><path d="M6.4 4.2c-.5-.5-.5-1.2 0-1.9M8.4 4.2c-.5-.5-.5-1.2 0-1.9"/>',
+  // ── 中标签 / 窄标签（命令面板与标签共用语义）──
+  /** 终端：屏幕框 + 提示符 */
+  terminal: '<rect x="1.8" y="3" width="12.4" height="10" rx="1.8"/><path d="m4.6 6.4 2 1.7-2 1.7M8.4 10h3"/>',
+  /** 变更：文档 + 三行 */
+  changes: '<rect x="3" y="2.2" width="10" height="11.6" rx="1.6"/><path d="M5.5 5.6h5M5.5 8h5M5.5 10.4h3"/>',
+  /** Git：分支提交图 */
+  git: '<circle cx="5" cy="3.6" r="1.6"/><circle cx="5" cy="12.4" r="1.6"/><circle cx="11" cy="6.4" r="1.6"/><path d="M5 5.2v5.6M11 8v.6c0 1.6-2 1.8-3.4 2.2"/>',
+  /** 权限：盾牌 */
+  permissions: '<path d="M8 2.2 12.6 4v3.8c0 2.8-1.9 4.8-4.6 5.9-2.7-1.1-4.6-3.1-4.6-5.9V4L8 2.2Z"/>',
+  /** 调用层级：上下折返箭头 */
+  callhierarchy: '<path d="M11.3 2.5v4h-4"/><path d="M4.7 13.5v-4h4"/><path d="M11.3 6.5c0 3.2-2 5-6.6 5"/>',
+  /** 资料库：书架三册 */
+  kb: '<path d="M3 2.5h10v11H3z"/><path d="M5.3 6.5v7M8 6.5v7M10.7 5.4v8.1"/>',
+  /** 自动化：闹钟（定时任务的直觉符号） */
+  automation: '<circle cx="8" cy="9" r="5"/><path d="M4.9 5.3 3.2 3.7M11.1 5.3l1.7-1.6"/><path d="M5.2 13.2l-1 1.2M10.8 13.2l1 1.2"/><path d="M8 6.6V9l1.8 1.2"/>',
+  /** 应用：四格 */
+  app: '<rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.2"/>',
 };
 
 /** provider 图标选择器可选的字形（供应商"头像"候选集） */

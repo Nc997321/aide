@@ -208,7 +208,7 @@ async function onConfirm() {
   <Teleport to="body">
     <div v-if="props.visible" class="of-overlay" v-overlay-layer @click.self="close">
       <div class="of-dialog" @click.stop>
-        <div class="of-header">打开目录</div>
+        <div class="of-header">新建项目</div>
 
         <div class="of-machines">
           <button

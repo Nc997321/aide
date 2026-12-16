@@ -302,8 +302,14 @@ export function sessionMenuItems(
 // ── Sidebar section menu（侧栏分区导航行 ⋯ 菜单）──
 
 /** 「会话」导航行 ⋯：新建入口从分区头 ＋ 按钮收进此处（右槽位 计数⇄⋯ 交互）。 */
-export function sessionSectionMenuItems(onNewSession: () => void, onSwitchToDaily?: () => void): MenuItem[] {
+export function sessionSectionMenuItems(
+  onNewSession: () => void,
+  onSwitchToDaily?: () => void,
+  onNewProject?: () => void,
+): MenuItem[] {
   return [
+    // 只有「项目」分区传：把目录登记为工作区（原标题栏「打开目录」）
+    ...(onNewProject ? [{ label: "新建项目", action: onNewProject }] : []),
     { label: "新建会话", kbd: "Ctrl+N", action: onNewSession },
     // 只有「日常」分区传：把文件树等面板切到日常目录
     ...(onSwitchToDaily ? [{ label: "在文件树中查看日常文件", action: onSwitchToDaily }] : []),

@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aide · 标签与浏览器融合 原型</title>
+<style>
+/* 配色取自 Aide glass 主题；浅色模式只重定义变量 */
+:root {
+  color-scheme: dark;
+  --bg-page: #0a0b11;
+  --bg-deep: #10121b;
+  --bg-base: #141722;
+  --bg-raised: rgba(255, 255, 255, .055);
+  --surface: rgba(255, 255, 255, .065);
+  --surface-hover: rgba(255, 255, 255, .1);
+  --surface-active: rgba(255, 255, 255, .14);
+  --text: #eef0f8;
+  --text-2: #b9bdd0;
+  --text-3: #7c8296;
+  --accent: #a5b8ff;
+  --accent-subtle: rgba(150, 170, 255, .16);
+  --success: #6ee7a8;
+  --warning: #fcd34d;
+  --danger: #f87171;
+  --info: #7dd3fc;
+  --border: rgba(255, 255, 255, .1);
+  --border-subtle: rgba(255, 255, 255, .06);
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "Cascadia Code", "SF Mono", Consolas, "Noto Sans Mono CJK SC", monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg-page: #e8e9ef;
+    --bg-deep: #f7f7fa;
+    --bg-base: #f0f1f5;
+    --bg-raised: rgba(255, 255, 255, .7);
+    --surface: rgba(30, 36, 56, .05);
+    --surface-hover: rgba(30, 36, 56, .08);
+    --surface-active: rgba(30, 36, 56, .12);
+    --text: #23262d;
+    --text-2: #5c6470;
+    --text-3: #7b8492;
+    --accent: #4a62c9;
+    --accent-subtle: rgba(74, 98, 201, .12);
+    --success: #2f8f5b;
+    --warning: #b5791c;
+    --danger: #cf4f57;
+    --info: #2b82b8;
+    --border: rgba(30, 36, 56, .13);
+    --border-subtle: rgba(30, 36, 56, .07);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 22px 18px 44px;
+  min-height: 100vh;
+  background: var(--bg-page);
+  color: var(--text);
+  font-family: var(--sans);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.proto-head { width: min(1120px, 100%); display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.proto-head h1 { margin: 0; font-size: 15px; font-weight: 600; }
+.proto-head p { margin: 5px 0 0; font-size: 12px; line-height: 1.7; color: var(--text-3); max-width: 760px; }
+.proto-head p b { color: var(--text-2); font-weight: 600; }
+.proto-actions { display: flex; gap: 6px; }
+.pbtn { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-2); font: 12px var(--sans); cursor: pointer; }
+.pbtn:hover { background: var(--surface); color: var(--text); }
+.pbtn:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── 应用外框 ── */
+.app {
+  width: min(1120px, 100%);
+  height: min(700px, 82vh);
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .4);
+}
+.titlebar { height: 38px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-2); }
+.tb-logo { width: 18px; height: 18px; border-radius: 5px; background: var(--accent-subtle); color: var(--accent); display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+.tb-ws { color: var(--text); font-weight: 600; }
+.tb-sub { color: var(--text-3); }
+.tb-right { margin-left: auto; display: flex; gap: 6px; color: var(--text-3); font-size: 12px; }
+.tb-chip { padding: 2px 8px; border-radius: 999px; background: var(--surface); }
+
+.app-body { flex: 1; min-height: 0; display: flex; }
+
+/* ── 左侧栏（静态示意） ── */
+.side { width: 196px; flex: none; display: flex; flex-direction: column; gap: 3px; padding: 10px 8px; background: var(--bg-base); border-right: 1px solid var(--border-subtle); overflow-y: auto; }
+.side-head { display: flex; align-items: center; gap: 7px; padding: 4px 6px 8px; font-size: 12px; font-weight: 600; }
+.side-head .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.side-item { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: var(--radius-sm); font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.side-item:hover { background: var(--surface); }
+.side-item.active { background: var(--surface-active); color: var(--text); }
+.side-item .sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: none; }
+.side-item.active .sdot { background: var(--accent); }
+.side-label { margin: 10px 6px 4px; font-size: 10.5px; color: var(--text-3); letter-spacing: .04em; }
+.ws-label { display: flex; align-items: center; gap: 5px; }
+.ws-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.side-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-kind { flex: none; font-size: 9.5px; color: var(--text-3); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 0 5px; }
+
+/* ── 主区：标签组 + 分屏 ── */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: row; background: var(--bg-deep); }
+.pane-area { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+.group { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.group + .group { border-left: 1px solid var(--border); }
+.pane-tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--bg-deep); border-bottom: 1px solid var(--border-subtle); min-width: 0; }
+.tab-ws { flex: none; font-size: 10px; color: var(--text-3); max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-chip { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.tab-strip { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab-strip::-webkit-scrollbar { display: none; }
+.tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 7px 0 10px; border-radius: var(--radius-sm); border: 1px solid transparent; font-size: 12px; color: var(--text-2); background: transparent; cursor: pointer; user-select: none; max-width: 190px; flex: none; transition: background .12s var(--ease), color .12s var(--ease); }
+.tab:hover { background: var(--surface-hover); color: var(--text); }
+.tab.active { background: var(--surface-active); border-color: var(--border); color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
+.tab.dragging { opacity: .45; }
+.tab-ico { display: inline-flex; align-items: center; color: var(--text-3); flex: none; }
+.tab.active .tab-ico { color: var(--accent); }
+.tab-ico svg { width: 13px; height: 13px; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-close { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); cursor: pointer; padding: 0; opacity: 0; }
+.tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
+.tab-close:hover { background: var(--surface-hover); color: var(--text); }
+.tab-close svg { width: 8px; height: 8px; }
+.tab-new { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); cursor: pointer; }
+.tab-new:hover { background: var(--surface-hover); color: var(--text); }
+.tab-new svg { width: 11px; height: 11px; }
+.pane-body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.pane-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* 拖拽分屏提示层 */
+.drop-hint { position: absolute; inset: 0; z-index: 20; pointer-events: none; display: none; }
+.drop-hint.show { display: block; }
+.drop-zone { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-size: 12px; color: var(--accent); background: var(--accent-subtle); border: 1px dashed var(--accent); border-radius: 6px; opacity: 0; transition: opacity .12s; }
+.drop-zone.on { opacity: 1; }
+.drop-zone.z-left { left: 6px; width: 30%; }
+.drop-zone.z-center { left: 33%; right: 33%; }
+.drop-zone.z-right { right: 6px; width: 30%; }
+
+/* ── 新标签页：欢迎 + 输入框 + 打开卡片 ── */
+.newtab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 28px; gap: 18px; overflow-y: auto; }
+.hero { display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center; }
+.modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-subtle); margin-bottom: 10px; }
+.mode { border: 0; background: transparent; color: var(--text-2); font: 12px var(--sans); padding: 5px 16px; border-radius: 999px; cursor: pointer; }
+.mode.on { background: var(--surface-active); color: var(--text); }
+.eyebrow { font-size: 11px; color: var(--text-3); font-family: var(--mono); letter-spacing: .03em; }
+.greeting { font-size: 15px; color: var(--text); }
+.headline { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.subline { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.composer { position: relative; width: min(620px, 100%); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-base); padding: 8px 10px 7px; box-shadow: inset 0 1px 3px rgba(0, 0, 0, .28); }
+.composer-row { display: flex; align-items: center; gap: 7px; }
+.cplus-btn { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer; }
+.cplus-btn:hover, .cplus-btn.is-open { background: var(--surface-hover); color: var(--text); }
+.cplus-btn svg { width: 14px; height: 14px; }
+.composer-ph { flex: 1; min-width: 0; font-size: 13px; color: var(--text-3); min-height: 26px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-foot { margin-top: 7px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-3); }
+.composer-model { padding: 3px 8px; border-radius: 6px; background: var(--surface); color: var(--text-2); }
+.composer-send { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--surface-active); color: var(--text-2); display: grid; place-items: center; cursor: default; }
+
+/* ＋ 菜单（对齐 Aide ComposerPlusMenu：原菜单项 + 分隔线 + 「打开」分组） */
+.plus-pop { position: absolute; left: 0; bottom: calc(100% + 8px); width: 246px; padding: 5px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-base); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); z-index: 30; }
+.plus-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: 12.5px var(--sans); text-align: left; cursor: pointer; }
+.plus-item:hover { background: var(--surface-hover); color: var(--text); }
+.plus-item svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
+.plus-item:hover svg { color: var(--text-2); }
+.plus-txt { flex: 1; min-width: 0; }
+.plus-key { flex: none; font-size: 11px; color: var(--text-3); }
+.plus-sep { height: 1px; margin: 4px 7px; background: var(--border-subtle); }
+.plus-section { padding: 4px 9px 2px; font-size: 10.5px; color: var(--text-3); letter-spacing: .04em; }
+
+.open-section { width: min(620px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.open-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--text-2); }
+.open-more { border: 0; background: transparent; color: var(--text-3); font-size: 14px; letter-spacing: 1px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.open-more:hover { background: var(--surface); color: var(--text); }
+.open-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+.card { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 13px 13px 12px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; transition: background .12s var(--ease), border-color .12s var(--ease), transform .12s var(--ease); }
+.card:hover { background: var(--surface-hover); border-color: var(--border); color: var(--text); transform: translateY(-1px); }
+.card-ico { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--border); display: grid; place-items: center; color: var(--text-2); background: var(--bg-raised); }
+.card-ico svg { width: 14px; height: 14px; }
+.card small { display: block; margin-top: 2px; font-size: 10.5px; color: var(--text-3); }
+.open-note { margin: 0; font-size: 11px; color: var(--text-3); line-height: 1.6; }
+.open-note code { font-family: var(--mono); color: var(--text-2); }
+
+/* ── 会话页 ── */
+.chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 10px; display: flex; flex-direction: column; gap: 14px; }
+.msg { max-width: 78%; font-size: 13px; line-height: 1.7; }
+.msg.user { align-self: flex-end; background: var(--surface); border: 1px solid var(--border-subtle); border-radius: 12px 12px 4px 12px; padding: 9px 12px; color: var(--text); }
+.msg.bot { align-self: flex-start; color: var(--text-2); }
+.msg.bot p { margin: 0 0 8px; }
+.tool-row { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: 7px; border: 1px solid var(--border-subtle); background: var(--bg-base); font-size: 11.5px; color: var(--text-2); margin-bottom: 8px; }
+.tool-row .tname { font-family: var(--mono); color: var(--accent); }
+.chat-bottom { flex: none; padding: 0 20px 16px; }
+.chat-bottom .composer { width: 100%; }
+
+/* ── 终端页 ── */
+.term { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 20px; background: var(--bg-base); font: 12.5px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .dim { color: var(--text-3); }
+.term .prompt { color: var(--success); }
+.term .cursor { display: inline-block; width: 7px; height: 14px; background: var(--text); vertical-align: -2px; margin-left: 2px; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ── 页面（内嵌浏览器）页 ── */
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg-base); }
+.urlbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-deep); }
+.nav-btn { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: 12px; cursor: default; }
+.url-input { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--surface); font-size: 11.5px; color: var(--text-2); font-family: var(--mono); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.url-input .lock { color: var(--success); font-size: 10px; }
+.page-body { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 30px 32px; }
+.page-body h2 { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
+.page-body .pm { margin: 0 0 18px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); }
+.page-body h3 { margin: 18px 0 6px; font-size: 13.5px; font-weight: 600; color: var(--text); }
+.page-body p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.75; color: var(--text-2); max-width: 62ch; }
+.page-body .callout { margin: 14px 0; padding: 10px 13px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--surface); font-size: 12px; color: var(--text-2); line-height: 1.65; max-width: 62ch; }
+
+/* ── 窄标签栏（文件树 / 变更等：同样是标签，只是宽度很窄，停靠在右侧） ── */
+.narrow-dock { flex: none; width: 268px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg-base); min-height: 0; }
+.narrow-dock[hidden] { display: none; }
+.narrow-dock .pane-tabs { background: var(--bg-base); padding: 6px 6px; }
+.narrow-dock .tab { height: 26px; padding: 0 5px 0 8px; font-size: 11.5px; max-width: 168px; }
+.narrow-dock .tab-close { opacity: 0; }
+.narrow-dock .tab:hover .tab-close, .narrow-dock .tab.active .tab-close { opacity: 1; }
+.narrow-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 7px; font-size: 12px; display: block; }
+.tree-row { display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 6px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-row:hover { background: var(--surface); }
+.tree-row.ind1 { padding-left: 19px; }
+.tree-row.ind2 { padding-left: 31px; }
+.tree-row.dir { color: var(--text); }
+.tree-row .ticon { color: var(--text-3); font-size: 10px; width: 12px; flex: none; }
+.chg-round { padding: 5px 7px; border-radius: 6px; color: var(--text-2); font-size: 11.5px; display: flex; justify-content: space-between; gap: 8px; }
+.chg-round:hover { background: var(--surface); }
+.chg-file { display: flex; justify-content: space-between; gap: 8px; padding: 4px 7px 4px 19px; border-radius: 6px; font-size: 11.5px; color: var(--text-2); }
+.chg-file:hover { background: var(--surface); }
+.chg-file .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--mono); font-size: 11px; }
+.chg-note { margin: 0 0 6px; padding: 6px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border-subtle); font-size: 11px; color: var(--text-3); line-height: 1.5; }
+.add { color: var(--success); } .del { color: var(--danger); }
+.dock-empty { padding: 14px 8px; font-size: 11.5px; color: var(--text-3); line-height: 1.7; }
+.app-pane { min-height: 0; overflow-y: auto; padding: 14px 14px 18px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-base); }
+.app-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.app-sub { font-size: 11px; color: var(--text-3); margin-bottom: 4px; }
+.app-row { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 7px; background: var(--surface); }
+.app-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.app-dot.ok { background: var(--success); }
+.app-dot.warn { background: var(--warning); }
+.app-foot { margin-top: auto; font-size: 11px; color: var(--text-3); line-height: 1.6; }
+.app-pane--wide { padding: 20px 24px; }
+.app-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 6px; }
+.app-card { border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+.app-card b { font-size: 18px; color: var(--text); font-weight: 600; }
+.app-card span { font-size: 11px; color: var(--text-3); }
+
+@media (max-width: 820px) {
+  .side { display: none; }
+  .narrow-dock { width: 210px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="proto-head">
+  <div>
+    <h1>Aide · 标签与浏览器融合 原型</h1>
+    <p>
+      <b>+</b> 仍是新建会话标签。<b>新标签页没有会话归属</b>：卡片里终端开在用户目录、文件树开在最近打开的工作区；<b>进入会话后</b>从输入框左侧的 ＋ 菜单选「打开」→ 终端 / 页面 / 文件树 / 变更 / Git，打开的东西归这个会话（文件树、Git 标工作区名，变更标会话名）。<b>所有标签都由用户手动关闭</b>：归属只决定看哪份数据，会话关了它的变更标签仍保留着已记录的变更。左侧栏「<b>应用</b>」列出已安装的 Aide 应用：点开按声明的宽度落成<b>窄标签</b>（右列）或<b>中标签</b>（主区标签栏），再点激活已开的标签。
+      点右上「双工作区场景」看两个不同工作区的会话并排、各开各的窄标签。<b>中标签可多开</b>（会话、终端、页面、应用每次打开都是新标签，没有上限）；<b>没有常驻右栏</b>：窄标签列只在打开窄标签时出现，全部关掉就收起。把中等标签<b>拖到主区左/右边缘</b>可手动分屏，拖回中间合并。
+    </p>
+  </div>
+  <div class="proto-actions">
+    <button class="pbtn" id="twoWsBtn">双工作区场景</button>
+    <button class="pbtn" id="resetBtn">重置</button>
+  </div>
+</div>
+
+<div class="app">
+  <div class="titlebar">
+    <span class="tb-logo">A</span>
+    <span class="tb-ws" id="tbWs">aide</span>
+    <span class="tb-sub" id="tbPath">C:\Users\<user>\IdeaProjects\aide</span>
+    <div class="tb-right"><span class="tb-chip">本机 Host</span><span class="tb-chip">2 个会话</span></div>
+  </div>
+  <div class="app-body">
+    <aside class="side" id="side"></aside>
+
+    <main class="main">
+      <div class="pane-area" id="paneArea">
+        <div class="drop-hint" id="dropHint">
+          <div class="drop-zone z-left" data-zone="left">分屏到左侧</div>
+          <div class="drop-zone z-center" data-zone="center">合并到这里</div>
+          <div class="drop-zone z-right" data-zone="right">分屏到右侧</div>
+        </div>
+      </div>
+      <section class="narrow-dock" id="narrowDock" hidden>
+        <div class="pane-tabs"><div class="tab-strip" id="narrowTabStrip"></div></div>
+        <div class="narrow-body" id="narrowBody"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ── 图标 ──
+  var ICON = {
+    session: '<svg viewBox="0 0 16 16" fill="none"><path d="M3 4.2a1.6 1.6 0 0 1 1.6-1.6h6.8A1.6 1.6 0 0 1 13 4.2v5.1a1.6 1.6 0 0 1-1.6 1.6H7l-2.7 2.2v-2.2h-.1A1.6 1.6 0 0 1 3 9.3V4.2Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+    terminal: '<svg viewBox="0 0 16 16" fill="none"><rect x="1.8" y="3" width="12.4" height="10" rx="1.8" stroke="currentColor" stroke-width="1.2"/><path d="m4.6 6.4 2 1.7-2 1.7M8.4 10h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    page: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.6" stroke="currentColor" stroke-width="1.2"/><path d="M2.6 8h10.8M8 2.4c1.7 1.5 2.6 3.4 2.6 5.6S9.7 12.1 8 13.6C6.3 12.1 5.4 10.2 5.4 8S6.3 3.9 8 2.4Z" stroke="currentColor" stroke-width="1.1"/></svg>',
+    files: '<svg viewBox="0 0 16 16" fill="none"><path d="M2.4 4.4A1.4 1.4 0 0 1 3.8 3h2.5l1.3 1.5h4.6a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V4.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+    changes: '<svg viewBox="0 0 16 16" fill="none"><rect x="3" y="2.2" width="10" height="11.6" rx="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 5.6h5M5.5 8h5M5.5 10.4h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    git: '<svg viewBox="0 0 16 16" fill="none"><circle cx="5" cy="3.6" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="5" cy="12.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="6.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5 5.2v5.6M11 8v.6c0 1.6-2 1.8-3.4 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    search: '<svg viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.2"/><path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+    shield: '<svg viewBox="0 0 16 16" fill="none"><path d="M8 2.2 12.6 4v3.8c0 2.8-1.9 4.8-4.6 5.9-2.7-1.1-4.6-3.1-4.6-5.9V4L8 2.2Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+    close: '<svg viewBox="0 0 8 8" fill="none"><path d="M1 1l6 6M7 1 1 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    plus: '<svg viewBox="0 0 10 10" fill="none"><path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    image: '<svg viewBox="0 0 16 16" fill="none"><rect x="2" y="3" width="12" height="10" rx="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="6" cy="6.6" r="1.1" fill="currentColor"/><path d="m13.6 10.4-3-3-5 4.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    doc: '<svg viewBox="0 0 16 16" fill="none"><path d="M4 2.2h5l3 3v8.6H4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M9 2.2v3h3" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+    slash: '<svg viewBox="0 0 16 16" fill="none"><path d="M6 13 10 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+    app: '<svg viewBox="0 0 16 16" fill="none"><rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/></svg>'
+  };
+
+  // ── 状态 ──
+  var uid = 0;
+  function nextId(prefix) { uid += 1; return prefix + "-" + uid; }
+
+  var RAIL = [
+    { id: "files", label: "文件树", icon: "files" },
+    { id: "changes", label: "变更", icon: "changes" },
+    { id: "git", label: "Git", icon: "git" },
+    { id: "search", label: "搜索", icon: "search" },
+    { id: "permissions", label: "权限", icon: "shield" }
+  ];
+
+  // Aide 应用（沙箱 iframe）：按声明的宽度类别落成窄标签或中标签
+  var APPS = [
+    { id: "inspect", name: "资料库巡检", placement: "narrow" },
+    { id: "board", name: "发布看板", placement: "medium" }
+  ];
+
+  var state;
+  var paneArea = document.getElementById("paneArea");
+  var dropHint = document.getElementById("dropHint");
+  var narrowDock = document.getElementById("narrowDock");
+  var narrowTabStrip = document.getElementById("narrowTabStrip");
+  var narrowBody = document.getElementById("narrowBody");
+  var side = document.getElementById("side");
+  var tbWs = document.getElementById("tbWs");
+  var tbPath = document.getElementById("tbPath");
+
+  // ── 工作区与会话 ──
+  var WS_META = {
+    "aide": { path: "C:\\Users\\<user>\\IdeaProjects\\aide", color: "var(--accent)" },
+    "knowledge-server": { path: "C:\\Users\\<user>\\IdeaProjects\\knowledge-server", color: "var(--success)" }
+  };
+  function wsMeta(ws) { return WS_META[ws] || { path: ws, color: "var(--accent)" }; }
+
+  var SESSIONS = [
+    { id: "s-login", title: "修复登录超时", ws: "aide" },
+    { id: "s-refactor", title: "重构标签布局", ws: "aide" },
+    { id: "s-tests", title: "补齐单元测试", ws: "aide" },
+    { id: "s-kb-import", title: "资料库导入脚本", ws: "knowledge-server" }
+  ];
+
+  function initialTabs() {
+    return [
+      { id: "t-new", kind: "new", title: "新会话", ws: "aide" },
+      { id: "t-session", kind: "session", sessionId: "s-login", title: "修复登录超时", ws: "aide" }
+    ];
+  }
+
+  function resetState() {
+    state = {
+      groups: [{ id: "g-1", tabs: initialTabs(), active: "t-new" }],
+      focusId: "g-1",
+      narrow: { tabs: [], active: null },
+      plusOpen: null,
+      recentWs: "aide",
+      nextTabNum: 1
+    };
+  }
+
+  /** 演示场景：两个来自不同工作区的会话并排（左侧 aide，右侧 knowledge-server） */
+  function twoWorkspaceScenario() {
+    state = {
+      groups: [
+        {
+          id: "g-1",
+          tabs: [
+            { id: "t-new", kind: "new", title: "新会话", ws: "aide" },
+            { id: "t-session", kind: "session", sessionId: "s-login", title: "修复登录超时", ws: "aide" }
+          ],
+          active: "t-session"
+        },
+        {
+          id: "g-2",
+          tabs: [
+            { id: "t-kb", kind: "session", sessionId: "s-kb-import", title: "资料库导入脚本", ws: "knowledge-server" }
+          ],
+          active: "t-kb"
+        }
+      ],
+      focusId: "g-1",
+      narrow: {
+        tabs: [
+          { id: "n-files", kind: "files", scopeKey: "ws:aide", scope: { type: "workspace", ws: "aide", title: "aide" }, title: "文件树 · aide" },
+          { id: "n-changes", kind: "changes", scopeKey: "session:s-login", scope: { type: "session", ws: "aide", sessionId: "s-login", title: "修复登录超时" }, title: "变更 · 修复登录超时" }
+        ],
+        active: "n-changes"
+      },
+      plusOpen: null,
+      recentWs: "aide",
+      nextTabNum: 2
+    };
+  }
+
+  function allTabs() {
+    var out = [];
+    state.groups.forEach(function (g) { out = out.concat(g.tabs); });
+    return out;
+  }
+  function findTab(tabId) {
+    for (var i = 0; i < state.groups.length; i++) {
+      var t = state.groups[i].tabs.find(function (x) { return x.id === tabId; });
+      if (t) return { tab: t, group: state.groups[i] };
+    }
+    return null;
+  }
+  function focusedGroup() {
+    var found = state.groups.find(function (g) { return g.id === state.focusId; });
+    return found || state.groups[0] || null;
+  }
+  function targetGroup() { return focusedGroup(); }
+  function groupWs(g) {
+    if (!g || !g.tabs.length) return "aide";
+    var active = g.tabs.find(function (t) { return t.id === g.active; });
+    if (active && active.ws) return active.ws;
+    var any = g.tabs.find(function (t) { return t.ws; });
+    return any ? any.ws : "aide";
+  }
+  function anchorSessionOf(g) {
+    if (!g) return null;
+    var active = g.tabs.find(function (t) { return t.id === g.active; });
+    if (active && active.kind === "session") return active;
+    return g.tabs.find(function (t) { return t.kind === "session"; }) || null;
+  }
+  function focusedWs() { var g = focusedGroup(); return g ? groupWs(g) : "aide"; }
+
+  // ── 打开动作 ──
+  function addTab(tab, group) {
+    var g = group || targetGroup();
+    if (!tab.ws) tab.ws = groupWs(g);
+    g.tabs.push(tab);
+    g.active = tab.id;
+    state.focusId = g.id;
+    render();
+  }
+
+  // ── 宽度分类：中等标签（会话 / 终端 / 页面）进主区标签栏；窄标签（文件树 / 变更 / Git 等）停靠右侧 ──
+  var WIDTH_CLASS = {
+    session: "medium",
+    terminal: "medium",
+    page: "medium",
+    files: "narrow",
+    changes: "narrow",
+    git: "narrow",
+    search: "narrow",
+    permissions: "narrow"
+  };
+  function widthClassOf(kind) { return WIDTH_CLASS[kind] || "medium"; }
+
+  var MEDIUM_TITLES = {
+    session: "新会话",
+    terminal: "Windows PowerShell",
+    page: "标签与分屏 · Aide 文档"
+  };
+  var MEDIUM_IDS = { terminal: "t-term", page: "t-page" };
+
+  function distinctWorkspaces() {
+    var seen = {};
+    allTabs().forEach(function (t) { if (t.ws) seen[t.ws] = true; });
+    return Object.keys(seen);
+  }
+  function sessionOwnerOfGroup(g) {
+    if (!g) return null;
+    var active = g.tabs.find(function (t) { return t.id === g.active; });
+    if (active && (active.kind === "session" || active.kind === "new")) return active;
+    return anchorSessionOf(g) || active || g.tabs[0] || null;
+  }
+
+  /** 中标签可多开：同名标签自动加序号，避免标签条上分不清 */
+  function uniqueTitle(g, base) {
+    var used = {};
+    g.tabs.forEach(function (t) { used[t.title] = true; });
+    if (!used[base]) return base;
+    for (var i = 2; i < 1000; i++) {
+      var candidate = base + " " + i;
+      if (!used[candidate]) return candidate;
+    }
+    return base;
+  }
+
+  /** 从某个会话（或新会话标签）打开它的工作面：归属写到打开的标签上，不依赖全局焦点。
+   *  新会话标签还没有会话，不做关联：终端开在用户目录，文件树等开在「最近打开的工作区」。
+   *  中标签（终端 / 页面 / 应用）可多开，每次打开都是新标签。 */
+  function openFromSession(ownerTabId, kind) {
+    var hit = findTab(ownerTabId);
+    if (!hit) return;
+    var owner = hit.tab;
+    var g = hit.group;
+    var isNew = owner.kind === "new";
+    var ws = owner.ws || groupWs(g);
+    state.plusOpen = null;
+    if (widthClassOf(kind) === "narrow") {
+      if (isNew && kind !== "changes") openNarrow(kind, owner, state.recentWs);
+      else openNarrow(kind, owner, ws);
+      return;
+    }
+    if (kind === "terminal" || kind === "page") {
+      var home = isNew && kind === "terminal";
+      var titleBase = kind === "page"
+        ? "标签与分屏 · Aide 文档"
+        : (home ? "终端 · 用户目录" : "Windows PowerShell");
+      var tab = {
+        id: nextId(kind === "terminal" ? "t-term" : "t-page"),
+        kind: kind,
+        title: uniqueTitle(g, titleBase),
+        ws: home ? null : ws,
+        home: home
+      };
+      g.tabs.push(tab);
+      g.active = tab.id;
+      render();
+    }
+  }
+
+  function narrowMeta(kind) {
+    var found = RAIL.find(function (r) { return r.id === kind; });
+    return found || RAIL[0];
+  }
+
+  function narrowScopeFor(kind, owner, ws) {
+    if (kind === "changes") {
+      var isPending = !owner.sessionId;
+      return {
+        key: "session:" + (isPending ? "pending:" + owner.id : owner.sessionId),
+        type: "session",
+        ws: ws,
+        sessionId: owner.sessionId || null,
+        pendingId: isPending ? owner.id : null,
+        title: owner.title
+      };
+    }
+    return { key: "ws:" + ws, type: "workspace", ws: ws, title: ws };
+  }
+
+  function narrowTitleFor(kind, scope) {
+    var meta = narrowMeta(kind);
+    return meta.label + " · " + (scope.type === "session" ? scope.title : scope.ws);
+  }
+
+  function openNarrow(kind, owner, ws) {
+    var scope = narrowScopeFor(kind, owner, ws);
+    var existing = state.narrow.tabs.find(function (t) { return t.kind === kind && t.scopeKey === scope.key; });
+    if (existing) {
+      state.narrow.active = existing.id;
+      state.plusOpen = null;
+      render();
+      return;
+    }
+    var tab = { id: nextId("n"), kind: kind, scopeKey: scope.key, scope: scope, title: narrowTitleFor(kind, scope) };
+    state.narrow.tabs.push(tab);
+    state.narrow.active = tab.id;
+    state.plusOpen = null;
+    render();
+  }
+
+  function narrowAlive(t) {
+    // 所有窄标签都由用户手动关闭：归属只决定「看哪份数据」，不决定生死
+    return true;
+  }
+
+  function activateNarrow(tabId) {
+    var exists = state.narrow.tabs.some(function (t) { return t.id === tabId; });
+    if (!exists) return;
+    state.narrow.active = tabId;
+    render();
+  }
+
+  function closeNarrowTab(tabId) {
+    var idx = state.narrow.tabs.findIndex(function (t) { return t.id === tabId; });
+    if (idx < 0) return;
+    state.narrow.tabs.splice(idx, 1);
+    if (state.narrow.active === tabId) {
+      var next = state.narrow.tabs[idx] || state.narrow.tabs[idx - 1] || null;
+      state.narrow.active = next ? next.id : null;
+    }
+    render();
+  }
+
+  function activateTab(tabId) {
+    var hit = findTab(tabId);
+    if (!hit) return;
+    hit.group.active = tabId;
+    state.focusId = hit.group.id;
+    if (hit.tab.kind === "session" && hit.tab.ws) state.recentWs = hit.tab.ws;
+    render();
+  }
+
+  function closeTab(tabId) {
+    var hit = findTab(tabId);
+    if (!hit) return;
+    var g = hit.group;
+    var idx = g.tabs.findIndex(function (t) { return t.id === tabId; });
+    g.tabs.splice(idx, 1);
+    if (g.active === tabId) {
+      var next = g.tabs[idx] || g.tabs[idx - 1] || null;
+      g.active = next ? next.id : null;
+    }
+    if (g.tabs.length === 0) {
+      state.groups = state.groups.filter(function (x) { return x !== g; });
+    }
+    if (state.groups.length === 0) {
+      var fresh = { id: nextId("g"), tabs: [], active: null };
+      state.groups.push(fresh);
+      state.focusId = fresh.id;
+      openNewTab(fresh);
+      return;
+    }
+    if (!state.groups.some(function (x) { return x.id === state.focusId; })) {
+      state.focusId = state.groups[0].id;
+    }
+    render();
+  }
+
+  function openNewTab(group) {
+    var g = group || targetGroup();
+    var num = state.nextTabNum++;
+    var title = num === 1 ? "新会话" : "新会话 " + (num);
+    var tab = { id: nextId("t"), kind: "new", title: title, ws: groupWs(g) };
+    g.tabs.push(tab);
+    g.active = tab.id;
+    state.focusId = g.id;
+    render();
+  }
+
+  // ── 拖拽分屏 ──
+  var dragTabId = null;
+  var dragGroupId = null;
+
+  function onDragStart(e, tabId, groupId) {
+    dragTabId = tabId;
+    dragGroupId = groupId;
+    e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", tabId); } catch (err) { /* 忽略 */ }
+    var el = e.currentTarget;
+    setTimeout(function () { el.classList.add("dragging"); }, 0);
+  }
+
+  function zoneFor(clientX, areaRect, groupCount) {
+    var ratio = (clientX - areaRect.left) / areaRect.width;
+    if (groupCount >= 2) return "existing";
+    if (ratio < 0.25) return "left";
+    if (ratio > 0.75) return "right";
+    return "center";
+  }
+
+  function moveTabTo(tabId, sourceGroupId, placement, targetGroupId) {
+    var hit = findTab(tabId);
+    if (!hit) return;
+    var tab = hit.tab;
+    var src = hit.group;
+    // 如果目标就是当前组内移动，或合并回自己组，什么都不做
+    if (placement === "center" && src === state.groups[0]) {
+      src.active = tabId; state.focusId = src.id; render(); return;
+    }
+    if (placement === "existing") {
+      // 两组时：按鼠标落点所在组判断；落在自己组 = 只激活、不移
+      var target = state.groups.find(function (g) { return g.id === targetGroupId; });
+      if (!target || target === src) { src.active = tabId; state.focusId = src.id; render(); return; }
+      src.tabs.splice(src.tabs.indexOf(tab), 1);
+      if (src.active === tabId) src.active = src.tabs.length ? src.tabs[0].id : null;
+      target.tabs.push(tab);
+      target.active = tabId;
+      if (src.tabs.length === 0) state.groups = state.groups.filter(function (g) { return g !== src; });
+      state.focusId = target.id;
+      render();
+      return;
+    }
+    if (placement === "left" || placement === "right") {
+      // 单组 → 拆出第二组
+      var only = state.groups[0];
+      if (state.groups.length >= 2) {
+        // 已有两组：把标签移到相邻组
+        var target = state.groups[placement === "left" ? 0 : 1];
+        if (target === src) { src.active = tabId; state.focusId = src.id; render(); return; }
+        src.tabs.splice(src.tabs.indexOf(tab), 1);
+        if (src.active === tabId) src.active = src.tabs.length ? src.tabs[0].id : null;
+        target.tabs.push(tab);
+        target.active = tabId;
+        if (src.tabs.length === 0) state.groups = state.groups.filter(function (g) { return g !== src; });
+        state.focusId = target.id;
+        render();
+        return;
+      }
+      src.tabs.splice(src.tabs.indexOf(tab), 1);
+      if (src.active === tabId) src.active = src.tabs.length ? src.tabs[0].id : null;
+      if (src.tabs.length === 0) {
+        // 整个组只剩这一个标签：分屏没有意义，保持单组
+        src.tabs.push(tab); src.active = tabId; state.focusId = src.id; render(); return;
+      }
+      var newGroup = { id: nextId("g"), tabs: [tab], active: tabId };
+      if (placement === "left") state.groups.unshift(newGroup);
+      else state.groups.push(newGroup);
+      state.focusId = newGroup.id;
+      render();
+      return;
+    }
+  }
+
+  function attachDrag() {
+    paneArea.querySelectorAll(".tab").forEach(function (el) {
+      el.addEventListener("dragstart", function (e) { onDragStart(e, el.dataset.tab, el.dataset.group); });
+      el.addEventListener("dragend", function () {
+        el.classList.remove("dragging");
+        hideDropHint();
+      });
+    });
+  }
+
+  var currentZone = null;
+
+  function showDropHint(placement) {
+    dropHint.classList.add("show");
+    dropHint.querySelectorAll(".drop-zone").forEach(function (z) {
+      var on = false;
+      if (placement === "existing") on = false;
+      else on = z.dataset.zone === placement;
+      z.classList.toggle("on", on);
+    });
+  }
+  function hideDropHint() {
+    dropHint.classList.remove("show");
+    dropHint.querySelectorAll(".drop-zone").forEach(function (z) { z.classList.remove("on"); });
+    currentZone = null;
+  }
+
+  function bindPaneDnD() {
+    paneArea.addEventListener("dragover", function (e) {
+      if (!dragTabId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      var rect = paneArea.getBoundingClientRect();
+      var placement = zoneFor(e.clientX, rect, state.groups.length);
+      currentZone = placement;
+      showDropHint(placement);
+      // 已有两组时，高亮鼠标所在的组
+      if (placement === "existing") {
+        var gEls = paneArea.querySelectorAll(".group");
+        gEls.forEach(function (gEl) {
+          var r = gEl.getBoundingClientRect();
+          var inside = e.clientX >= r.left && e.clientX <= r.right;
+          gEl.style.outline = inside ? "1px dashed var(--accent)" : "";
+        });
+      } else {
+        paneArea.querySelectorAll(".group").forEach(function (gEl) { gEl.style.outline = ""; });
+      }
+    });
+    paneArea.addEventListener("dragleave", function (e) {
+      if (!paneArea.contains(e.relatedTarget)) hideDropHint();
+    });
+    paneArea.addEventListener("drop", function (e) {
+      if (!dragTabId) return;
+      e.preventDefault();
+      var rect = paneArea.getBoundingClientRect();
+      var placement = zoneFor(e.clientX, rect, state.groups.length);
+      var targetGroupId = null;
+      if (placement === "existing") {
+        var gEls = paneArea.querySelectorAll(".group");
+        for (var i = 0; i < gEls.length; i++) {
+          var r = gEls[i].getBoundingClientRect();
+          if (e.clientX >= r.left && e.clientX <= r.right) { targetGroupId = gEls[i].dataset.group; break; }
+        }
+      }
+      var tabId = dragTabId;
+      var srcGroup = dragGroupId;
+      dragTabId = null; dragGroupId = null;
+      paneArea.querySelectorAll(".group").forEach(function (gEl) { gEl.style.outline = ""; });
+      hideDropHint();
+      moveTabTo(tabId, srcGroup, placement, targetGroupId);
+    });
+  }
+
+  // ── 内容渲染 ──
+  function newTabContent(tab) {
+    return '' +
+      '<div class="newtab">' +
+        '<div class="hero">' +
+          '<div class="modes" role="tablist" aria-label="新建对话模式">' +
+            '<button class="mode on" type="button">日常</button>' +
+            '<button class="mode" type="button">工程</button>' +
+          '</div>' +
+          '<div class="eyebrow">12月16日 · 周二 · 16:42</div>' +
+          '<div class="greeting">下午好。</div>' +
+          '<h2 class="headline">今天想做点什么？</h2>' +
+          '<p class="subline">描述你想做的事，或从下面打开一个工作面。</p>' +
+        '</div>' +
+        composerHtml(tab, "hero") +
+        '<section class="open-section" aria-label="打开">' +
+          '<div class="open-head"><span>打开</span><button class="open-more" type="button" title="更多（原型占位）">⋯</button></div>' +
+          '<div class="open-cards">' +
+            card(tab, "terminal", "终端", "用户目录", "terminal") +
+            card(tab, "page", "页面", "当前标签组", "page") +
+            card(tab, "files", "文件树", "最近工作区 · " + escapeHtml(state.recentWs), "files") +
+          '</div>' +
+          '<p class="open-note">新标签页还没有会话，不做归属关联：终端开在用户目录，文件树开在最近打开的工作区；这些标签要自己手动关闭。变更要在会话里看，进入会话后从输入框左侧的 ＋ 菜单打开。</p>' +
+        '</section>' +
+      '</div>';
+  }
+
+  function card(tab, kind, label, sub, icon) {
+    return '<button class="card" type="button" data-act="open-from-session" data-owner="' + tab.id + '" data-kind="' + kind + '">' +
+      '<span class="card-ico">' + ICON[icon] + '</span>' +
+      '<span>' + label + '<small>' + sub + '</small></span>' +
+      '</button>';
+  }
+
+  // 输入框（新会话与已有会话共用）：[＋] 占位文字 [发送] + 可选状态行；＋ 菜单里带「打开」分组
+  function composerHtml(tab, variant) {
+    var isSession = variant === "session";
+    var open = state.plusOpen === tab.id;
+    var placeholder = isSession ? "继续描述要做的事…" : "描述你想做的事，@ 引用文件，/ 调用命令";
+    var foot = isSession
+      ? ''
+      : '<div class="composer-foot"><span class="composer-model">默认模型</span><span>日常</span><span class="composer-ws">新会话位于 · ' + escapeHtml(tab.ws || "aide") + '</span></div>';
+    return '<div class="composer">' +
+      '<div class="composer-row">' +
+        '<button type="button" class="cplus-btn' + (open ? ' is-open' : '') + '" data-act="toggle-plus" data-tab="' + tab.id + '" aria-label="添加" aria-expanded="' + open + '">' + ICON.plus + '</button>' +
+        '<div class="composer-ph">' + placeholder + '</div>' +
+        '<span class="composer-send">↑</span>' +
+      '</div>' + foot +
+      (open ? plusMenuHtml(tab) : '') +
+      '</div>';
+  }
+
+  function plusMenuHtml(tab) {
+    function orig(icon, label, key) {
+      return '<button type="button" role="menuitem" class="plus-item" data-act="close-plus">' + ICON[icon] + '<span class="plus-txt">' + label + '</span><span class="plus-key">' + key + '</span></button>';
+    }
+    function openItem(kind, icon, label) {
+      return '<button type="button" role="menuitem" class="plus-item" data-act="open-from-session" data-owner="' + tab.id + '" data-kind="' + kind + '">' + ICON[icon] + '<span class="plus-txt">' + label + '</span></button>';
+    }
+    var base = orig("image", "添加图片或文件", "粘贴 / 拖入") +
+      orig("doc", "引用文件或目录", "@") +
+      orig("slash", "命令与技能", "/");
+    // 空会话页下面已经有「打开」大卡片，＋ 菜单不再重复一份（否则长菜单会盖住欢迎区）
+    if (tab.kind === "new") {
+      return '<div class="plus-pop" role="menu" aria-label="添加">' + base + '</div>';
+    }
+    return '<div class="plus-pop" role="menu" aria-label="添加">' + base +
+      '<div class="plus-sep" role="separator"></div>' +
+      '<div class="plus-section">打开</div>' +
+      openItem("terminal", "terminal", "终端") +
+      openItem("page", "page", "页面") +
+      openItem("files", "files", "文件树") +
+      openItem("changes", "changes", "变更") +
+      openItem("git", "git", "Git") +
+      '</div>';
+  }
+
+  function sessionContent(tab) {
+    if (tab && tab.sessionId === "s-kb-import") {
+      return '' +
+        '<div class="chat">' +
+          '<div class="chat-scroll">' +
+            '<div class="msg user">把资料库的 HTML 入库流程跑通，顺手补上迁移脚本。</div>' +
+            '<div class="msg bot">' +
+              '<div class="tool-row"><span>⚙</span><span class="tname">Bash</span><span>cargo test -p server ingest_html</span></div>' +
+              '<p>HTML 入库已经接上了，迁移脚本 0003_add_html.sql 也补好了。下一步可以把上传大小上限做成配置项。</p>' +
+            '</div>' +
+          '</div>' +
+          '<div class="chat-bottom">' + composerHtml(tab, "session") + '</div>' +
+        '</div>';
+    }
+    return '' +
+      '<div class="chat">' +
+        '<div class="chat-scroll">' +
+          '<div class="msg user">登录接口偶发超时，帮我看看请求链路里哪一段慢。</div>' +
+          '<div class="msg bot">' +
+            '<div class="tool-row"><span>⚙</span><span class="tname">Bash</span><span>curl -w "%{time_total}" http://localhost:5173/api/login</span></div>' +
+            '<p>我复现了一次：本地接口耗时 4.8s，慢在后端等待鉴权服务的重试退避。建议把重试次数从 3 降到 1，并加超时上限。</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="chat-bottom">' + composerHtml(tab, "session") + '</div>' +
+      '</div>';
+  }
+
+  function terminalContent(tab) {
+    var prompt = tab && tab.home
+      ? "PS C:\\Users\\<user>>"
+      : "PS " + wsMeta((tab && tab.ws) || "aide").path + ">";
+    return '' +
+      '<div class="term"><span class="dim">Windows PowerShell\r\nCopyright (C) Microsoft Corporation. All rights reserved.\r\n\r\n</span>' +
+      '<span class="prompt">' + escapeHtml(prompt) + '</span> <span class="cursor"></span></div>';
+  }
+
+  function pageContent() {
+    return '' +
+      '<div class="page">' +
+        '<div class="urlbar">' +
+          '<span class="nav-btn">←</span><span class="nav-btn">→</span><span class="nav-btn">⟳</span>' +
+          '<div class="url-input"><span class="lock">🔒</span><span>https://docs.aide.local/prototypes/tab-fusion</span></div>' +
+          '<span class="nav-btn">☆</span>' +
+        '</div>' +
+        '<div class="page-body">' +
+          '<h2>标签与分屏设计说明</h2>' +
+          '<p class="pm">docs/prototypes · 2026-12-16</p>' +
+          '<p>这一页用来示意内嵌浏览器作为「页面」标签时的样子：地址栏、前进后退、收藏照旧。页面是中等标签，和会话、终端一样排在同一条标签栏里，也可以拖去分屏。</p>' +
+          '<div class="callout">页面标签可以和会话标签左右并排：左边聊天，右边看 agent 正在操作或预览的网页。</div>' +
+          '<h3>窄标签归谁</h3>' +
+          '<p>窄标签不跟焦点走：文件树、Git 按工作区归属，变更按会话归属，标签标题直接写明（如「文件树 · aide」「变更 · 修复登录超时」）。两个工作区的会话并排时，各开各的窄标签，互不抢。</p>' +
+          '<h3>打开入口</h3>' +
+          '<p>入口在会话里：输入框左侧的 ＋ 菜单里有「打开」分组（终端 / 页面 / 文件树 / 变更 / Git），打开的每个东西都归这个会话。新会话页保留大卡片入口，但没有会话归属：终端开在用户目录，文件树开在最近打开的工作区。</p>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function contentFor(tab) {
+    if (tab.kind === "new") return newTabContent(tab);
+    if (tab.kind === "session") return sessionContent(tab);
+    if (tab.kind === "terminal") return terminalContent(tab);
+    if (tab.kind === "page") return pageContent();
+    if (tab.kind === "app") return appPanelHtml(tab);
+    return "";
+  }
+
+  function tabIcon(tab) {
+    if (tab.kind === "terminal") return "terminal";
+    if (tab.kind === "page") return "page";
+    if (tab.kind === "app") return "app";
+    return "session";
+  }
+
+  function renderGroup(g) {
+    var ws = groupWs(g);
+    var meta = wsMeta(ws);
+    var multiWs = distinctWorkspaces().length > 1;
+    var tabsHtml = g.tabs.map(function (t) {
+      var active = t.id === g.active ? " active" : "";
+      var showWs = (t.kind === "session" || t.kind === "new") && multiWs && t.ws;
+      var wsSuffix = showWs ? '<span class="tab-ws">· ' + escapeHtml(t.ws) + '</span>' : "";
+      return '<div class="tab' + active + '" data-tab="' + t.id + '" data-group="' + g.id + '" draggable="true" role="tab" aria-selected="' + (t.id === g.active) + '" data-act="select-tab">' +
+        '<span class="tab-ico">' + ICON[tabIcon(t)] + '</span>' +
+        '<span class="tab-label">' + escapeHtml(t.title) + '</span>' + wsSuffix +
+        '<button class="tab-close" type="button" data-act="close-tab" data-tab="' + t.id + '" title="关闭标签" aria-label="关闭 ' + escapeHtml(t.title) + '">' + ICON.close + '</button>' +
+        '</div>';
+    }).join("");
+    var activeTab = g.tabs.find(function (t) { return t.id === g.active; }) || g.tabs[0] || null;
+    var body = activeTab ? contentFor(activeTab) : '<div class="dock-empty" style="padding:32px;text-align:center">这个分屏里没有打开的标签，点 + 新建会话。</div>';
+    return '<section class="group" data-group="' + g.id + '">' +
+      '<div class="pane-tabs">' +
+        '<div class="tab-strip">' + tabsHtml + '</div>' +
+        '<button class="tab-new" type="button" data-act="new-tab" data-group="' + g.id + '" title="新建会话标签" aria-label="新建会话标签">' + ICON.plus + '</button>' +
+        '<span class="ws-chip"><span class="ws-dot" style="background:' + meta.color + '"></span>' + escapeHtml(ws) + '</span>' +
+      '</div>' +
+      '<div class="pane-body">' + body + '</div>' +
+      '</section>';
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  }
+
+  // ── 右栏渲染 ──
+  var TREE_HTML = '' +
+    '<div class="tree-row dir"><span class="ticon">▾</span>src</div>' +
+    '<div class="tree-row ind1 dir"><span class="ticon">▾</span>components</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>panelayout</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>ChatPanel</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>Browser</div>' +
+    '<div class="tree-row ind1 dir"><span class="ticon">▾</span>composables</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>usePaneLayout.ts</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>useRightPanel.ts</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>useWorkbenchTerminal.ts</div>' +
+    '<div class="tree-row ind1 dir"><span class="ticon">▸</span>themes</div>' +
+    '<div class="tree-row ind1"><span class="ticon">·</span>App.vue</div>' +
+    '<div class="tree-row dir"><span class="ticon">▸</span>docs</div>' +
+    '<div class="tree-row"><span class="ticon">·</span>package.json</div>';
+
+  var CHANGES_HTML = '' +
+    '<div class="chg-round"><span>第 2 轮 · 调整重试次数</span><span><span class="add">+18</span> <span class="del">-6</span></span></div>' +
+    '<div class="chg-file"><span class="path">server/auth/retry.ts</span><span><span class="add">+12</span> <span class="del">-4</span></span></div>' +
+    '<div class="chg-file"><span class="path">src/auth/session.ts</span><span><span class="add">+6</span> <span class="del">-2</span></span></div>' +
+    '<div class="chg-round" style="margin-top:6px"><span>第 1 轮 · 定位超时来源</span><span><span class="add">+9</span> <span class="del">-1</span></span></div>' +
+    '<div class="chg-file"><span class="path">docs/notes/login-timeout.md</span><span><span class="add">+9</span> <span class="del">-1</span></span></div>';
+
+  var KB_TREE_HTML = '' +
+    '<div class="tree-row dir"><span class="ticon">▾</span>src</div>' +
+    '<div class="tree-row ind1 dir"><span class="ticon">▾</span>server</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>http.rs</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>pg.rs</div>' +
+    '<div class="tree-row ind2"><span class="ticon">·</span>ingest.rs</div>' +
+    '<div class="tree-row ind1 dir"><span class="ticon">▸</span>migrations</div>' +
+    '<div class="tree-row ind1"><span class="ticon">·</span>main.rs</div>' +
+    '<div class="tree-row"><span class="ticon">·</span>Cargo.toml</div>' +
+    '<div class="tree-row"><span class="ticon">·</span>Dockerfile</div>' +
+    '<div class="tree-row"><span class="ticon">·</span>docker-compose.yml</div>';
+
+  var KB_CHANGES_HTML = '' +
+    '<div class="chg-round"><span>第 3 轮 · HTML 入库</span><span><span class="add">+110</span> <span class="del">-12</span></span></div>' +
+    '<div class="chg-file"><span class="path">src/server/ingest.rs</span><span><span class="add">+84</span> <span class="del">-12</span></span></div>' +
+    '<div class="chg-file"><span class="path">migrations/0003_add_html.sql</span><span><span class="add">+26</span> <span class="del">-0</span></span></div>';
+
+  var TREE_BY_WS = { "aide": TREE_HTML, "knowledge-server": KB_TREE_HTML };
+  var CHANGES_BY_WS = { "aide": CHANGES_HTML, "knowledge-server": KB_CHANGES_HTML };
+
+  function narrowKindIcon(t) {
+    if (t.kind === "app") return ICON.app;
+    var meta = narrowMeta(t.kind);
+    return ICON[meta.icon];
+  }
+
+  function appPanelHtml(tab) {
+    if (tab.appId === "inspect") {
+      return '<div class="app-pane">' +
+        '<div class="app-title">资料库巡检</div>' +
+        '<div class="app-sub">Aide 应用示例 · 窄标签</div>' +
+        '<div class="app-row"><span class="app-dot ok"></span>knowledge-server 运行中</div>' +
+        '<div class="app-row"><span class="app-dot ok"></span>索引任务 2 个排队</div>' +
+        '<div class="app-row"><span class="app-dot warn"></span>存储空间 81%</div>' +
+        '<div class="app-foot">应用界面跑在沙箱里，和其他标签一样由你手动关闭。</div>' +
+        '</div>';
+    }
+    return '<div class="app-pane app-pane--wide">' +
+      '<div class="app-title">发布看板</div>' +
+      '<div class="app-sub">Aide 应用示例 · 中标签</div>' +
+      '<div class="app-cards">' +
+        '<div class="app-card"><b>v2.7.2</b><span>当前线上</span></div>' +
+        '<div class="app-card"><b>3 项</b><span>待验证</span></div>' +
+        '<div class="app-card"><b>通过</b><span>macOS CI</span></div>' +
+      '</div>' +
+      '<div class="app-foot">应用界面跑在沙箱里，和其他中标签一样可以拖去分屏。</div>' +
+      '</div>';
+  }
+
+  function openApp(appId) {
+    var app = APPS.find(function (a) { return a.id === appId; });
+    if (!app) return;
+    if (app.placement === "narrow") {
+      var existing = state.narrow.tabs.find(function (t) { return t.kind === "app" && t.appId === app.id; });
+      if (existing) { state.narrow.active = existing.id; render(); return; }
+      var tab = {
+        id: nextId("n"), kind: "app", appId: app.id, scopeKey: "app:" + app.id,
+        scope: { type: "app", ws: null, title: app.name }, title: app.name
+      };
+      state.narrow.tabs.push(tab);
+      state.narrow.active = tab.id;
+      render();
+      return;
+    }
+    var g = focusedGroup();
+    if (!g) return;
+    var tab2 = { id: nextId("t-app"), kind: "app", appId: app.id, title: uniqueTitle(g, app.name), ws: groupWs(g) };
+    g.tabs.push(tab2);
+    g.active = tab2.id;
+    state.focusId = g.id;
+    render();
+  }
+
+  function narrowContent(tab) {
+    if (tab.kind === "app") return appPanelHtml(tab);
+    var ws = tab.scope ? tab.scope.ws : "aide";
+    if (tab.kind === "files") return TREE_BY_WS[ws] || TREE_HTML;
+    if (tab.kind === "changes") {
+      var scope = tab.scope || {};
+      if (scope.type === "session") {
+        var alive = scope.sessionId
+          ? allTabs().some(function (x) { return x.sessionId === scope.sessionId; })
+          : allTabs().some(function (x) { return x.id === scope.pendingId; });
+        if (!scope.sessionId) {
+          if (!alive) return '<div class="dock-empty">这场会话还没开始就被关闭了，没有留下变更记录。</div>';
+          return '<div class="dock-empty">会话还没开始，暂无变更。发送第一条消息后，这里按轮记录改动。</div>';
+        }
+        var note = alive ? "" : '<div class="chg-note">会话已关闭，下面是保留的变更记录</div>';
+        return note + (CHANGES_BY_WS[ws] || CHANGES_HTML);
+      }
+      return CHANGES_BY_WS[ws] || CHANGES_HTML;
+    }
+    if (tab.kind === "git") return '<div class="dock-empty">' + escapeHtml(tab.title) + '：2 个已修改文件，1 个未跟踪文件。</div>';
+    if (tab.kind === "search") return '<div class="dock-empty">搜索 ' + escapeHtml(ws) + ' 工作区内容…</div>';
+    return '<div class="dock-empty">暂无待处理的权限请求（' + escapeHtml(ws) + '）。</div>';
+  }
+
+  function pruneNarrow() {
+    var kept = state.narrow.tabs.filter(narrowAlive);
+    if (kept.length === state.narrow.tabs.length) return;
+    state.narrow.tabs = kept;
+    if (!kept.some(function (t) { return t.id === state.narrow.active; })) {
+      state.narrow.active = kept.length ? kept[kept.length - 1].id : null;
+    }
+  }
+
+  function renderNarrow() {
+    var hasTabs = state.narrow.tabs.length > 0;
+    narrowDock.hidden = !hasTabs;
+    if (!hasTabs) { narrowTabStrip.innerHTML = ""; narrowBody.innerHTML = ""; return; }
+    narrowTabStrip.innerHTML = state.narrow.tabs.map(function (t) {
+      var active = t.id === state.narrow.active ? " active" : "";
+      return '<div class="tab' + active + '" data-narrow-tab="' + t.id + '" role="tab" title="' + escapeHtml(t.title) + '" aria-selected="' + (t.id === state.narrow.active) + '" data-act="select-narrow">' +
+        '<span class="tab-ico">' + narrowKindIcon(t) + '</span>' +
+        '<span class="tab-label">' + escapeHtml(t.title) + '</span>' +
+        '<button class="tab-close" type="button" data-act="close-narrow" data-narrow-tab="' + t.id + '" title="关闭标签" aria-label="关闭 ' + escapeHtml(t.title) + '">' + ICON.close + '</button>' +
+        '</div>';
+    }).join("");
+    var active = state.narrow.tabs.find(function (t) { return t.id === state.narrow.active; }) || state.narrow.tabs[0];
+    narrowBody.innerHTML = active ? narrowContent(active) : "";
+    var activeEl = narrowTabStrip.querySelector(".tab.active");
+    if (activeEl) narrowTabStrip.scrollLeft = Math.max(0, activeEl.offsetLeft - narrowTabStrip.offsetLeft - 8);
+  }
+
+  function renderSidebar() {
+    var fg = focusedGroup();
+    var activeTab = fg ? fg.tabs.find(function (t) { return t.id === fg.active; }) : null;
+    var fsess = activeTab && activeTab.kind === "session" ? activeTab : null;
+    var byWs = {};
+    SESSIONS.forEach(function (s) { (byWs[s.ws] = byWs[s.ws] || []).push(s); });
+    var html = '<div class="side-head"><span class="dot"></span>Aide</div>';
+    html += '<div class="side-label">应用</div>';
+    APPS.forEach(function (a) {
+      var isNarrow = a.placement === "narrow";
+      html += '<div class="side-item" data-act="open-app" data-app="' + a.id + '" title="' + (isNarrow ? 'Aide 应用 · 打开为窄标签（右侧窄列）' : 'Aide 应用 · 打开为中标签（主区标签栏）') + '">' +
+        '<span class="sdot"></span><span class="side-txt">' + escapeHtml(a.name) + '</span><span class="app-kind">' + (isNarrow ? '窄' : '中') + '</span></div>';
+    });
+    Object.keys(byWs).forEach(function (ws) {
+      var meta = wsMeta(ws);
+      html += '<div class="side-label ws-label"><span class="ws-dot" style="background:' + meta.color + '"></span>' + escapeHtml(ws) + '</div>';
+      byWs[ws].forEach(function (s) {
+        var active = fsess && fsess.sessionId === s.id ? ' active' : '';
+        html += '<div class="side-item' + active + '" data-act="side-session" data-sid="' + s.id + '"><span class="sdot"></span>' + escapeHtml(s.title) + '</div>';
+      });
+    });
+    side.innerHTML = html;
+  }
+
+  function render() {
+    if (!state.groups.some(function (g) { return g.id === state.focusId; })) {
+      state.focusId = state.groups[0] ? state.groups[0].id : null;
+    }
+    if (state.plusOpen && !findTab(state.plusOpen)) state.plusOpen = null;
+    pruneNarrow();
+    var html = state.groups.map(renderGroup).join("");
+    // 保留 dropHint 节点，替换 group
+    Array.prototype.slice.call(paneArea.querySelectorAll(".group")).forEach(function (n) { n.remove(); });
+    paneArea.insertAdjacentHTML("beforeend", html);
+    attachDrag();
+    var wss = distinctWorkspaces();
+    if (tbWs) tbWs.textContent = wss.length ? wss.join(" · ") : "aide";
+    if (tbPath) tbPath.textContent = wss.length > 1 ? wss.length + " 个工作区" : wsMeta(wss[0] || "aide").path;
+    renderSidebar();
+    renderNarrow();
+  }
+
+  // ── 事件委托 ──
+  paneArea.addEventListener("click", function (e) {
+    var groupEl = e.target.closest(".group");
+    var focusChanged = false;
+    if (groupEl && groupEl.dataset.group !== state.focusId) {
+      state.focusId = groupEl.dataset.group;
+      focusChanged = true;
+    }
+    var insidePlus = e.target.closest(".plus-pop") || e.target.closest(".cplus-btn");
+    var closedPlus = false;
+    if (state.plusOpen && !insidePlus) {
+      state.plusOpen = null;
+      closedPlus = true;
+    }
+    var target = e.target.closest("[data-act]");
+    if (!target) { if (focusChanged || closedPlus) render(); return; }
+    var act = target.dataset.act;
+    if (act === "toggle-plus") {
+      var tid = target.dataset.tab;
+      state.plusOpen = state.plusOpen === tid ? null : tid;
+      render();
+      return;
+    }
+    if (act === "close-plus") { state.plusOpen = null; render(); return; }
+    if (act === "open-from-session") { openFromSession(target.dataset.owner, target.dataset.kind); return; }
+    if (act === "close-tab") { closeTab(target.dataset.tab); return; }
+    if (act === "new-tab") { openNewTab(findGroup(target.dataset.group)); return; }
+    if (act === "select-tab") {
+      var hit = findTab(target.dataset.tab);
+      if (hit) activateTab(target.dataset.tab);
+      else if (focusChanged || closedPlus) render();
+    }
+  });
+
+  side.addEventListener("click", function (e) {
+    var appItem = e.target.closest("[data-act='open-app']");
+    if (appItem) { openApp(appItem.dataset.app); return; }
+    var item = e.target.closest("[data-act='side-session']");
+    if (!item) return;
+    var s = SESSIONS.find(function (x) { return x.id === item.dataset.sid; });
+    if (!s) return;
+    var existing = allTabs().find(function (t) { return t.kind === "session" && t.sessionId === s.id; });
+    if (existing) { activateTab(existing.id); return; }
+    var g = focusedGroup();
+    if (!g) return;
+    var tab = { id: nextId("t"), kind: "session", sessionId: s.id, title: s.title, ws: s.ws };
+    g.tabs.push(tab);
+    g.active = tab.id;
+    state.focusId = g.id;
+    render();
+  });
+
+  function findGroup(groupId) {
+    return state.groups.find(function (g) { return g.id === groupId; }) || targetGroup();
+  }
+
+  narrowDock.addEventListener("click", function (e) {
+    var target = e.target.closest("[data-act]");
+    if (!target) return;
+    var act = target.dataset.act;
+    if (act === "close-narrow") { closeNarrowTab(target.dataset.narrowTab); return; }
+    if (act === "select-narrow") { activateNarrow(target.dataset.narrowTab); }
+  });
+
+  document.getElementById("twoWsBtn").addEventListener("click", function () {
+    twoWorkspaceScenario();
+    render();
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", function () {
+    resetState();
+    render();
+  });
+
+  // ── 启动 ──
+  resetState();
+  render();
+  bindPaneDnD();
+})();
+</script>
+</body>
+</html>

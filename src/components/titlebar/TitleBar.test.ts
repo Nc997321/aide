@@ -9,55 +9,18 @@ vi.mock("../AppLogo.vue", () => ({
 }));
 
 import TitleBar from "./TitleBar.vue";
-import type { RunConfig } from "../../types";
-import type { RunStatus } from "../../composables/useRunProcess";
 
 // v-tooltip 在 main.ts 全局注册；单测里给空 stub 指令避免「Failed to resolve」。
 const tooltipStub = { mounted() {}, updated() {} };
 
-const cfg: RunConfig = { id: "c1", name: "Cfg1", cwd: "/x", command: "echo hi" };
-
-function mountWith(status: RunStatus) {
-  return shallowMount(TitleBar, {
-    props: {
-      projectName: "demo",
-      runConfigs: [cfg],
-      activeRunConfig: cfg,
-      runStates: { c1: status },
-    },
-    global: { directives: { tooltip: tooltipStub } },
-  });
-}
-
-describe("TitleBar 运行/停止/重启按钮显示逻辑", () => {
-  it("idle: 仅运行按钮，无停止/重启按钮", () => {
-    const w = mountWith("idle");
-    expect(w.find(".run-play-btn").exists()).toBe(true);
-    expect(w.find(".run-stop-btn").exists()).toBe(false);
-    expect(w.find(".run-restart-btn").exists()).toBe(false);
-    w.unmount();
-  });
-
-  it("running: 停止 + 重启按钮，无运行按钮", () => {
-    const w = mountWith("running");
-    expect(w.find(".run-stop-btn").exists()).toBe(true);
-    expect(w.find(".run-restart-btn").exists()).toBe(true);
-    expect(w.find(".run-play-btn").exists()).toBe(false);
-    w.unmount();
-  });
-
-  it("stopped: 仅运行按钮，重启按钮必须消失（回归）", () => {
-    const w = mountWith("stopped");
-    expect(w.find(".run-play-btn").exists()).toBe(true);
-    expect(w.find(".run-restart-btn").exists()).toBe(false);
-    expect(w.find(".run-stop-btn").exists()).toBe(false);
-    w.unmount();
-  });
-
-  it("crashed: 仅运行按钮，无重启按钮", () => {
-    const w = mountWith("crashed");
-    expect(w.find(".run-play-btn").exists()).toBe(true);
-    expect(w.find(".run-restart-btn").exists()).toBe(false);
+describe("TitleBar", () => {
+  it("项目任务入口已移到输入框 ＋ 菜单：标题栏不再有运行配置/运行按钮", () => {
+    const w = shallowMount(TitleBar, {
+      global: { directives: { tooltip: tooltipStub } },
+    });
+    expect(w.find(".titlebar-open-folder-btn").exists()).toBe(false);
+    expect(w.find(".run-group").exists()).toBe(false);
+    expect(w.find(".titlebar-run-btn").exists()).toBe(false);
     w.unmount();
   });
 });

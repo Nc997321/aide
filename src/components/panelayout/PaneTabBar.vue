@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { useSessionState } from "../../composables/useSessionState";
 import { useSessionNames } from "../../composables/useSessionNames";
-import { usePaneLayout, tabWorkspaceOf, groupWorkspaceOf } from "../../composables/usePaneLayout";
+import { usePaneLayout, tabWorkspaceOf } from "../../composables/usePaneLayout";
 import { AStatusDot } from "../../ui";
 import { isSessionTab, tabKind, type GroupNode, type TabItem } from "../../composables/paneLayout/tree";
 import type { MediumTabKind } from "../../composables/paneLayout/catalog";
@@ -76,10 +76,6 @@ function wsSuffix(tab: TabItem): string {
 
 function wsFullPath(tab: TabItem): string {
   return tabWorkspaceOf(tab)?.wsPath ?? "";
-}
-
-function groupWs() {
-  return groupWorkspaceOf(props.group);
 }
 
 function tabLive(tab: TabItem): boolean {
@@ -180,10 +176,6 @@ function onDragEndLocal() {
     <button class="pane-tab-new" v-tooltip="'新建会话 tab'" @click="emit('new-tab')">
       <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 1V9M1 5H9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
     </button>
-    <span v-if="groupWs()" class="pane-ws-chip" :title="groupWs()!.wsPath">
-      <span class="pane-ws-chip__dot" />
-      {{ groupWs()!.label }}
-    </span>
   </div>
 </template>
 
@@ -312,33 +304,5 @@ function onDragEndLocal() {
 .pane-tab-new:hover {
   background: var(--aide-surface-hover);
   color: var(--aide-text-primary);
-}
-
-.pane-ws-chip {
-  margin-left: auto;
-  margin-right: 8px;
-  align-self: center;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid var(--aide-border-subtle);
-  font-size: 11px;
-  color: var(--aide-text-muted);
-  white-space: nowrap;
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pane-ws-chip__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--aide-accent);
-  flex: none;
 }
 </style>

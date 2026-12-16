@@ -21,8 +21,9 @@ import { workspaceLabelFromPath } from "@aide/sdk/composables/useSessionWorkspac
 import { genSessionId } from "./workbenchTerminalState";
 import { useCallHierarchy } from "./useCallHierarchy";
 import { useFileTreeReveal } from "./useFileTreeReveal";
+import { useProjectTasksDialog } from "./useProjectTasksDialog";
 
-export type SessionOpenAction = "terminal" | "page" | "files" | "changes" | "git" | "search" | "permissions";
+export type SessionOpenAction = "terminal" | "page" | "files" | "changes" | "git" | "tasks" | "search" | "permissions";
 export type NewSessionOpenAction = "terminal" | "page" | "files";
 
 const WORKSPACE_PERMISSIONS = ["workspace:read", "workspace:write", "process"];
@@ -176,6 +177,7 @@ function openFromSession(ownerTabId: string, action: SessionOpenAction): string 
   const owner = hit.tab;
   if (!owner.sessionId) {
     // 还没开始的空白会话没有归属：按新会话页语义走（正常入口不会显示「打开」分组）
+    if (action === "tasks") return null;
     return openFromNewSession(ownerTabId, action === "git" || action === "changes" || action === "search" || action === "permissions" ? "files" : action);
   }
   const ws = tabWorkspaceOf(owner);
@@ -196,6 +198,12 @@ function openFromSession(ownerTabId: string, action: SessionOpenAction): string 
     case "changes":
       openNarrowChangesForTab(owner);
       return null;
+    case "tasks": {
+      const target = ws ?? groupWorkspaceOf(hit.group) ?? pl.recentWorkspace.value;
+      if (!target) return null;
+      useProjectTasksDialog().open(target);
+      return null;
+    }
   }
 }
 
@@ -342,8 +350,11 @@ function closeView(kind: MediumViewKind) {
   if (hit) void pl.closeTab(hit.group.id, hit.tab.id);
 }
 
-/** 项目任务运行终端：同一配置复用一张 run 中标签（没有则新开并激活）。 */
-function openRunTerminal(config: { id: string; name: string }): { terminalId: string; tabId: string } {
+/** 项目任务运行终端：同一配置复用一张 run 中标签（没有则新开并激活），归属任务所在工作区。 */
+function openRunTerminal(
+  config: { id: string; name: string },
+  ws: { wsKey: string; wsPath: string },
+): { terminalId: string; tabId: string } {
   const pl = usePaneLayout();
   const runId = `run__${config.id}`;
   for (const g of listGroups(pl.layout.root)) {
@@ -353,14 +364,13 @@ function openRunTerminal(config: { id: string; name: string }): { terminalId: st
       return { terminalId: existing.terminalId ?? runId, tabId: existing.id };
     }
   }
-  const ws = activeWorkspaceFallback() ?? pl.recentWorkspace.value;
   const { tab } = pl.addMediumTab("terminal", {
     title: config.name,
     terminalId: runId,
     terminalKind: "run",
     runConfigId: config.id,
-    wsKey: ws?.wsKey,
-    wsPath: ws?.wsPath,
+    wsKey: ws.wsKey,
+    wsPath: ws.wsPath,
   });
   return { terminalId: runId, tabId: tab.id };
 }

@@ -40,9 +40,6 @@ const showFiles = computed(() => props.mode !== "daily" && !!recent.value);
         <span class="open-card__text">文件树<small>最近工作区 · {{ recent?.label }}</small></span>
       </button>
     </div>
-    <p class="open-note">
-      新标签页还没有会话，不做归属关联：终端开在用户目录，文件树开在最近打开的工作区；这些标签要自己手动关闭。变更在会话里看，进入会话后从输入框左侧的 ＋ 菜单打开。
-    </p>
   </section>
 </template>
 
@@ -106,12 +103,6 @@ const showFiles = computed(() => props.mode !== "daily" && !!recent.value);
   margin-top: 2px;
   font-size: 10.5px;
   color: var(--aide-text-muted);
-}
-.open-note {
-  margin: 0;
-  font-size: 11px;
-  color: var(--aide-text-muted);
-  line-height: 1.6;
 }
 @media (prefers-reduced-motion: reduce) {
   .open-card { transition: none; }

@@ -12,6 +12,7 @@ import { useTabOpeners } from "./useTabOpeners";
 import { useSessionWorkspaces } from "./useSessionWorkspaces";
 import { useSessionNames } from "./useSessionNames";
 import { useApps } from "./useApps";
+import { useProjectTasksDialog } from "./useProjectTasksDialog";
 import { listGroups } from "./paneLayout/tree";
 
 const WS_A = { wsKey: "k-a", wsPath: "C:/aide" };
@@ -100,6 +101,19 @@ describe("会话内 ＋ 菜单打开（归这个会话）", () => {
     const changes = useNarrowTabs().tabs.value.filter((t) => t.kind === "changes");
     expect(changes).toHaveLength(1);
     expect(changes[0].scope.sessionId).toBe("s-a");
+  });
+
+  it("项目任务：按该会话所属工作区打开对话框，不新开标签", () => {
+    const pl = usePaneLayout();
+    useSessionWorkspaces().setWorkspace("s-a", WS_A);
+    pl.openSession("s-a");
+    const sid = allTabs().find((t) => t.sessionId === "s-a")!.id;
+    const dialog = useProjectTasksDialog();
+    dialog.close();
+    useTabOpeners().openFromSession(sid, "tasks");
+    expect(dialog.target.value).toMatchObject({ wsKey: "k-a", wsPath: "C:/aide" });
+    expect(allTabs()).toHaveLength(1);
+    dialog.close();
   });
 
   it("两个工作区的会话各开各的窄标签；关闭会话不自动关任何窄标签", async () => {

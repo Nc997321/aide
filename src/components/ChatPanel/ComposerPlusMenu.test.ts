@@ -59,22 +59,25 @@ describe("ComposerPlusMenu · 打开分组（标签与浏览器融合）", () =>
     w.unmount();
   });
 
-  it("已有会话：有「打开」分组五项，点击发出对应 open-* 动作", async () => {
+  it("已有会话：有「打开」分组六项，点击发出对应 open-* 动作", async () => {
     const w = open({ canOpen: true, workspaceAvailable: true });
     await w.find(".cplus").trigger("click");
     expect(document.querySelector(".cplus-section")?.textContent).toContain("打开");
     const kinds = [...document.querySelectorAll<HTMLButtonElement>("[data-open-kind]")].map((b) => b.dataset.openKind);
-    expect(kinds).toEqual(["terminal", "page", "files", "changes", "git"]);
+    expect(kinds).toEqual(["terminal", "page", "files", "changes", "git", "tasks"]);
 
     document.querySelector<HTMLButtonElement>('[data-open-kind="terminal"]')!.click();
     expect(w.emitted("pick")?.[0]).toEqual(["open-terminal"]);
     await w.find(".cplus").trigger("click");
     document.querySelector<HTMLButtonElement>('[data-open-kind="changes"]')!.click();
     expect(w.emitted("pick")?.[1]).toEqual(["open-changes"]);
+    await w.find(".cplus").trigger("click");
+    document.querySelector<HTMLButtonElement>('[data-open-kind="tasks"]')!.click();
+    expect(w.emitted("pick")?.[2]).toEqual(["open-tasks"]);
     w.unmount();
   });
 
-  it("无工作区（日常）时隐藏文件树与 Git，终端/页面/变更仍在", async () => {
+  it("无工作区（日常）时隐藏文件树、Git 与项目任务，终端/页面/变更仍在", async () => {
     const w = open({ canOpen: true, workspaceAvailable: false });
     await w.find(".cplus").trigger("click");
     const kinds = [...document.querySelectorAll<HTMLButtonElement>("[data-open-kind]")].map((b) => b.dataset.openKind);

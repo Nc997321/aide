@@ -22,6 +22,16 @@ describe("sidebar section menus", () => {
     expect(onNew).toHaveBeenCalledOnce();
   });
 
+  it("sessionSectionMenuItems：项目分区传入新建项目回调时排在首位", () => {
+    const onNew = vi.fn();
+    const onNewProject = vi.fn();
+    const items = sessionSectionMenuItems(onNew, undefined, onNewProject);
+    expect(items.map((i) => i.label)).toEqual(["新建项目", "新建会话"]);
+    items[0].action?.();
+    expect(onNewProject).toHaveBeenCalledOnce();
+    expect(onNew).not.toHaveBeenCalled();
+  });
+
   it("automationSectionMenuItems：新建任务项，action 透传回调", () => {
     const onNew = vi.fn();
     const [item] = automationSectionMenuItems(onNew);

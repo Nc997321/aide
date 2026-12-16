@@ -34,7 +34,7 @@ import { useConversationChanges } from "./composables/useConversationChanges";
 import { TURN_CHANGES_KEY, type TurnChangesFeed } from "./components/ChatPanel/turnChanges";
 import { useWorkbenchTerminal } from "./composables/useWorkbenchTerminal";
 import { api } from "./api";
-import { dailyWorkspaceBind, ensureDailyWorkspace, workspaceDisplayName } from "@aide/sdk/utils/dailyWorkspace";
+import { dailyWorkspaceBind, ensureDailyWorkspace } from "@aide/sdk/utils/dailyWorkspace";
 import { HOST_OPEN_FOLDER_EVENT, hostApi } from "@aide/sdk";
 import { marketplaceApi } from "./api/marketplace";
 import { useNotifications } from "./composables/useNotifications";
@@ -49,9 +49,8 @@ import { useGit } from "./composables/useGit";
 import { useSearchProviders } from "./composables/useSearchProviders";
 import { useProviders } from "./composables/useProviders";
 import { useGitWatcher } from "./composables/useGitWatcher";
-import { useRunProcess } from "./composables/useRunProcess";
-import { useRunConfigs } from "./composables/useRunConfigs";
 import { useWorkspaceJdk } from "./composables/useWorkspaceJdk";
+import { useProjectTasksDialog } from "./composables/useProjectTasksDialog";
 import { matchShortcut } from "./utils/shortcut";
 import { applyTheme, themes } from "./themes";
 import { listen } from "./api";
@@ -63,7 +62,7 @@ import { timeAgo } from "./utils/time";
 import type { PaletteResult } from "./ui/ACommandPalette.vue";
 import OpenFolderDialog from "./components/OpenFolderDialog.vue";
 import RemoveWorkspaceDialog from "./components/RemoveWorkspaceDialog.vue";
-import type { WorkspaceInfo } from "./types";
+import type { RunConfig, WorkspaceInfo } from "./types";
 import { useUsageTips } from "./composables/useUsageTips";
 import { installMediaFeedbackBridge } from "./composables/useMediaPreview/feedback";
 import { useBrowserHistory } from "./composables/browser/useBrowserHistory";
@@ -71,7 +70,6 @@ import { useBrowserHistory } from "./composables/browser/useBrowserHistory";
 const leftCollapsed = ref(false);
 // 浏览器视图 ↔ 页面中标签的常驻协调器（App 安装一次订阅；页面内容由各 BrowserPage 渲染）。
 const browserViews = useBrowserViews();
-const { currentBranch } = useGit();
 const openers = useTabOpeners();
 const narrow = useNarrowTabs();
 const hasNarrowTabs = narrow.hasTabs;
@@ -169,9 +167,6 @@ const marketplace = useMarketplace();
 const paneLayoutPersistence = usePaneLayoutPersistence();
 const activeSessionId = paneLayout.activeSessionId;
 const highlightedSessionId = paneLayout.highlightedSessionId;
-const openWorkspaces = computed(() =>
-  paneLayout.distinctWorkspaces.value.map((ws) => ({ label: ws.label, path: ws.wsPath })),
-);
 // App 级 useChatSession 只用来拿全局单例的 onSessionCreated 回调（module 级
 // Set，跟传入的 session id 无关）——权限弹窗已经下沉进每个 PaneGroup 自己的
 // ChatPanel（消息区和输入框之间，见 ChatPanel.vue/PermissionDialog.vue），
@@ -212,7 +207,6 @@ const settingsInitialTab = ref<string | undefined>(undefined);
 const { push: pushNotification, registerActionHandler } = useNotifications();
 const { activeKey: activeWorkspaceKey } = useWorkspaces();
 const workspacePath = ref("");
-const projectName = ref("");
 const { settings, update: updateSettings, dismissJdkPrompt: persistJdkDismissal } = useSettings();
 // 首次引导：onMounted 里 open()，未 onboarded 时弹全屏向导（OnboardingWizard 在 Task 3 挂载）
 const onboarding = useOnboarding();
@@ -224,11 +218,9 @@ let unlistenOpenSessionFromNotification: (() => void) | null = null;
 let unlistenHostOpenFolder: (() => void) | null = null;
 const wb = useWorkbenchTerminal();
 const wbHostEl = ref<HTMLDivElement | null>(null);
-const { runStates, start: startRunProcess, stop: stopRunProcess, restart: restartRunProcess } = useRunProcess();
-const { configs: runConfigs, activeConfig: activeRunConfig, load: loadRunConfigs, setActive: setActiveRunConfig } = useRunConfigs();
-// 工作区级 JDK 单例：工作区切换时 loadFor 刷新（run 注入 / 提示判定 / 只读展示同源）
+const { target: projectTasksTarget, close: closeProjectTasks } = useProjectTasksDialog();
+// 工作区级 JDK 单例：工作区切换时 loadFor 刷新（提示判定 / 只读展示同源）
 const { jdkHome: workspaceJdk, loadFor: loadWorkspaceJdk } = useWorkspaceJdk();
-const runConfigsDialogVisible = ref(false);
 
 // ── Workspace dialogs ──
 const openFolderVisible = ref(false);
@@ -248,7 +240,7 @@ async function onOpenFolderConfirm(path: string) {
     openFolderVisible.value = false;
     openFolderError.value = "";
   } catch (e: any) {
-    openFolderError.value = typeof e === "string" ? e : (e?.message ?? "打开目录失败");
+    openFolderError.value = typeof e === "string" ? e : (e?.message ?? "新建项目失败");
     // 保持弹窗打开，错误条由 dialog 内 v-model:error 显示
   }
 }
@@ -322,17 +314,18 @@ function onNewSession(name: string, ws?: { wsKey: string; wsPath: string }) {
   paneLayout.openBlankTab(name, wsKey && wsPath ? { wsKey, wsPath } : undefined);
 }
 
+/** 切换工作区后刷新工作区级上下文（顺序敏感：list_run_configs 在 Rust 侧做存量
+ *  JAVA_HOME→工作区 JDK 迁移，读 JDK 必须在它之后；提示判定在两者就绪后再跑）。 */
+async function refreshWorkspaceContext(path: string) {
+  const configs = await api.listRunConfigs(path).catch(() => []);
+  await loadWorkspaceJdk(path);
+  void maybePromptJdk(path, configs ?? []);
+}
+
 async function onSidebarWsChanged(path: string) {
   workspacePath.value = path;
-  projectName.value = workspaceDisplayName(path);
   void useGit().loadAll();
-  // Load run configurations for this workspace (auto-detects on first open).
-  await loadRunConfigs(path);
-  // 顺序敏感：list_run_configs 在 Rust 侧做存量 JAVA_HOME→工作区 JDK 迁移，
-  // 迁移完成后 loadWorkspaceJdk 才能读到迁移值；提示判定在两者就绪后再跑。
-  await loadWorkspaceJdk(path);
-  // 加载完再判断是否需要预防式 JDK 提示（await 保证 runConfigs 已就绪）。
-  void maybePromptJdk(path);
+  await refreshWorkspaceContext(path);
 }
 
 // Host 启动页的「最近项目」：本窗口的 Host 每打开一个项目就记一笔（桌面自己记、Host 由窗口定）。
@@ -388,46 +381,6 @@ function openMarketplacePanel() {
   openers.openView("marketplace");
 }
 
-async function onRunProject(id?: string) {
-  // 从下拉行 ▶（带 id）直接跑该配置；主按钮 ▶（无 id）跑当前选中的。多模块可
-  // 并行——启动一个不会停掉另一个。**没有任何配置时主按钮打开「项目任务」**：
-  // 以前回退到旧 workbench send，但无 active 配置时它直接返回——按钮成了死路，
-  // 而「项目任务…」入口又只在"已有配置"的下拉里，用户再也进不去识别界面。
-  const cfg = id ? runConfigs.value.find(c => c.id === id) : activeRunConfig.value;
-  if (cfg) {
-    await startRunProcess(cfg).catch(reportProjectTaskError);
-  } else if (!id) {
-    runConfigsDialogVisible.value = true;
-  }
-}
-
-async function onStopProject(id?: string) {
-  // 停止指定配置（下拉行的 ⏹ 带 id）；主按钮的 ⏹ 不带 id → 停当前选中的。
-  // 只停这一个，不影响其他并行模块。
-  const targetId = id ?? activeRunConfig.value?.id;
-  if (targetId) await stopRunProcess(targetId).catch(reportProjectTaskError);
-}
-
-async function onRestartProject() {
-  const cfg = activeRunConfig.value;
-  if (!cfg) return;
-  await restartRunProcess(cfg).catch(reportProjectTaskError);
-}
-
-function reportProjectTaskError(error: unknown) {
-  pushNotification({
-    severity: "warning",
-    source: "project-tasks",
-    title: "项目任务执行失败",
-    body: String(error),
-    timestamp: Date.now(),
-  });
-}
-
-function onSelectRunConfig(id: string) {
-  setActiveRunConfig(id);
-}
-
 // ── 预防式 JDK 提示（缺 JDK 才弹）──
 // 工作区加载后，若存在 Java 命令的运行配置且本工作区尚未选 JDK（且未 dismiss 过），
 // 弹一次 choice 引导用户去配置。JDK 是工作区级——一个工作区一个 JDK，所有模块
@@ -443,14 +396,14 @@ function isJavaCommand(cmd: string): boolean {
 }
 
 /** 工作区加载后调用：满足条件则弹一次「去配置 JDK」。 */
-async function maybePromptJdk(wsKey: string): Promise<void> {
+async function maybePromptJdk(wsKey: string, configs: RunConfig[]): Promise<void> {
   if (!wsKey) return;
   // 切换工作区竞态：加载期间用户又切走 → 不弹（避免给错工作区弹窗）
   if (workspacePath.value !== wsKey) return;
   // 引导式语义：仅当该工作区「有 Java 配置且尚未选工作区 JDK」时才提示——
   // 一次性引导（让用户知道有按工作区选 JDK 这回事），而非逐模块盯梢；
   // 选过一次所有模块共享，真版本不符时会有明确 Java 报错，无需反复弹窗。
-  const javaConfigs = runConfigs.value.filter((c) => isJavaCommand(c.command));
+  const javaConfigs = configs.filter((c) => isJavaCommand(c.command));
   if (javaConfigs.length === 0 || workspaceJdk.value) return;
   if ((settings.jdkPromptDismissed ?? []).includes(wsKey)) return;
 
@@ -511,18 +464,18 @@ async function maybePromptMigration(): Promise<void> {
 /** 命令面板可打开的工具与应用（中标签 / 窄标签；含已安装的 Aide 应用）。 */
 function paletteCommandItems(): PaletteResult[] {
   const items: PaletteResult[] = [
-    { id: "cmd-terminal", label: "打开终端", description: "在当前组新开一张终端中标签", group: "命令", icon: "command", action: () => { openers.openTerminalForFocused(); } },
-    { id: "cmd-page", label: "打开页面", description: "新开一张页面中标签（内嵌浏览器）", group: "命令", icon: "command", action: () => { openers.openPageFocused(); } },
-    { id: "cmd-files", label: "打开文件树", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("files") },
-    { id: "cmd-changes", label: "打开变更", description: "右侧窄标签 · 当前会话", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("changes") },
-    { id: "cmd-git", label: "打开 Git", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("git") },
-    { id: "cmd-search", label: "打开搜索", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("search") },
-    { id: "cmd-permissions", label: "打开权限", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("permissions") },
-    { id: "cmd-callhierarchy", label: "打开调用层级", description: "右侧窄标签", group: "命令", icon: "command", action: () => openers.openNarrowShortcut("callhierarchy") },
-    { id: "cmd-market", label: "打开 Aide 市场", description: "中标签 · 插件 / 语言服务器 / 应用", group: "视图", icon: "command", action: () => openers.openView("marketplace") },
-    { id: "cmd-observatory", label: "打开记忆观测台", description: "中标签", group: "视图", icon: "command", action: () => openers.openView("observatory") },
-    { id: "cmd-kb", label: "打开资料库", description: "中标签", group: "视图", icon: "command", action: () => openers.openView("kb") },
-    { id: "cmd-automation", label: "打开自动化", description: "中标签", group: "视图", icon: "command", action: () => openers.openView("automation") },
+    { id: "cmd-terminal", label: "打开终端", description: "在当前组新开一张终端中标签", group: "命令", icon: "terminal", action: () => { openers.openTerminalForFocused(); } },
+    { id: "cmd-page", label: "打开页面", description: "新开一张页面中标签（内嵌浏览器）", group: "命令", icon: "globe", action: () => { openers.openPageFocused(); } },
+    { id: "cmd-files", label: "打开文件树", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "folder", action: () => openers.openNarrowShortcut("files") },
+    { id: "cmd-changes", label: "打开变更", description: "右侧窄标签 · 当前会话", group: "命令", icon: "changes", action: () => openers.openNarrowShortcut("changes") },
+    { id: "cmd-git", label: "打开 Git", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "git", action: () => openers.openNarrowShortcut("git") },
+    { id: "cmd-search", label: "打开搜索", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "search", action: () => openers.openNarrowShortcut("search") },
+    { id: "cmd-permissions", label: "打开权限", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "permissions", action: () => openers.openNarrowShortcut("permissions") },
+    { id: "cmd-callhierarchy", label: "打开调用层级", description: "右侧窄标签", group: "命令", icon: "callhierarchy", action: () => openers.openNarrowShortcut("callhierarchy") },
+    { id: "cmd-market", label: "打开 Aide 市场", description: "中标签 · 插件 / 语言服务器 / 应用", group: "视图", icon: "market", action: () => openers.openView("marketplace") },
+    { id: "cmd-observatory", label: "打开记忆观测台", description: "中标签", group: "视图", icon: "brain", action: () => openers.openView("observatory") },
+    { id: "cmd-kb", label: "打开资料库", description: "中标签", group: "视图", icon: "kb", action: () => openers.openView("kb") },
+    { id: "cmd-automation", label: "打开自动化", description: "中标签", group: "视图", icon: "automation", action: () => openers.openView("automation") },
   ];
   for (const app of sidebarApps.apps.value) {
     items.push({
@@ -530,7 +483,7 @@ function paletteCommandItems(): PaletteResult[] {
       label: `打开应用：${app.name}`,
       description: app.placement === "right" ? "Aide 应用 · 窄标签" : "Aide 应用 · 中标签",
       group: "应用",
-      icon: "command",
+      icon: "app",
       action: () => openers.openApp(app.id, { fromSidebar: true }),
     });
   }
@@ -735,11 +688,8 @@ onMounted(async () => {
       workspacePath.value = info.root;
       // 活动工作区可能就是日常目录（上次切过去的）：名字要叫「日常」而不是文件夹名
       await ensureDailyWorkspace();
-      projectName.value = workspaceDisplayName(info.root);
-      await loadRunConfigs(info.root);
       // 同 onSidebarWsChanged：迁移（list_run_configs 内）→ 读工作区 JDK → 提示
-      await loadWorkspaceJdk(info.root);
-      void maybePromptJdk(info.root);
+      await refreshWorkspaceContext(info.root);
       void maybePromptMigration();
       restorePromise = paneLayoutPersistence.restoreAtStartup();
     }
@@ -929,22 +879,10 @@ onUnmounted(() => {
   <div class="app-shell">
     <TitleBar
       ref="titleBarRef"
-      :project-name="projectName"
-      :git-branch="currentBranch"
-      :run-configs="runConfigs"
-      :active-run-config="activeRunConfig"
-      :run-states="runStates"
       :left-collapsed="leftCollapsed"
       :workspace-root="workspacePath"
-      :open-workspaces="openWorkspaces"
       @open-palette="paletteOpen = true"
-      @run-project="onRunProject"
-      @stop-project="onStopProject"
-      @restart-project="onRestartProject"
-      @select-run-config="onSelectRunConfig"
-      @edit-run-configs="runConfigsDialogVisible = true"
       @toggle-left="onToggleLeft"
-      @open-folder="onOpenFolder"
       @open-hosts="hostLauncherVisible = true"
       @open-workbench="openers.openTerminalForFocused()"
       @open-settings-providers="openSettingsProviders"
@@ -999,6 +937,7 @@ onUnmounted(() => {
           @session-changed="onSessionChanged"
           @new-session="onNewSession"
           @workspace-changed="onSidebarWsChanged"
+          @new-project="onOpenFolder"
           @open-settings="openSettings"
           @remove-workspace="onRemoveWorkspace"
           @toggle-pin="toggleLeftPinned"
@@ -1041,8 +980,9 @@ onUnmounted(() => {
       <SettingsPanel v-if="settingsVisible" :initial-tab="settingsInitialTab" @close="settingsVisible = false" />
       <OnboardingWizard v-if="onboarding.visible.value" @workspace-selected="onSidebarWsChanged" />
       <RunConfigsDialog
-        v-if="runConfigsDialogVisible"
-        @close="runConfigsDialogVisible = false"
+        v-if="projectTasksTarget"
+        :workspace="projectTasksTarget"
+        @close="closeProjectTasks"
       />
       <!-- 终端 xterm 的离屏宿主容器：新会话先落在这里，标签挂载后搬进标签容器 -->
       <div ref="wbHostEl" class="wb-host" aria-hidden="true" />

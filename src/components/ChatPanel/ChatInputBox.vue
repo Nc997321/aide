@@ -1311,6 +1311,9 @@ function onPlusAction(action: PlusAction) {
     case "open-git":
       emit("open-tool", "git");
       return;
+    case "open-tasks":
+      emit("open-tool", "tasks");
+      return;
   }
 }
 
