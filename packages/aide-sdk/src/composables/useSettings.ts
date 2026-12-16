@@ -20,7 +20,7 @@ function isOutputStyle(v: string | undefined): v is OutputStyle {
 
 const defaults: AppSettings = {
   fontSize: 14,
-  fontFamily: MONO_FONT_STACK,
+  fontFamily: UI_FONT_STACK,
   editorFontFamily: MONO_FONT_STACK,
   terminalFontFamily: MONO_FONT_STACK,
   notificationsEnabled: true,
@@ -63,13 +63,19 @@ watch(
   () => settings.fontFamily,
   (v) => {
     if (typeof document === "undefined") return;
-    document.documentElement.style.setProperty("--aide-font-mono", v === "system-ui" ? "monospace" : v);
-    // UI 正文（按钮/标签/面板）跟随界面字体；默认栈（用户未设置）时 UI_FONT_STACK
-    // 随包 Maple 优先、Inter 兜底——用户显式选了字体后 UI 正文跟随所选栈。
+    // UI 正文（按钮/标签/面板/聊天正文）跟随界面字体；旧的等宽默认值
+    // （尚未迁移）显示为系统 UI 栈。
     document.documentElement.style.setProperty(
       "--aide-font-ui",
       v === MONO_FONT_STACK ? UI_FONT_STACK : v,
     );
+    // 代码/路径/终端等等宽区域：界面字体是系统 UI 栈（或旧的 system-ui 选项）时
+    // 用随包等宽栈；用户显式选了某个字体则跟随所选（保留「一个字体统管」语义）。
+    const mono =
+      v === UI_FONT_STACK || v === "system-ui" || v === MONO_FONT_STACK
+        ? MONO_FONT_STACK
+        : v;
+    document.documentElement.style.setProperty("--aide-font-mono", mono);
   },
   { immediate: true }
 );

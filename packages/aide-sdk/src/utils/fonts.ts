@@ -6,10 +6,12 @@
  *  否则 Windows/WebView2 会把中文落到宋体；macOS 走 PingFang SC。 */
 export const MONO_FONT_STACK = "'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', 'PingFang SC', 'Microsoft YaHei', monospace";
 
-/** 界面正文默认字体栈（@fontsource-variable/inter 打包，UI 按钮/标签/面板）。
- *  首位随包 Maple Mono NF CN，同上；缺字形（emoji 等）落 Inter/系统 sans。
- *  与 global.css 的 --aide-font-ui 默认值保持一致。 */
-export const UI_FONT_STACK = "'Maple Mono NF CN', 'Inter Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+/** 界面正文默认字体栈：跟随系统 UI 字体（与 global.css 的 --aide-font-ui 默认值一致）。
+ *  Windows 11 走 Segoe UI Variable（系统新 UI 字体）+ 微软雅黑 UI；macOS 走
+ *  San Francisco + PingFang SC；Linux 走 Noto Sans CJK / Ubuntu。
+ *  西文 UI 字体没有中文字形，中文回退必须显式排在后面垫底——否则 Windows/WebView2
+ *  会把中文落到宋体（控制台风格的老字体，与 Win11 界面观感割裂）。 */
+export const UI_FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Ubuntu', 'Droid Sans', 'Helvetica Neue', Arial, sans-serif";
 
 const LEGACY_MONO_DEFAULTS = [
   "'Cascadia Code', 'Fira Code', 'Consolas', monospace",
@@ -21,22 +23,36 @@ const LEGACY_MONO_DEFAULTS = [
   "'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', 'PingFang SC', 'Microsoft YaHei', monospace",
 ];
 
+/** 界面字体（fontFamily）的历任默认字面量：一律迁移到系统 UI 栈。
+ *  含 MONO_FONT_STACK——2026-12 之前界面默认就是随包等宽字体（整个界面等宽，
+ *  中文被渲染成控制台风格）；含旧的 "system-ui"（当时的「系统默认」选项）。 */
+const LEGACY_UI_DEFAULTS = [
+  ...LEGACY_MONO_DEFAULTS,
+  MONO_FONT_STACK,
+  "'Maple Mono NF CN', 'Inter Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif", // 旧 --aide-font-ui
+  "system-ui",
+];
+
 /** 读取持久化 fontFamily：未设置或仍是历任默认字面量 → 新默认；用户自定义 → 保留 */
 export function resolveFontFamily(stored: string | null | undefined): string {
-  if (!stored || LEGACY_MONO_DEFAULTS.includes(stored)) return MONO_FONT_STACK;
+  if (!stored || LEGACY_UI_DEFAULTS.includes(stored)) return UI_FONT_STACK;
   return stored;
 }
 
 /** 读取编辑器/终端字体：新字段未设置（空）→ 回退界面字体（fontFamily）→ 默认栈。
+ *  例外：界面字体是系统 UI 栈（通常不是等宽字体）时，未配置的编辑器和终端
+ *  回退到随包等宽栈，否则代码会被渲染成比例字体。
  *  老用户只设过 fontFamily 时，编辑器/终端自动继承同一字体，零迁移。 */
 export function resolveScopedFontFamily(
   stored: string | null | undefined,
   uiFont: string,
 ): string {
   // 系统界面字体通常不是等宽字体，编辑器和终端回退到各自的等宽默认栈。
-  if (!stored && uiFont === "system-ui") return MONO_FONT_STACK;
+  if (!stored && (uiFont === "system-ui" || uiFont === UI_FONT_STACK)) return MONO_FONT_STACK;
   if (!stored) return uiFont || MONO_FONT_STACK;
-  return resolveFontFamily(stored);
+  // 只迁移旧默认等宽字面量；界面默认栈不能搬进编辑器（会变成比例字体）
+  if (LEGACY_MONO_DEFAULTS.includes(stored)) return MONO_FONT_STACK;
+  return stored;
 }
 
 /** 等宽单字体的 CJK 回退尾：西文等宽字体没有 CJK 字形，generic monospace

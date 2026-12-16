@@ -18,6 +18,7 @@ import ThemedSelect from "./ThemedSelect.vue";
 import {
   isFontInstalled,
   CJK_MONO_FALLBACK,
+  UI_FONT_STACK,
   type FontMeasurer,
 } from "@aide/sdk/utils/fonts";
 
@@ -50,11 +51,17 @@ const options = computed(() => [
   { value: "__custom__", label: "自定义…" },
 ]);
 
+/** 「系统默认」选项的落盘值：等宽用途（编辑器/终端）存 generic monospace；
+ *  界面用途存系统 UI 栈（Win11 Segoe UI Variable + 微软雅黑 UI）。 */
+function systemStoredValue(): string {
+  return props.systemFontFamily === "system-ui" ? UI_FONT_STACK : props.systemFontFamily;
+}
+
 /** 本组件写入的栈的定形（canonical form）。选中态解析只认它：自定义栈的
  *  CJK 回退尾（YaHei 等）按设计就是本机已装字体，走栈探测分不出「选了
  *  候选」还是「随便一个栈」——walk 栈会总命中 YaHei，把打字回写成整栈。 */
 function storedStack(name: string): string {
-  if (name === props.systemFontFamily) return name;
+  if (name === props.systemFontFamily) return systemStoredValue();
   return `'${name}', ${CJK_MONO_FALLBACK}`;
 }
 
@@ -75,6 +82,10 @@ const measure: FontMeasurer = (fontSpec, text) => {
  *  自定义栈）→ null，落「自定义…」。 */
 function resolveSelection(value: string): string | null {
   if (value === props.systemFontFamily) return value;
+  // 界面字体默认值就是 UI 栈：显示成「系统默认」，而不是「自定义…」+ 一整条栈
+  if (props.systemFontFamily === "system-ui" && value === UI_FONT_STACK) {
+    return props.systemFontFamily;
+  }
   return installedFonts.value.find((n) => value === storedStack(n)) ?? null;
 }
 

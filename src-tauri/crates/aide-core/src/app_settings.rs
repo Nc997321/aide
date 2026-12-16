@@ -258,10 +258,11 @@ fn default_font_size() -> u32 {
     14
 }
 fn default_font_family() -> String {
-    // 与前端 utils/fonts.ts MONO_FONT_STACK 保持一致——首位随包内置的
-    // Maple Mono NF CN（global.css @font-face 注册，woff2 由官方 v7.9 TTF
-    // 转码），尾部垫 CJK 回退，否则西文 mono 无中文字形，Windows 中文落宋体
-    "'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', 'PingFang SC', 'Microsoft YaHei', monospace".to_string()
+    // 与前端 utils/fonts.ts UI_FONT_STACK 保持一致：界面默认跟随系统 UI 字体
+    // （Windows 11 = Segoe UI Variable + 微软雅黑 UI）。中文回退必须显式垫在
+    // 西文字体之后，否则 WebView2 会把中文落到宋体（控制台风格的老字体）。
+    // 代码/编辑器/终端的等宽栈另见前端 MONO_FONT_STACK。
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Ubuntu', 'Droid Sans', 'Helvetica Neue', Arial, sans-serif".to_string()
 }
 fn default_notifications_enabled() -> bool {
     true

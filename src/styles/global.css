@@ -4,7 +4,7 @@
 
 /* Maple Mono NF CN —— 随包内置的默认字体（官方 v7.9 TTF 转 woff2，OFL-1.1，
  * LICENSE 见同目录）。中英文严格 2:1 的等宽字体。家族名必须与字体内部名、
- * 各默认栈（utils/fonts.ts MONO_FONT_STACK / UI_FONT_STACK）一致。
+ * 等宽默认栈（utils/fonts.ts MONO_FONT_STACK）一致。
  * 只注册 400/700 两枚：字重 500/600 由 CSS 匹配落到 400/700。 */
 @font-face {
   font-family: "Maple Mono NF CN";
@@ -33,9 +33,10 @@
   /* 等宽栈：首位随包 Maple Mono NF CN（上方 @font-face），尾部垫 CJK 回退：
      西文 mono 无中文字形，不垫则 Windows 落到宋体 */
   --aide-font-mono: 'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', 'PingFang SC', 'Microsoft YaHei', monospace;
-  /* 界面正文（按钮/标签/面板）首屏兜底：useSettings 同步 --aide-font-ui，
-     默认栈（用户未设置）时随包字体优先、Inter 兜底，用户显式选字体后跟随。 */
-  --aide-font-ui: 'Maple Mono NF CN', 'Inter Variable', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  /* 界面正文（按钮/标签/面板/聊天正文）首屏兜底：与 utils/fonts.ts 的
+     UI_FONT_STACK 一致——跟随系统 UI 字体（Win11 Segoe UI Variable +
+     微软雅黑 UI），useSettings 随后按用户选择同步。 */
+  --aide-font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Ubuntu', 'Droid Sans', 'Helvetica Neue', Arial, sans-serif;
   --aide-bg-deep: #141218;
   --aide-bg-base: #1a1820;
   --aide-bg-raised: #221f29;
@@ -101,8 +102,8 @@ html, body, #app {
   /* 玻璃后门：普通主题 ambientScene 为 "none" → 无图像；玻璃主题为极光渐变 */
   background-image: var(--aide-ambient-scene);
   color: var(--aide-text-primary);
-  /* 界面正文跟随 --aide-font-ui（useSettings 同步：默认 = 随包 Maple 优先、
-     Inter 兜底，用户选字体后跟随所选栈） */
+  /* 界面正文跟随 --aide-font-ui（useSettings 同步：默认 = 系统 UI 字体，
+     用户选字体后跟随所选栈） */
   font-family: var(--aide-font-ui);
   font-size: 13px;
 }

@@ -11,7 +11,7 @@ vi.mock("@aide/sdk/utils/fonts", async (importOriginal) => {
   return { ...actual, isFontInstalled: vi.fn() };
 });
 
-import { isFontInstalled, CJK_MONO_FALLBACK } from "@aide/sdk/utils/fonts";
+import { isFontInstalled, CJK_MONO_FALLBACK, UI_FONT_STACK } from "@aide/sdk/utils/fonts";
 import FontSelect from "./FontSelect.vue";
 
 const probeMock = vi.mocked(isFontInstalled);
@@ -68,6 +68,14 @@ describe("选中态解析（定形精确匹配）", () => {
     await nextTick();
     expect(labelOf(wrapper)).toBe("自定义…");
     expect(customValueOf(wrapper)).toBe(MONO_DEFAULT);
+  });
+
+  it("界面字体默认值 UI_FONT_STACK → 显示「系统默认」，不产生 emit", async () => {
+    wrapper = mountSelect(UI_FONT_STACK);
+    await nextTick();
+    expect(labelOf(wrapper)).toBe("系统默认");
+    expect(wrapper.find("input.custom-input").exists()).toBe(false);
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
   });
 });
 
@@ -137,7 +145,10 @@ describe("自定义输入防回写", () => {
 describe("下拉选择", () => {
   beforeEach(() => probeMock.mockReset());
 
-  it.each(["system-ui", "monospace"] as const)("系统默认保存为 %s，且无需探测到本机字体", async (systemFontFamily) => {
+  it.each([
+    ["system-ui", UI_FONT_STACK],
+    ["monospace", "monospace"],
+  ] as const)("系统默认（%s 用途）保存为 %s，且无需探测到本机字体", async (systemFontFamily, expected) => {
     wrapper = mountSelect(JETBRAINS_STACK);
     await wrapper.setProps({ systemFontFamily });
     await wrapper.find("button.themed-select").trigger("click");
@@ -146,8 +157,8 @@ describe("下拉选择", () => {
     expect(option).toBeTruthy();
     option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await nextTick();
-    expect(lastEmitted(wrapper)).toBe(systemFontFamily);
-    await wrapper.setProps({ modelValue: systemFontFamily });
+    expect(lastEmitted(wrapper)).toBe(expected);
+    await wrapper.setProps({ modelValue: expected });
     expect(labelOf(wrapper)).toBe("系统默认");
     expect(wrapper.find("input.custom-input").exists()).toBe(false);
   });
