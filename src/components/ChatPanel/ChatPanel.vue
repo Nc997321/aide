@@ -24,7 +24,6 @@ import { pickAnswer } from "./answerSlot";
 import HeroWelcome from "./hero/HeroWelcome.vue";
 import { DEFAULT_CHAT_MODE, type ChatMode } from "./modes";
 import ChatInputBox from "./ChatInputBox.vue";
-import ThinkingLine from "./ThinkingLine.vue";
 import { pickWorkingVerb } from "./workingVerbs";
 import { applyLspChoice, lspLangsToAsk, pendingLspAsk } from "./lspSendGate";
 import LspSendPrompt from "./LspSendPrompt.vue";
@@ -565,8 +564,6 @@ const activityChips = computed<ActivityChip[]>(() =>
     bgTaskChip(props.bgTasks ?? [], props.bgDockOpen),
   ].filter((c): c is ActivityChip => c !== null),
 );
-const showThinkingInMessages = computed(() => activityChips.value.length > 0 && props.messages.length > 0);
-
 /** chip 点击：开对应 tab；已开着就收起（三个 tab 互斥，见 openActivityTab）。
  *  btw 不是活动抽屉的 tab：点它 = 打开会话右侧的 btw 侧栏。 */
 function onToggleActivity(tab: ActivityChipTarget) {
@@ -613,13 +610,11 @@ watch(isHero, (now, prev) => {
   });
 }, { flush: "pre" });
 
-// 通用思考行与压缩状态条共用一个秒级计时器：压缩时以 SDK 生命周期到达的
+// 活动带的思考状态与压缩状态条共用一个秒级计时器：压缩时以 SDK 生命周期到达的
 // startedAt 为准，普通生成时才从 busy 开始计时。不会额外引入高频更新。
 const activityElapsed = ref(0);
-/** 此刻在想：忙、没有在等用户作答、不在压缩上下文（消息流末尾的思考行据此淡入淡出）。 */
+/** 此刻在想：忙、没有在等用户作答、不在压缩上下文（活动带据此显示状态词与计时）。 */
 const thinkingNow = computed(() => !!props.isBusy && !displayedPermission.value && !contextCompactionVal.value);
-/** 消息流末尾的思考行在不在可视区：往上翻走了，活动带补一个精简的「思考中」（中断始终在活动带）。 */
-const thinkingLineInView = ref(true);
 const busyStartedAt = ref<number | null>(null);
 let activityTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -877,15 +872,6 @@ function onOpenBgDock(taskId: string) {
           :feed="turnChanges"
           :session-id="props.sessionId"
         />
-        <!-- 有任务 chip 时，思考状态留在消息末尾，给活动带腾出横向空间。 -->
-        <ThinkingLine
-          v-if="showThinkingInMessages"
-          :active="thinkingNow"
-          :label="workingVerb"
-          :elapsed-seconds="activityElapsed"
-          :tip="thinkingTip"
-          @in-view="thinkingLineInView = $event"
-        />
       </div>
       </div>
 
@@ -958,14 +944,14 @@ function onOpenBgDock(taskId: string) {
       />
 
       <!-- 活动带：压缩 / 思考 + 计时 + 轮换提示、子代理与后台任务 chip、中断，一行。
-           不随消息滚动——上滚读历史时状态可见、中断按钮仍触手可及。 -->
+           状态词固定住在这里，不再随 chip 出现搬进消息流；不随消息滚动——
+           上滚读历史时状态可见、中断按钮仍触手可及。 -->
       <ActivityStrip
         :compaction="contextCompactionVal"
         :thinking="thinkingNow"
-        :thinking-label="!showThinkingInMessages || !thinkingLineInView"
         :label="workingVerb"
         :elapsed-seconds="activityElapsed"
-        :tip="showThinkingInMessages ? null : thinkingTip"
+        :tip="thinkingTip"
         :chips="activityChips"
         @interrupt="emit('interrupt')"
         @toggle="onToggleActivity"

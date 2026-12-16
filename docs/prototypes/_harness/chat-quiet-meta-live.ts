@@ -16,7 +16,6 @@ import { vTooltip } from "../../../src/directives/tooltip";
 import ChatMessage from "../../../src/components/ChatMessage.vue";
 import ThemedSelect from "../../../src/components/ThemedSelect.vue";
 import ModelEffortPicker from "../../../src/components/ChatPanel/ModelEffortPicker.vue";
-import ThinkingLine from "../../../src/components/ChatPanel/ThinkingLine.vue";
 import ActivityStrip from "../../../src/components/activity/ActivityStrip.vue";
 import type { ActivityChip } from "../../../src/components/activity/activityChips";
 import type { ChatMessage as Msg, ContentBlock } from "../../../src/types/chat";
@@ -66,8 +65,6 @@ const assistant: Msg = {
 };
 
 const bgChip: ActivityChip = { tab: "bg" as ActivityChip["tab"], label: "后台", tone: "run", running: 1, title: "", open: false };
-/** 活动带两种状态：消息流末尾的「正在思考」看得见（strip 只剩 chip） / 往上翻走了（strip 亮出「思考中」） */
-const scrolledAway = ref(new URLSearchParams(location.search).has("away"));
 
 /** btw 批注：支线答完后插进主对话的那条（默认折叠） */
 const btwNote: Msg = {
@@ -99,13 +96,12 @@ createApp({
       h(ChatMessage, { message: user }),
       h(ChatMessage, { message: assistant }),
       h(ChatMessage, { message: btwNote }),
-      h(ThinkingLine, { active: !scrolledAway.value, elapsedSeconds: 26, tip: null }),
       // 输入框 + 下方状态行（只摆外观，结构同 ChatInputBox 的 .chat-input-box / .composer-foot）
       h("div", { style: "margin:24px 12px 0" }, [
         h(ActivityStrip, {
           compaction: null,
           thinking: true,
-          thinkingLabel: scrolledAway.value,
+          label: "琢磨中",
           elapsedSeconds: 24,
           tip: null,
           chips: [bgChip],

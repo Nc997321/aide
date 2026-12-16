@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>活动状态：思考行与后台任务的位置 · 原型</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --aide-bg-deep: rgba(8,10,16,.82);
+    --aide-bg-base: rgba(17,19,29,.52);
+    --aide-bg-raised: rgba(24,26,38,.48);
+    --aide-text-primary: #eef0f8;
+    --aide-text-secondary: #b9bdd0;
+    --aide-text-muted: #7c8296;
+    --aide-accent: #a5b8ff;
+    --aide-accent-subtle: rgba(150,170,255,.16);
+    --aide-agent-accent: #e0a3d8;
+    --aide-success: #6ee7a8;
+    --aide-danger: #f87171;
+    --aide-border: rgba(255,255,255,.1);
+    --aide-border-strong: rgba(255,255,255,.17);
+    --aide-surface-default: rgba(255,255,255,.06);
+    --aide-surface-hover: rgba(255,255,255,.1);
+    --aide-radius-lg: 14px;
+    --aide-radius-sm: 8px;
+    --aide-shadow-sm: 0 1px 2px rgba(0,0,0,.3);
+    --aide-highlight-inset: inset 0 1px 0 rgba(255,255,255,.12);
+    --aide-ease: cubic-bezier(.2,.8,.2,1);
+    --aide-font-ui: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    --aide-font-mono: "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 80px;
+    background:
+      radial-gradient(560px 380px at 10% -8%, rgba(124,108,255,.32), transparent 65%),
+      radial-gradient(520px 420px at 96% 6%, rgba(64,190,220,.22), transparent 65%),
+      radial-gradient(640px 340px at 60% 112%, rgba(210,110,190,.16), transparent 70%),
+      #0a0b11;
+    color: var(--aide-text-primary);
+    font-family: var(--aide-font-ui);
+  }
+  .page { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .lede { color: var(--aide-text-muted); font-size: 12.5px; margin: 0 0 26px; line-height: 1.7; }
+  .case { margin-bottom: 34px; }
+  .case-title { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--aide-text-secondary); margin: 0 0 10px; }
+  .case-title b { color: var(--aide-text-primary); font-size: 13px; }
+  .tag { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--aide-border); color: var(--aide-text-muted); }
+  .tag.now { color: var(--aide-danger); border-color: color-mix(in srgb, var(--aide-danger) 40%, var(--aide-border)); }
+  .tag.new { color: var(--aide-success); border-color: color-mix(in srgb, var(--aide-success) 40%, var(--aide-border)); }
+  .chat { border: 1px solid var(--aide-border); border-radius: var(--aide-radius-lg); background: var(--aide-bg-base); padding: 18px 16px 12px; }
+  .message { padding-left: 4px; font-size: 13px; line-height: 1.65; color: var(--aide-text-secondary); }
+  .message p { margin: 0 0 10px; }
+  .meta { color: var(--aide-text-muted); font-size: 11px; font-family: var(--aide-font-mono); margin-bottom: 4px; }
+
+  /* 消息流末尾的思考行（现状） */
+  .tline { height: 28px; padding: 2px 12px 0 32px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--aide-text-muted); }
+  .tline .verb { font-weight: 500; background: linear-gradient(90deg, var(--aide-text-muted) 0%, var(--aide-text-muted) 33%, var(--aide-agent-accent) 50%, var(--aide-text-muted) 67%, var(--aide-text-muted) 100%); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 2.5s linear infinite; }
+  .elapsed { font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  /* 活动带 */
+  .astrip { flex: none; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; font-size: 12px; color: var(--aide-text-muted); }
+  .thinking { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+  .thinking .verb { flex-shrink: 0; font-weight: 500; background: linear-gradient(90deg, var(--aide-text-muted) 0%, var(--aide-text-muted) 33%, var(--aide-agent-accent) 50%, var(--aide-text-muted) 67%, var(--aide-text-muted) 100%); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 2.5s linear infinite; }
+  .tip { margin-left: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: inline-flex; align-items: baseline; gap: 6px; font-size: 11px; }
+  .tip-label { flex-shrink: 0; font-size: 10px; color: var(--aide-accent); background: var(--aide-accent-subtle); padding: 0 4px; border-radius: 3px; }
+  .tip-body { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding-left: 10px; border-left: 1px solid var(--aide-border); }
+  .chips.alone { padding-left: 0; border-left: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--aide-border); background: var(--aide-bg-raised); color: var(--aide-text-secondary); font-size: 12px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--aide-success); animation: pulse 1.4s infinite; }
+  .chip-n { font-family: var(--aide-font-mono); font-size: 11px; color: var(--aide-accent); }
+  .interrupt { margin-left: auto; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--aide-border); background: var(--aide-surface-default); display: grid; place-items: center; flex-shrink: 0; }
+  .interrupt i { display: block; width: 8px; height: 8px; border-radius: 2px; background: var(--aide-text-secondary); }
+
+  .composer { margin-top: 8px; border: 1px solid var(--aide-border); border-radius: var(--aide-radius-lg); background: var(--aide-bg-deep); color: var(--aide-text-muted); font-size: 13px; padding: 11px 12px; box-shadow: var(--aide-highlight-inset); }
+  .foot { display: flex; justify-content: space-between; align-items: center; padding: 5px 4px 0; font-size: 11.5px; color: var(--aide-text-muted); }
+
+  @keyframes shimmer { 0% { background-position: 100% center; } 100% { background-position: 0% center; } }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .note { margin: 8px 2px 0; font-size: 11.5px; line-height: 1.7; color: var(--aide-text-muted); }
+  .note b { color: var(--aide-text-secondary); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>「推敲中」和「后台任务」应该在同一行</h1>
+  <p class="lede">
+    背景：现在有子会话 / 子代理 / 后台任务 chip 时，思考行会从底部活动带搬到消息流末尾，
+    所以它看起来在「后台」那行上面；chip 一出现就搬一次、消失再搬回来，中间还留一格空白。
+    下面是现状与建议的并排对照（同一段对话、同一组状态）。
+  </p>
+
+  <section class="case">
+    <div class="case-title"><span class="tag now">现状</span><b>两行</b><span>思考行在消息流里，chip 在底部</span></div>
+    <div class="chat">
+      <div class="message">
+        <p>我先把底部那几个胶囊改成纯文字、悬停才出底色，字体的事随后说。</p>
+        <p class="meta">claude-opus-5-5 · 均衡 ↓ 18.2k ↑ 1.4k</p>
+      </div>
+      <div class="tline">
+        <svg width="16" height="16" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M 5 25 L 15 5 Q 16 3 18 6 L 28 26 L 22 15 L 5 25" stroke="#494e59" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 5 25 L 15 5 Q 16 3 18 6 L 28 26 L 22 15 L 5 25" pathLength="100" stroke="#b4d0ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="18 82" style="animation: flow 1.65s linear infinite"/>
+        </svg>
+        <span class="verb">推敲中</span>
+        <span class="elapsed">26s</span>
+      </div>
+      <div class="astrip">
+        <div class="chips alone">
+          <span class="chip"><span class="dot"></span>后台<span class="chip-n">1</span></span>
+        </div>
+        <div class="interrupt"><i></i></div>
+      </div>
+      <div class="composer">输入消息…</div>
+      <div class="foot"><span>自动模式</span><span>Opus 5.5 · 进阶</span></div>
+    </div>
+    <p class="note">chip 出现时，思考行从底部搬进消息流；chip 结束再搬回来。中间那一格高度是常驻的，空闲时留白。</p>
+  </section>
+
+  <section class="case">
+    <div class="case-title"><span class="tag new">建议</span><b>一行</b><span>思考、chip、停止都在底部活动带</span></div>
+    <div class="chat">
+      <div class="message">
+        <p>我先把底部那几个胶囊改成纯文字、悬停才出底色，字体的事随后说。</p>
+        <p class="meta">claude-opus-5-5 · 均衡 ↓ 18.2k ↑ 1.4k</p>
+      </div>
+      <div class="astrip">
+        <div class="thinking">
+          <svg width="16" height="16" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M 5 25 L 15 5 Q 16 3 18 6 L 28 26 L 22 15 L 5 25" stroke="#494e59" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M 5 25 L 15 5 Q 16 3 18 6 L 28 26 L 22 15 L 5 25" pathLength="100" stroke="#b4d0ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="18 82" style="animation: flow 1.65s linear infinite"/>
+          </svg>
+          <span class="verb">推敲中</span>
+          <span class="elapsed">26s</span>
+          <span class="tip"><span class="tip-label">小提示</span><span class="tip-body">按 Esc 可以随时中断这一轮</span></span>
+        </div>
+        <div class="chips">
+          <span class="chip"><span class="dot"></span>后台<span class="chip-n">1</span></span>
+        </div>
+        <div class="interrupt"><i></i></div>
+      </div>
+      <div class="composer">输入消息…</div>
+      <div class="foot"><span>自动模式</span><span>Opus 5.5 · 进阶</span></div>
+    </div>
+    <p class="note">思考状态永远在同一个位置（底部活动带），和 chip、停止按钮排成一行；消息流末尾不再有会搬家的那一行，也没有空闲留白。窄窗格时小提示先省略，chip 和停止按钮保持完整。</p>
+  </section>
+</div>
+<style>
+@keyframes flow { to { stroke-dashoffset: -100; } }
+</style>
+</body>
+</html>

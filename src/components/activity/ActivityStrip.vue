@@ -16,15 +16,13 @@ import type { ActivityChip, ActivityChipTarget } from "./activityChips";
  * 取代原来竖着堆的三条（思考行、子代理状态条、后台任务条）。没有任何内容时整条不渲染、
  * 不占高度。「有待确认卡片时不显示正在思考」由调用方算进 thinking（会话在等用户，不是在想）。
  *
- * 没有任务 chip 时，思考状态与中断共用这一行。有任务时，调用方可以把状态放到消息流末尾，
- * 这时用 thinkingLabel 隐藏本行的状态字样，给 chip 留空间。
+ * 思考状态固定住在这条带上，和 chip、中断同一行：chip 出现时不再把状态词搬进消息流，
+ * 状态始终只在一个地方、也不会随回合结束留出空槽。
  */
 const props = defineProps<{
   compaction: ContextCompactionState | null;
   thinking: boolean;
-  /** 是否显示「思考中」字样（消息流末尾那行看不见时才要）；缺省显示 */
-  thinkingLabel?: boolean;
-  /** 状态词（与消息流末尾那行同一个，见 ChatPanel/workingVerbs.ts）；缺省「处理中」 */
+  /** 状态词（见 ChatPanel/workingVerbs.ts）；缺省「处理中」 */
   label?: string;
   elapsedSeconds: number;
   tip: UsageTip | null;
@@ -39,7 +37,7 @@ const emit = defineEmits<{
 const compacting = computed(() => props.compaction?.stage === "compacting");
 const showInterrupt = computed(() => compacting.value || (!props.compaction && props.thinking));
 const visible = computed(() => !!props.compaction || props.thinking || props.chips.length > 0);
-const showThinking = computed(() => props.thinking && props.thinkingLabel !== false);
+const showThinking = computed(() => props.thinking);
 </script>
 
 <template>
