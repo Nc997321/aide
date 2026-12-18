@@ -11,14 +11,17 @@ import type { ChatEvent } from "../engine/types.js";
  *  3. system/task_notification → handleNotification（终态，调用方停 tail）
  */
 
-/** 后台回执的两种变体（claude.exe 二进制里实锤的原文）：
+/** 后台回执的三种变体（claude.exe 二进制里实锤的原文）：
  *  变体一：Command running in background with ID: <id>. Output is being written to: <path>. You will be notified when it completes. …
  *  变体二：… ID: <id>. Output is being written to: <path>（行尾/串尾结束，无 notified 后缀）
+ *  变体三（前台命令超时被自动转后台）：Command did not complete within its 120s timeout and was moved to the background (ID: <id>). Output is being written to: <path>. …
+ *  id 只取 [A-Za-z0-9_-]，并容忍闭合括号——不能用 \S+?：变体三的「(ID: x).」会把
+ *  「)」吃进 id，导致任务 id 与后续终态通知的 task_id 对不上、面板永远「运行中」。
  *  路径可能带空格（用户目录含空格时），所以懒匹配到「. You will be notified」或行尾，
  *  再剥掉句末句号。 */
 export function parseBackgroundAck(content: string): { taskId: string; outputFile: string } | null {
   if (!content.includes("Output is being written to:")) return null;
-  const m = content.match(/\bID:\s*(\S+?)\.\s+Output is being written to:\s*(.+?)(?:\.\s+You will be notified|\r?\n|$)/);
+  const m = content.match(/\bID:\s*([A-Za-z0-9_-]+)\)?\.\s+Output is being written to:\s*(.+?)(?:\.\s+You will be notified|\r?\n|$)/);
   if (!m) return null;
   let outputFile = m[2].trim();
   if (outputFile.endsWith(".")) outputFile = outputFile.slice(0, -1); // 句末标点，不是路径一部分

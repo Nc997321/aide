@@ -28,6 +28,18 @@ describe("parseBackgroundAck", () => {
     expect(parseBackgroundAck(content)).toEqual({ taskId: "abc123", outputFile: "/tmp/tasks/abc123.output" });
   });
 
+  // 2026-12-18 线上实锤：前台 Bash 超时被 CLI 自动转后台时，回执是「(ID: <id>).」——
+  // 旧正则 \S+? 会把「)」吃进 taskId，后续终态通知（task_id 不带括号）对不上，
+  // 面板一直停在「运行中」。
+  it("parses timeout-auto-backgrounded variant with parenthesized ID (no trailing paren in taskId)", () => {
+    const content =
+      "Command did not complete within its 120s timeout and was moved to the background (ID: btgkyg2ci). Output is being written to: C:\\Users\\<user>\\AppData\\Local\\Temp\\claude\\x\\tasks\\btgkyg2ci.output. You will be notified when it completes. It is running now: do not start a second copy while it runs.";
+    expect(parseBackgroundAck(content)).toEqual({
+      taskId: "btgkyg2ci",
+      outputFile: "C:\\Users\\<user>\\AppData\\Local\\Temp\\claude\\x\\tasks\\btgkyg2ci.output",
+    });
+  });
+
   it("returns null for normal tool results", () => {
     expect(parseBackgroundAck("total 8\n-rw-r--r-- 1 user user 12 Jan 1 a.ts")).toBeNull();
     expect(parseBackgroundAck("")).toBeNull();
@@ -184,6 +196,25 @@ describe("mapSdkMessage background bash pipeline", () => {
     expect(starts).toHaveLength(1);
     expect(starts[0]).toMatchObject({ id: "t1", command: "pnpm dev", outputFile: "/tmp/t1.output" });
     expect(started).toEqual(["t1"]);
+  });
+
+  it("前台 Bash 超时自动转后台 → TaskStop 停止：按不带括号的 task_id 收尾（2026-12-18 回归）", () => {
+    const { events, started, stopped, call } = setup();
+    // 入参没有 run_in_background：是 CLI 自己把超时的前台命令转入后台
+    call({
+      type: "assistant",
+      message: { model: "claude-x", content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "grep ...", description: "Locate provider" } }] },
+    });
+    // 前台 Bash 的 task_started 被忽略（run_in_background 为 false），任务靠回执登记
+    call({ type: "system", subtype: "task_started", task_id: "t9", tool_use_id: "tu1", task_type: "local_bash" });
+    call(userToolResult("tu1", "Command did not complete within its 120s timeout and was moved to the background (ID: t9). Output is being written to: C:\\tmp\\t9.output. You will be notified when it completes. It is running now: do not start a second copy while it runs."));
+    // 模型调 TaskStop → CLI 发 structured task_notification（task_id 不带括号）
+    call({ type: "system", subtype: "task_notification", task_id: "t9", tool_use_id: "tu1", status: "stopped" });
+    expect(events.map((e) => e.type)).toEqual(["tool_use_start", "bg_task_started", "tool_result", "bg_task_ended"]);
+    expect(events[1]).toMatchObject({ id: "t9", command: "grep ...", description: "Locate provider", outputFile: "C:\\tmp\\t9.output" });
+    expect(events[3]).toMatchObject({ id: "t9", status: "stopped" });
+    expect(started).toEqual(["t9"]);
+    expect(stopped).toEqual(["t9"]);
   });
 
   it("前台 Bash 全链路不产生任何 bg_task 事件（task_started/task_notification 都被忽略）", () => {
