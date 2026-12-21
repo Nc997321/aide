@@ -51,6 +51,7 @@
  * 段收尾自动收起），状态机在 ChatStore，页面只传视口限高。
  */
 import { common } from '@kit.AbilityKit';
+import { curves } from '@kit.ArkUI';
 import { ConnModel, connModel } from '../conn/ConnModel';
 import { ChatModel, chatModel, EFFORT_TIERS, effortLabel, modelDisplayName } from '../session/ChatModel';
 import { EffortTier } from '../session/ChatModel';
@@ -103,6 +104,10 @@ const TOAST_BG: ResourceColor = '#E61D2129';
  *  上界），下限盖住空态文案「正在获取模型列表…」。 */
 const MODEL_POP_MIN_W: number = 150;
 const MODEL_POP_MAX_W: number = 236;
+/** 选项行内名称 / mono id 的宽度上限（量测与渲染共用，两边上限必须一致：
+ *  量得窄而渲染得宽 = 名字截断后行尾留一大片空白）。 */
+const MODEL_ROW_NAME_MAX_W: number = 176;
+const MODEL_ROW_ID_MAX_W: number = 128;
 
 /** 思考程度浮层卡宽（原型 .ef-pop 定宽 218；三档行结构固定，无需自适应）。 */
 const EFFORT_POP_W: number = 218;
@@ -199,10 +204,14 @@ export struct ChatPage {
   @Local rootHeight: number = 0;
   /** 页面根宽度（onAreaChange 回写；思考程度浮层右缘收边的换算基准）。 */
   @Local rootWidth: number = 0;
-  /** 工具行实测高（onAreaChange 回写；浮层底缘锚定的换算基准：底缘 = 输入栏
-   *  底 padding 8 + 工具行高 + 间距 8 = 工具行上缘再让 8px，对照原型
-   *  .md-pop bottom: calc(100% + 8px)——面板浮在输入框区上方，紧贴其 chip）。 */
-  @Local chipBarHeight: number = 0;
+  /** 输入区整块高度（onAreaChange 回写；＋ 菜单浮层底缘 = 它 + 10）。 */
+  @Local composerHeight: number = 0;
+  /** 输入区激活态（聚焦 / 有草稿 / 有附件）：驱动「两件套 ↔ 一整卡」的形变与模型行显隐。 */
+  @Local inputActive: boolean = false;
+  /** 根节点在窗口里的 top（浮层锚点换算用：页面会被键盘顶起，绝对高度不可靠）。 */
+  @Local rootTopGlobal: number = 0;
+  /** 模型 · 档位行的窗口 top（实测；浮层底缘 = 它 - 8）。 */
+  @Local chipTopGlobal: number = 0;
   /** 模型 chip 实测宽（onAreaChange 回写；思考程度浮层的左缘锚定基准）。 */
   @Local modelChipWidth: number = 0;
   /** 消息结构变更同步回调（aboutToAppear 注册 / aboutToDisappear 反注册）。 */
@@ -619,7 +628,10 @@ export struct ChatPage {
           }
           .width('100%').constraintSize({ minHeight: 48 })
           .border({ width: { bottom: 1 }, color: $r('app.color.line') })
-          .onClick(() => { this.draft = suggestion; })
+          .onClick(() => {
+            this.draft = suggestion;
+            this.setInputActive(true);
+          })
         }, (suggestion: string) => suggestion)
       }
       .width('100%').padding({ left: 24, right: 24, top: 14, bottom: 22 })
@@ -1073,7 +1085,8 @@ export struct ChatPage {
       DocumentMessageContent({
         message: m,
         workspaceRoot: workspaceModel.rootOfKey(this.store.spawnWsKey),
-        renderBlock: (b: ContentBlock, live: boolean) => { this.blockView(b, live) }
+        renderBlock: (b: ContentBlock, live: boolean) => { this.blockView(b, live) },
+        renderThinkingRun: (blocks: ThinkingBlock[], live: boolean) => { this.thinkingRunView(blocks) }
       })
       // 语音 chip：正文消息尾部（对照原型 .sp-chip 挂 assistant 消息末尾）——
       // 点 = 听书（小艺朗读面板），长按 = 自动播报开关；三态见 VoiceChip
@@ -1096,12 +1109,18 @@ export struct ChatPage {
     return false;
   }
 
+  /** 一张思考卡 = 一组连续思考段（页面只提供视口限高，状态在 store/块上）。 */
+  @Builder
+  thinkingRunView(blocks: ThinkingBlock[]) {
+    ThinkingCard({ blocks: blocks, maxHeight: this.thinkingMaxH() })
+  }
+
   @Builder
   blockView(b: ContentBlock, live: boolean) {
     if (b instanceof TextBlock) {
       MarkdownText({ raw: b.text, live: live })
     } else if (b instanceof ThinkingBlock) {
-      ThinkingCard({ block: b, maxHeight: this.thinkingMaxH() })
+      this.thinkingRunView([b])
     } else if (b instanceof SubagentBlock) {
       this.subagentView(b)
     } else if (b instanceof ToolCallBlock) {
@@ -1535,10 +1554,11 @@ export struct ChatPage {
         .fontSize(22)
         .fontColor([$r('app.color.text_primary')])
     }
-    .width(40)
-    .height(40)
-    .borderRadius(20)
-    .backgroundColor($r('app.color.input_bg'))
+    .width(38)
+    .height(38)
+    .borderRadius(19)
+    .backgroundColor(this.inputActive ? Color.Transparent : $r('app.color.input_bg'))
+    .margin({ bottom: this.inputActive ? 2 : 3 })
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .accessibilityText('添加附件')
@@ -1633,7 +1653,7 @@ export struct ChatPage {
       .backgroundColor($r('app.color.card_bg'))
       .border({ width: 1, color: $r('app.color.line') })
       .shadow({ radius: 36, color: '#241D2129', offsetX: 0, offsetY: 12 })
-      .margin({ left: 12, bottom: this.chipBarHeight + 24 })
+      .margin({ left: 12, bottom: this.composerHeight + 10 })
       .onClick(() => {
         // 空点击拦截落穿
       })
@@ -1780,155 +1800,244 @@ export struct ChatPage {
     return provider !== null ? provider.name : (this.pv.refreshing ? '加载供应商…' : '选择供应商');
   }
 
-  @Builder
-  providerChip() {
-    Row({ space: 6 }) {
-      if (this.pv.activeProvider() !== null) {
-        ProviderMark({ p: this.pv.activeProvider(), markSize: 12, tint: $r('app.color.text_secondary') })
-      }
-      Text(this.providerLabel()).fontSize(12).fontColor($r('app.color.text_secondary'))
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 200 })
-      SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(14).fontColor([$r('app.color.text_secondary')])
-    }
-    .constraintSize({ minHeight: 32 }).padding({ left: 4, right: 6 })
-    .onClick(() => { this.store.handlePopups(); drawerState.openProviderPicker(); })
-  }
-
+  /**
+   * 输入区（对齐参考图）：上排「＋ / 胶囊 / 发送」，下排「模型 · 档位」。
+   * 胶囊里不放模型——模型/档位信息收在胶囊下方一行 12px 灰字里，点开才是浮层
+   * （供应商切换挂在浮层首行，见 modelPopView）。
+   */
   @Builder
   inputBarView() {
-    // 整块圆角输入卡：正文独占上层，附件 / 模型档位 / 发送收在底部操作栏。
-    Column({ space: 4 }) {
-      Row() {
-        this.providerChip()
-        Blank()
-      }.width('100%')
+    Column({ space: 0 }) {
       if (this.att.items.length > 0) {
         this.atStripView()
       }
-      TextArea({ text: this.draft, placeholder: this.inputPlaceholder() })
-        .onChange((value: string) => {
-          this.draft = value;
-        })
-        .onFocus(() => {
-          this.store.handlePopups();
-        })
-        .fontSize(16)
-        .fontColor($r('app.color.text_primary'))
-        .placeholderColor($r('app.color.text_secondary'))
-        .backgroundColor(Color.Transparent)
-        .borderRadius(0)
-        .padding({ left: 4, right: 4, top: 6, bottom: 6 })
-        .constraintSize({ minHeight: 56, maxHeight: 144 })
-        .width('100%')
-        .enabled(this.conn.state === 'authed')
-
-      Row({ space: 8 }) {
+      // 空闲 = ＋ 圆 + 浅灰胶囊两件套；激活 = 两件套融成一整卡（圆底/胶囊底淡出，
+      // 容器底色与投影淡入）。animateTo 统一驱动：padding / 圆角 / 间距 / 高度。
+      Row({ space: this.inputActive ? 6 : 9 }) {
         this.plusBtn()
         Row() {
-          this.modelChip()
-          this.effortChip()
+          TextArea({ text: this.draft, placeholder: this.inputPlaceholder() })
+            .onChange((value: string) => {
+              this.draft = value;
+              if (value.trim() !== '') {
+                this.setInputActive(true);
+              }
+            })
+            .onFocus(() => {
+              this.store.handlePopups();
+              this.setInputActive(true);
+            })
+            .onBlur(() => {
+              if (this.draft.trim() === '' && this.att.items.length === 0) {
+                this.setInputActive(false);
+              }
+            })
+            .fontSize(15)
+            .fontColor($r('app.color.text_primary'))
+            .placeholderColor($r('app.color.text_secondary'))
+            .backgroundColor(Color.Transparent)
+            .borderRadius(0)
+            .padding({ left: 0, right: 0, top: 6, bottom: 7 })
+            .constraintSize({ minHeight: 34, maxHeight: 100 })
+            .layoutWeight(1)
+            .enabled(this.conn.state === 'authed')
+          this.sendBtn()
         }
-        .constraintSize({ maxWidth: this.rootWidth > 0 ? Math.max(100,
-          this.rootWidth - (this.store.contextUsage !== null ? 172 : 132)) : 220 })
-        .height(40)
-        .borderRadius(20)
-        .backgroundColor($r('app.color.input_bg'))
-        .alignItems(VerticalAlign.Center)
+        .layoutWeight(1)
+        .constraintSize({ minHeight: this.inputActive ? 38 : 44 })
+        .padding({
+          left: this.inputActive ? 4 : 14,
+          right: 3,
+          top: this.inputActive ? 2 : 3,
+          bottom: 3
+        })
+        .borderRadius(this.inputActive ? 12 : 22)
+        .backgroundColor(this.inputActive ? Color.Transparent : $r('app.color.input_bg'))
+        .alignItems(VerticalAlign.Bottom)
+      }
+      .width('100%')
+      .padding({
+        left: this.inputActive ? 9 : 0,
+        right: this.inputActive ? 8 : 0,
+        top: this.inputActive ? 7 : 0,
+        bottom: this.inputActive ? 7 : 0
+      })
+      .borderRadius(this.inputActive ? 22 : 24)
+      .backgroundColor(this.inputActive ? $r('app.color.card_bg') : Color.Transparent)
+      .border({ width: 1, color: this.inputActive ? $r('app.color.line') : Color.Transparent })
+      .shadow(this.inputActive
+        ? { radius: 30, color: '#1A272724', offsetX: 0, offsetY: 10 }
+        : { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 })
+      .alignItems(VerticalAlign.Bottom)
 
+      // 模型行：激活才存在——高度 / 透明度 / 位移一起过渡（不靠 if 分支硬切，
+      // 否则节点重建没有中间态）。未激活时裁到 0 且不接收点击。
+      Row({ space: 2 }) {
+        this.modelEffortChip()
         Blank()
         if (this.store.contextUsage !== null) {
           this.contextRing()
         }
-        Row() {
-          SymbolGlyph($r('sys.symbol.arrow_up'))
-            .fontSize(22)
-            .fontColor([this.canSend() ? $r('app.color.accent_foreground') : $r('app.color.text_secondary')])
-        }
-        .width(40)
-        .height(40)
-        .borderRadius(20)
-        .backgroundColor(this.canSend() ? $r('app.color.accent') : $r('app.color.input_bg'))
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .accessibilityText('发送消息')
-        .onClick(() => {
-          this.onSend();
-        })
       }
       .width('100%')
+      .height(this.metarowShown() ? 33 : 0)
+      .opacity(this.metarowShown() ? 1 : 0)
+      .translate({ x: 0, y: this.metarowShown() ? 0 : -5 })
+      .padding({ left: 3, right: 3, top: this.metarowShown() ? 4 : 0 })
+      .clip(true)
+      .hitTestBehavior(this.metarowShown() ? HitTestMode.Default : HitTestMode.None)
       .alignItems(VerticalAlign.Center)
-      .onAreaChange((_o: Area, n: Area) => {
-        const h: number = typeof n.height === 'number' ? n.height : 0;
-        if (h > 0) {
-          this.chipBarHeight = h;
-        }
-      })
     }
     .width('100%')
-    .padding({ left: 12, right: 12, top: 10, bottom: 12 })
-    .backgroundColor($r('app.color.card_bg'))
-    .borderRadius(22)
-    .border({ width: 1, color: $r('app.color.line') })
-  }
-
-  // 模型与思考档位共用胶囊背景，各自保留独立选择入口。
-  @Builder
-  modelChip() {
-    Row({ space: 5 }) {
-      if (this.pv.activeProvider() !== null) {
-        ProviderMark({ p: this.pv.activeProvider(), markSize: 14, tint: $r('app.color.text_secondary') })
-      }
-      Text(this.modelChipLabel())
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: this.rootWidth > 0 ? Math.max(40,
-          Math.min(132, this.rootWidth - (this.store.contextUsage !== null ? 259 : 219))) : 100 })
-    }
-    .height(40)
-    .padding({ left: 14, right: 4 })
-    .alignItems(VerticalAlign.Center)
-    .accessibilityText('选择模型')
-    .onClick(() => {
-      this.onModelChipTap();
-    })
+    .padding({ left: 12, right: 12, top: 2, bottom: 2 })
     .onAreaChange((_o: Area, n: Area) => {
-      const w: number = typeof n.width === 'number' ? n.width : 0;
-      if (w > 0) {
-        this.modelChipWidth = w;
+      const h: number = typeof n.height === 'number' ? n.height : 0;
+      if (h > 0) {
+        this.composerHeight = h;
       }
     })
   }
 
-  @Builder
-  effortChip() {
-    Row() {
-      Text(effortLabel(this.store.effort))
-        .fontSize(14)
-        .fontColor($r('app.color.text_secondary'))
-        .maxLines(1)
+  /** 输入区激活态切换（聚焦 / 有字 / 有附件）：统一走一条缓动，两态之间有形变。 */
+  private setInputActive(next: boolean): void {
+    if (this.inputActive === next) {
+      return;
     }
-    .height(40)
-    .padding({ left: 4, right: 14 })
+    this.getUIContext().animateTo({
+      duration: 240,
+      curve: curves.cubicBezierCurve(0.2, 0.8, 0.2, 1)
+    }, () => {
+      this.inputActive = next;
+    });
+  }
+
+  /**
+   * 模型 / 档位浮层的底距：让面板**直接压在输入框正上方**（底缘贴住模型行上沿
+   * 留 8），而不是隔着胶囊浮在整块输入区之上。
+   *
+   * 用窗口坐标差而不是「输入区高度」推算：键盘弹起时页面被顶起/压缩，根高度与
+   * 输入区高度都在变，只有「根底 y − 模型行顶 y」这个差是稳定的。
+   */
+  private popAboveChip(): number {
+    if (this.rootTopGlobal <= 0 || this.chipTopGlobal <= 0 || this.rootHeight <= 0) {
+      return 44;
+    }
+    const pageBottom: number = this.rootTopGlobal + this.rootHeight;
+    return Math.max(8, pageBottom - this.chipTopGlobal + 8);
+  }
+
+  /** 模型行是否露出：激活态或有附件（附件本身属于「有内容」）。 */
+  private metarowShown(): boolean {
+    return this.inputActive || this.att.items.length > 0;
+  }
+
+  /** 发送钮（胶囊内右端）：有可发内容才填墨底白箭头，空态只留半透明箭头。 */
+  @Builder
+  sendBtn() {
+    Row() {
+      SymbolGlyph($r('sys.symbol.arrow_up'))
+        .fontSize(18)
+        .fontColor([this.canSend() ? $r('app.color.accent_foreground') : $r('app.color.text_secondary')])
+    }
+    .width(34)
+    .height(34)
+    .borderRadius(17)
+    .backgroundColor(this.canSend() ? $r('app.color.accent') : Color.Transparent)
+    .shadow({ radius: 10, color: this.canSend() ? '#47B86633' : Color.Transparent, offsetX: 0, offsetY: 3 })
+    .opacity(this.canSend() ? 1 : 0.45)
+    .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
-    .accessibilityText('选择思考程度')
+    .margin({ left: 2, bottom: 1 })
+    .accessibilityText('发送消息')
     .onClick(() => {
-      this.store.effortPop = !this.store.effortPop;
-      this.store.modelPop = false;
+      this.onSend();
     })
+  }
+
+  /** 模型 · 档位合一（一个视觉簇：模型名按需截断，档位紧贴其后；两段各自可点）：
+   *  截断交给 flexShrink，不再用固定宽度上限——上限写小会截断后留一大片空白。 */
+  @Builder
+  modelEffortChip() {
+    Row({ space: 0 }) {
+      Row({ space: 5 }) {
+        if (this.pv.activeProvider() !== null) {
+          ProviderMark({ p: this.pv.activeProvider(), markSize: 12, tint: $r('app.color.text_secondary') })
+        }
+        Text(this.modelChipLabel())
+          .fontSize(12)
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+      }
+      .flexShrink(1)
+      .height(28)
+      .padding({ left: 8, right: 2 })
+      .alignItems(VerticalAlign.Center)
+      .accessibilityText('选择模型')
+      .onClick(() => {
+        this.onModelChipTap();
+      })
+      .onAreaChange((_o: Area, n: Area) => {
+        const w: number = typeof n.width === 'number' ? n.width : 0;
+        if (w > 0) {
+          this.modelChipWidth = w;
+        }
+        const top: Length | undefined = n.globalPosition.y;
+        if (typeof top === 'number') {
+          this.chipTopGlobal = top;
+        }
+      })
+
+      Row({ space: 3 }) {
+        Text('·')
+          .fontSize(12)
+          .fontColor($r('app.color.text_secondary'))
+          .opacity(0.5)
+        Text(effortLabel(this.store.effort))
+          .fontSize(12)
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(12)
+          .fontColor([$r('app.color.text_secondary')])
+          .opacity(0.6)
+      }
+      .flexShrink(0)
+      .height(28)
+      .padding({ left: 2, right: 8 })
+      .alignItems(VerticalAlign.Center)
+      .accessibilityText('选择思考程度')
+      .onClick(() => {
+        this.store.effortPop = !this.store.effortPop;
+        this.store.modelPop = false;
+        this.store.plusPop = false;
+      })
+    }
+    .constraintSize({ maxWidth: this.metarowChipMaxW() })
+    .borderRadius(8)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /** 模型 · 档位簇的宽度上限：给右侧上下文环留位（无环时更宽）。 */
+  private metarowChipMaxW(): number {
+    if (this.rootWidth <= 0) {
+      return 210;
+    }
+    const reserve: number = this.store.contextUsage !== null ? 74 : 46;
+    return Math.max(96, this.rootWidth - reserve);
   }
 
   /** 模型浮层（原型 .md-pop：radius 14、选项行 accent 描边 + 勾）。
    *  卡宽随最长选项行内容量测自适应（夹在 MODEL_POP_MIN/MAX_W；桌面原型定宽
    *  236 在手机上会在短模型名后留大片空白）。结构同供应商弹层：遮罩即全屏
    *  容器（点空白收起），面板为子节点（空 onClick 防落穿），底缘锚在工具行
-   *  上方 8px（chipBarHeight + 输入栏底 padding 8 + 间距 8）。 */
+   *  上方（composerHeight + 10：盖住胶囊与下方模型行再留 10）。 */
   @Builder
   modelPopView() {
     Column() {
       Column() {
+        this.providerSwitchRow()
         ForEach(this.store.modelOptions, (o: ModelOption) => {
           this.modelOptRow(o)
         }, (o: ModelOption) => o.value)
@@ -1948,7 +2057,7 @@ export struct ChatPage {
       .backgroundColor($r('app.color.card_bg'))
       .border({ width: 1, color: $r('app.color.line') })
       .shadow({ radius: 36, color: '#241D2129', offsetX: 0, offsetY: 12 })
-      .margin({ left: 12, bottom: this.chipBarHeight + 24 })
+      .margin({ left: 12, bottom: this.popAboveChip() })
       .onClick(() => {
         // 空点击拦截落穿：面板内空白不关浮层（选项行有自己的 onClick）
       })
@@ -1965,17 +2074,55 @@ export struct ChatPage {
     .transition(TransitionEffect.OPACITY.animation({ duration: 220 }))
   }
 
+  /**
+   * 供应商切换（浮层首行）：输入区不再单独占一行放供应商——它和模型是同一层
+   * 信息，收进模型浮层的头里，点一下开抽屉的供应商半模态（原 providerChip 的入口）。
+   */
+  @Builder
+  providerSwitchRow() {
+    Row({ space: 6 }) {
+      if (this.pv.activeProvider() !== null) {
+        ProviderMark({ p: this.pv.activeProvider(), markSize: 13, tint: $r('app.color.accent') })
+      }
+      Text(`供应商 · ${this.providerLabel()}`)
+        .fontSize(12)
+        .fontColor($r('app.color.accent'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      Text('切换')
+        .fontSize(11)
+        .fontColor($r('app.color.accent'))
+        .opacity(0.85)
+      SymbolGlyph($r('sys.symbol.chevron_down'))
+        .fontSize(12)
+        .fontColor([$r('app.color.accent')])
+        .opacity(0.85)
+    }
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+    .borderRadius(12)
+    .margin({ bottom: 4 })
+    .alignItems(VerticalAlign.Center)
+    .accessibilityText('切换供应商')
+    .onClick(() => {
+      this.store.handlePopups();
+      drawerState.openProviderPicker();
+    })
+  }
+
   /** 模型选项行（原型 .opt：名称 + mono id + 选中描边/勾；md-pop 无图标位）。 */
   @Builder
   modelOptRow(o: ModelOption) {
     Row({ space: 6 }) {
+      // 名称吃满剩余宽度：行尾只留给勾位，不出现「名字截断 + 一大片空白」
       Text(o.displayName)
         .fontSize(14)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize(o.value !== o.displayName ? { maxWidth: 96 } : { maxWidth: 160 })
+        .layoutWeight(1)
       if (o.value !== o.displayName) {
         Text(o.value)
           .fontSize(10)
@@ -1983,9 +2130,8 @@ export struct ChatPage {
           .fontFamily('monospace')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-      } else {
-        Column().layoutWeight(1)
+          .constraintSize({ maxWidth: MODEL_ROW_ID_MAX_W })
+          .flexShrink(1)
       }
       if (this.isModelActive(o.value)) {
         SymbolGlyph($r('sys.symbol.checkmark'))
@@ -2025,7 +2171,7 @@ export struct ChatPage {
       .backgroundColor($r('app.color.card_bg'))
       .border({ width: 1, color: $r('app.color.line') })
       .shadow({ radius: 36, color: '#241D2129', offsetX: 0, offsetY: 12 })
-      .margin({ left: this.effortPopLeft(), bottom: this.chipBarHeight + 24 })
+      .margin({ left: this.effortPopLeft(), bottom: this.popAboveChip() })
       .onClick(() => {
         // 空点击拦截落穿
       })
@@ -2130,9 +2276,9 @@ export struct ChatPage {
     for (let i = 0; i < this.store.modelOptions.length; i++) {
       const o: ModelOption = this.store.modelOptions[i];
       const hasValue: boolean = o.value !== o.displayName;
-      let w: number = Math.min(this.textWidthVp(o.displayName, 14, FontWeight.Medium), hasValue ? 96 : 160);
+      let w: number = Math.min(this.textWidthVp(o.displayName, 14, FontWeight.Medium), MODEL_ROW_NAME_MAX_W);
       if (hasValue) {
-        w += 6 + this.textWidthVp(o.value, 10, FontWeight.Normal) * 1.15;
+        w += 6 + Math.min(this.textWidthVp(o.value, 10, FontWeight.Normal) * 1.15, MODEL_ROW_ID_MAX_W);
       }
       w += 6 + 16;
       if (w > inner) {
@@ -2143,10 +2289,10 @@ export struct ChatPage {
     return Math.min(Math.max(total, MODEL_POP_MIN_W), MODEL_POP_MAX_W);
   }
 
-  /** 思考浮层左缘：锚思考 chip（模型 chip 右缘 + 间距 8）；锚位 + 卡宽将右缘
-   *  顶出屏幕时整体左收（右边距 12 对齐输入栏），极窄屏兜底 12。 */
+  /** 思考浮层左缘：锚档位 chip（模型 chip 右缘）；锚位 + 卡宽将右缘顶出
+   *  屏幕时整体左收（右边距 12 对齐输入栏），极窄屏兜底 12。 */
   private effortPopLeft(): number {
-    const anchor: number = 12 + 40 + 8 + this.modelChipWidth;
+    const anchor: number = 14 + this.modelChipWidth;
     if (this.rootWidth <= 0) {
       return anchor;
     }
@@ -2310,6 +2456,12 @@ export struct ChatPage {
         .width('100%')
         .layoutWeight(1)
         .opacity(this.conn.switching ? 0.45 : 1)
+        .onClick(() => {
+          // 点时间线空白 = 收起键盘；输入区随之回到两件套（有草稿则保持展开）
+          if (this.inputActive && this.draft.trim() === '') {
+            this.getUIContext().getFocusController().clearFocus();
+          }
+        })
 
         if (this.store.sysNote !== '') {
           this.sysNoteView()
@@ -2397,6 +2549,10 @@ export struct ChatPage {
       const w: number = typeof n.width === 'number' ? n.width : 0;
       if (w > 0) {
         this.rootWidth = w;
+      }
+      const top: Length | undefined = n.globalPosition.y;
+      if (typeof top === 'number') {
+        this.rootTopGlobal = top;
       }
     })
   }

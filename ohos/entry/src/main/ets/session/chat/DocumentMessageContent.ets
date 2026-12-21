@@ -1,4 +1,4 @@
-import { ChatMessage, ContentBlock, TextBlock } from './ChatBlocks';
+import { ChatMessage, ContentBlock, TextBlock, ThinkingBlock } from './ChatBlocks';
 import { ArtifactTextSource, DocumentArtifact, DocumentPresentation, collectDocumentArtifacts } from './DocumentArtifacts';
 import { MarkdownText } from './MarkdownText';
 import { chatModel } from '../ChatModel';
@@ -9,9 +9,27 @@ export struct DocumentMessageContent {
   @Param message: ChatMessage = new ChatMessage();
   @Param workspaceRoot: string = '';
   @BuilderParam renderBlock: (block: ContentBlock, live: boolean) => void = this.emptyBlock;
+  /** 一组连续思考段（整组渲染成一张思考卡，见 ThinkingCard）。 */
+  @BuilderParam renderThinkingRun: (blocks: ThinkingBlock[], live: boolean) => void = this.emptyRun;
 
   @Builder
   emptyBlock(block: ContentBlock, live: boolean) {}
+
+  @Builder
+  emptyRun(blocks: ThinkingBlock[], live: boolean) {}
+
+  /** 从 index 起连续的同组思考段（渲染层合并的单位）。 */
+  private thinkingRunAt(index: number): ThinkingBlock[] {
+    const out: ThinkingBlock[] = [];
+    for (let i = index; i < this.message.blocks.length; i++) {
+      const b: ContentBlock = this.message.blocks[i];
+      if (!(b instanceof ThinkingBlock)) {
+        break;
+      }
+      out.push(b);
+    }
+    return out;
+  }
 
   @Computed
   get presentation(): DocumentPresentation {
@@ -74,7 +92,12 @@ export struct DocumentMessageContent {
   build() {
     Column({ space: 8 }) {
       ForEach(this.message.blocks, (b: ContentBlock, index: number) => {
-        if (b instanceof TextBlock) {
+        if (b instanceof ThinkingBlock) {
+          // 组首才渲染：整组一张卡（后续同组段在这里跳过）
+          if (index === 0 || !(this.message.blocks[index - 1] instanceof ThinkingBlock)) {
+            this.renderThinkingRun(this.thinkingRunAt(index), this.message.streaming)
+          }
+        } else if (b instanceof TextBlock) {
           if (this.textOf(b, index).trim() !== '') {
             MarkdownText({ raw: this.textOf(b, index), live: this.message.streaming && index === this.message.blocks.length - 1 })
           }

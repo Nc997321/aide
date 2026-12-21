@@ -382,7 +382,7 @@ export struct AutomationRun {
   @Builder
   blockRow(b: ContentBlock, isUser: boolean) {
     if (b instanceof ThinkingBlock) {
-      ThinkingCard({ block: b, maxHeight: 320 })
+      ThinkingCard({ blocks: [b], maxHeight: 320 })
     } else if (b instanceof ToolCallBlock) {
       this.toolRow(b)
     } else if (b instanceof TextBlock) {

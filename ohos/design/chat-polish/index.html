@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aide 鸿蒙 · 思考块 / 输入框 精修 v2（展台）</title>
+<style>
+  :root {
+    --page-bg: #F4F2EC;
+    --card: #FFFFFF;
+    --text: #272724;
+    --text-2: #797972;
+    --accent: #B86633;
+    --accent-weak: #F3E5D8;
+    --line: #E3DFD6;
+    --ease: .2s cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: var(--page-bg); color: var(--text);
+    font: 14px/1.6 "HarmonyOS Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 26px 22px 40px;
+  }
+  h1 { font-size: 19px; font-weight: 650; }
+  .sub { margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
+  .sub code { font-family: Consolas, monospace; font-size: 12px; background: rgba(39,39,36,.06); padding: 1px 5px; border-radius: 4px; }
+  .sub a { color: var(--accent); text-decoration: none; }
+
+  .bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin: 18px 0 20px; padding: 10px 12px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 2px 10px rgba(39,39,36,.04);
+  }
+  .bar .lbl { font-size: 12px; color: var(--text-2); }
+  .cap {
+    padding: 6px 13px; border-radius: 99px; border: 1px solid var(--line);
+    background: var(--card); font-size: 12.5px; font-weight: 600; color: var(--text-2);
+    cursor: pointer; transition: all var(--ease);
+  }
+  .cap:hover { border-color: var(--accent); color: var(--accent); }
+  .cap.on { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+
+  .stage { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+  .phone {
+    width: 390px; height: 780px; border-radius: 34px; overflow: hidden;
+    border: 1px solid var(--line); background: #FAF9F6;
+    box-shadow: 0 18px 48px rgba(39,39,36,.12), 0 2px 6px rgba(39,39,36,.05);
+  }
+  .phone iframe { display: block; width: 100%; height: 100%; border: 0; }
+
+  .notes { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 26px; }
+  .note {
+    flex: 1 1 320px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(39,39,36,.04);
+  }
+  .note h2 { font-size: 13.5px; font-weight: 650; margin-bottom: 10px; }
+  .note ul { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .note li { font-size: 12.5px; line-height: 1.6; padding-left: 15px; position: relative; }
+  .note li::before { content: ""; position: absolute; left: 3px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: .55; }
+  .note li b { font-weight: 650; }
+  .note code { font-family: Consolas, monospace; font-size: 11.5px; background: rgba(39,39,36,.06); padding: 1px 4px; border-radius: 4px; }
+  .note.todo li::before { background: #56836A; }
+  .note.skip li::before { background: #C9A227; }
+</style>
+</head>
+<body>
+  <h1>思考块 / 输入框 精修 v2</h1>
+  <div class="sub">按上一轮反馈重做：① 供应商切换归位 ② 连续思考合并为一条 ③ 思考中加动画（对齐桌面）。原型：<code>app.html</code>。</div>
+
+  <div class="bar" id="bar">
+    <span class="lbl">状态</span>
+    <button class="cap on" data-v="idle">空闲（未输入）</button>
+    <button class="cap" data-v="typing">输入中</button>
+    <button class="cap" data-v="think">展开思考（5 段）</button>
+    <button class="cap" data-v="live">思考中（动画）</button>
+  </div>
+
+  <div class="stage">
+    <div class="phone"><iframe id="f" src="app.html" title="精修 v2"></iframe></div>
+    <div class="notes" style="flex:1 1 360px">
+      <div class="note">
+        <h2>① 供应商切换归位</h2>
+        <ul>
+          <li>输入卡顶部那行「Ollama ⌄」删掉——它和下方模型胶囊重复同一信息。</li>
+          <li>供应商改成<b>模型浮层的第一行</b>：<code>供应商 · Ollama　切换 ▾</code>，点一下原地展开供应商列表（第二个列表页），点「返回模型 ▴」回到模型列表。</li>
+          <li>胶囊里保留供应商 logo，一眼看出这份模型属于哪家；抽屉里的供应商入口照旧。</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h2>② 连续思考合并</h2>
+        <ul>
+          <li>连续的多段思考 = <b>一行</b> <code>✦ 思考 · 5 段 ⌄</code>，不再一条一块卡片刷屏。</li>
+          <li>展开后是 5 段带段号的次要色正文，共用一条 2px 左轨，段间 12px 呼吸；整组限高 190px 内滚。</li>
+          <li>无白底、无描边、无虚线分隔——和工具行/旁白同一层级，不再是「卡中卡」。</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h2>③ 思考中动画（对齐桌面）</h2>
+        <ul>
+          <li><b>头行流光</b>：<code>思考中…</code> 走桌面 <code>.aide-narr-live</code> 同款渐变扫光（1.8s linear，亮带右→左）。</li>
+          <li><b>星点呼吸</b>：0.3→1 透明度 + 0.86→1 缩放，1.6s；进行中星点转主题橙。</li>
+          <li><b>正文渐显波</b>：新到达的字块 0.25s <code>cubic-bezier(.22,.75,.3,1)</code> 淡入，就是桌面 <code>.aide-wave-chunk</code> 的曲线；正文自动贴底 + 字数读数。</li>
+        </ul>
+      </div>
+      <div class="note todo">
+        <h2>输入区：空闲两件套 → 聚焦融成一整块</h2>
+        <ul>
+          <li><b>空闲</b>：只有 <code>＋ 圆</code> + <code>浅灰胶囊（发送消息… ↑）</code>，<b>模型行完全不出现</b>，整块 46 高。</li>
+          <li><b>聚焦 / 有字</b>：两个圆胶囊融成一张白卡——＋ 的圆底与胶囊底同时淡出、容器底色与投影淡入（220–260ms），＋ 从卡片左侧进入，textarea 长出多行；模型行从 -5px 滑入并把高度撑开（<code>max-height 0→34 + opacity + translateY</code>，同一条 <code>cubic-bezier(.2,.8,.2,1)</code>）。</li>
+          <li><b>失焦且无内容</b>：反向收回，模型行先淡出再收高度，回到两件套。</li>
+          <li>模型簇 <code>[logo] deepseek-v4.1 · 快速 ⌄</code> 是一个整体，名字过长用 flex 收缩，不截断留白。</li>
+          <li>发送钮 38 圆：空态透明+45% 灰箭头，有字填墨底白箭头（落地为主题橙）。</li>
+        </ul>
+      </div>
+      <div class="note skip">
+        <h2>不做</h2>
+        <ul>
+          <li>「已思考 N 秒」：协议没有时长字段，不造。</li>
+          <li>思考正文走 markdown：纯文本流，白付渲染开销。</li>
+          <li>把 supplier 选择塞进抽屉深处：手机上太远，浮层首行才是顺手位置。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const f = document.getElementById('f');
+  function send(msg) { try { f.contentWindow.postMessage(msg, '*'); } catch (e) {} }
+  document.getElementById('bar').addEventListener('click', e => {
+    const b = e.target.closest('.cap');
+    if (!b) return;
+    document.querySelectorAll('#bar .cap').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    send({ cmd: 'state', v: b.dataset.v });
+  });
+  f.addEventListener('load', () => {
+    const on = document.querySelector('#bar .cap.on');
+    if (on) send({ cmd: 'state', v: on.dataset.v });
+  });
+</script>
+</body>
+</html>

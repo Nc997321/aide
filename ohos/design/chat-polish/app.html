@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>aide 鸿蒙 · 思考块 / 输入框 精修 v2（应用本体）</title>
+<style>
+  /* token 镜像 entry/src/main/resources/base/element/color.json（浅色，暖调） */
+  :root {
+    --page-bg: #FAF9F6;
+    --card: #FFFFFF;
+    --input-bg: #F0EEE8;
+    --text: #272724;
+    --text-2: #797972;
+    --accent: #B86633;
+    --accent-weak: #F3E5D8;
+    --line: #E9E7E0;
+    --ok: #56836A;
+    --warn: #FF7D00;
+    --mono: Consolas, "Cascadia Code", monospace;
+    --ease: .2s cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--page-bg); color: var(--text); overflow: hidden;
+    font: 14px/1.6 "HarmonyOS Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+  .page { display: flex; flex-direction: column; height: 100vh; position: relative; }
+
+  /* 顶栏 */
+  .top { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px 10px; }
+  .top .menu { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
+  .title { flex: 1; min-width: 0; text-align: center; }
+  .title b { display: block; font-size: 16.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title small { display: inline-block; margin-top: 1px; font-size: 11px; color: var(--text-2); }
+
+  /* 时间线 */
+  .msgs { flex: 1; overflow-y: auto; padding: 2px 16px 8px; }
+  .msgs::-webkit-scrollbar { width: 0; }
+  .m-time { text-align: center; font-size: 11px; color: var(--text-2); margin: 12px 0 10px; }
+  .m-text { font-size: 15px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; margin: 6px 0 4px; }
+
+  /* ===== 思考组（连续思考合并成一行；无卡片、无描边） ===== */
+  .think { margin: 0; }
+  .think-h {
+    display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 5px;
+    font-size: 12.5px; color: var(--text-2); user-select: none; cursor: pointer;
+    border-radius: 8px; transition: background var(--ease), color var(--ease);
+  }
+  .think-h:active, .think-h.hot { background: var(--input-bg); color: var(--text); }
+  .think-h .spark { display: flex; flex: none; }
+  .think-h .lb { flex: none; }
+  .think-h .cnt { flex: none; opacity: .75; font-variant-numeric: tabular-nums; }
+  .think-h .chev { display: flex; margin-left: auto; opacity: .5; transition: transform var(--ease); }
+  .think.open .think-h .chev { transform: rotate(180deg); }
+
+  /* 进行中：文字流光（对齐桌面 .aide-narr-live） + 星点呼吸 */
+  .think.live .think-h .lb {
+    background: linear-gradient(90deg, var(--text-2) 0%, var(--text-2) 40%, var(--text) 50%, var(--text-2) 60%, var(--text-2) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: shimmer 1.8s linear infinite;
+  }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  .think.live .think-h .spark { animation: breathe 1.6s ease-in-out infinite; color: var(--accent); }
+  @keyframes breathe { 0%, 100% { opacity: .3; transform: scale(.86); } 50% { opacity: 1; transform: scale(1); } }
+
+  .think-b { display: none; }
+  .think.open .think-b, .think.live .think-b { display: block; }
+  .think-body {
+    margin: 0 0 10px 11px; padding: 2px 0 2px 13px; border-left: 2px solid var(--line);
+    font-size: 13px; line-height: 1.65; color: var(--text-2);
+    white-space: pre-wrap; word-break: break-word;
+    overflow-y: auto;
+  }
+  .think-body.lim { max-height: 190px; }
+  .seg + .seg { margin-top: 12px; }
+  .seg-i { font-size: 11px; color: var(--text-2); opacity: .6; font-variant-numeric: tabular-nums; }
+  /* 流式渐显波（对齐桌面 .aide-wave-chunk） */
+  .chunk { animation: wave-in .25s cubic-bezier(.22,.75,.3,1) both; }
+  @keyframes wave-in { from { opacity: 0; } to { opacity: 1; } }
+
+  /* ===== 输入区 =====
+     空闲：只有「＋ 圆 + 浅灰胶囊」两件套，模型行完全收起；
+     聚焦/有字：两件套融成一整块白卡（＋ 的圆底与胶囊底一起淡出，容器底色淡入），
+     模型行从上方 -4px 滑入并把高度撑开——用同一组 cubic-bezier(.2,.8,.2,1) 过渡。 */
+  .composer { flex: none; padding: 4px 12px 10px; position: relative; z-index: 4; }
+  .chatrow {
+    display: flex; align-items: flex-end; gap: 9px;
+    padding: 0; border-radius: 24px; border: 1px solid transparent;
+    background: transparent; box-shadow: 0 0 0 rgba(39,39,36,0);
+    transition: padding .24s cubic-bezier(.2,.8,.2,1), gap .24s cubic-bezier(.2,.8,.2,1),
+                background-color .22s ease, border-color .22s ease,
+                box-shadow .26s ease, border-radius .24s ease;
+  }
+  .composer.active .chatrow {
+    padding: 7px 8px 7px 9px; gap: 6px; border-radius: 22px;
+    background: var(--card); border-color: var(--line);
+    box-shadow: 0 10px 30px rgba(39,39,36,.10), 0 1px 2px rgba(39,39,36,.04);
+  }
+  .plus {
+    width: 40px; height: 40px; flex: none; border-radius: 50%; margin-bottom: 3px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--input-bg); color: var(--text);
+    transition: background-color .22s ease, margin .24s cubic-bezier(.2,.8,.2,1), transform .16s var(--ease);
+  }
+  .composer.active .plus { background: transparent; margin-bottom: 2px; }
+  .plus:active { transform: scale(.92); }
+  .field {
+    flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px;
+    background: var(--input-bg); border-radius: 23px;
+    padding: 4px 4px 4px 15px; min-height: 46px;
+    transition: background-color .22s ease, padding .24s cubic-bezier(.2,.8,.2,1),
+                min-height .24s cubic-bezier(.2,.8,.2,1), border-radius .24s ease;
+  }
+  .composer.active .field {
+    background: transparent; padding-left: 4px; min-height: 38px; border-radius: 14px;
+  }
+  .field textarea {
+    flex: 1; min-width: 0; resize: none; border: none; outline: none; background: none;
+    font: 15px/1.45 inherit; color: var(--text); padding: 9px 0 10px; max-height: 104px;
+    transition: padding .2s ease;
+  }
+  .composer.active .field textarea { padding: 6px 0 8px; }
+  .field textarea::placeholder { color: var(--text-2); }
+  .send {
+    width: 38px; height: 38px; flex: none; border-radius: 50%; display: flex;
+    align-items: center; justify-content: center; margin-bottom: 2px;
+    background: transparent; color: var(--text-2); opacity: .45;
+    transition: background-color .22s ease, color .22s ease, opacity .22s ease, transform .16s var(--ease);
+  }
+  .send.on { background: #272724; color: #fff; opacity: 1; }
+  .send.on:active { transform: scale(.92); }
+
+  /* 模型行：只在激活时存在（高度 + 透明度 + 位移一起过渡，不用 display 切换） */
+  .metarow {
+    display: flex; align-items: center; padding: 0 6px;
+    max-height: 0; opacity: 0; transform: translateY(-5px);
+    overflow: hidden; pointer-events: none;
+    transition: max-height .26s cubic-bezier(.2,.8,.2,1), opacity .18s ease,
+                transform .26s cubic-bezier(.2,.8,.2,1), padding .26s cubic-bezier(.2,.8,.2,1);
+  }
+  .composer.active .metarow {
+    max-height: 34px; opacity: 1; transform: none;
+    padding: 5px 6px 0; pointer-events: auto;
+  }
+  .mchip {
+    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px;
+    border-radius: 8px; font-size: 12px; color: var(--text-2);
+    transition: background-color var(--ease), color var(--ease);
+  }
+  .mchip:active { background: var(--input-bg); color: var(--text); }
+  .mchip .logo { display: flex; flex: none; opacity: .8; }
+  .mchip .m { max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mchip .sep { opacity: .45; }
+  .mchip .cv { display: flex; opacity: .55; flex: none; margin-left: 1px; }
+  .spacer { flex: 1; }
+  .ring {
+    width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line);
+    border-top-color: var(--text-2); opacity: .7; margin-right: 4px;
+  }
+
+  /* ===== 模型浮层（供应商切换就在头部，可二级展开） ===== */
+  .mask { position: absolute; inset: 0; z-index: 5; display: none; }
+  .mask.on { display: block; }
+  .pop {
+    position: absolute; left: 12px; right: 12px; bottom: 92px; z-index: 6;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 18px 48px rgba(39,39,36,.16); padding: 6px;
+    display: none;
+  }
+  .pop.on { display: block; animation: pop-in .18s var(--ease); }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+  .pop-head {
+    display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 12px;
+    background: var(--accent-weak); font-size: 12.5px; color: var(--accent);
+    cursor: pointer; margin-bottom: 6px;
+  }
+  .pop-head b { font-weight: 600; }
+  .pop-head .hint { margin-left: auto; font-size: 11px; opacity: .8; }
+  .opt { display: flex; align-items: center; gap: 8px; padding: 10px 11px; border-radius: 12px; cursor: pointer; }
+  .opt:active { background: var(--input-bg); }
+  .opt .n { font-size: 14px; font-weight: 500; }
+  .opt .v { font-size: 10.5px; color: var(--text-2); font-family: var(--mono); }
+  .opt .ck { margin-left: auto; color: var(--accent); display: flex; }
+  .opt.on { background: var(--accent-weak); }
+  .pop-list.hide { display: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <button class="menu" aria-label="会话列表">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <div class="title">
+      <b>操作电脑吗，我要写周报</b>
+      <small>日常</small>
+    </div>
+    <span style="width:34px"></span>
+  </div>
+
+  <div class="msgs" id="msgs">
+    <div class="m-time">1月1日 08:00</div>
+
+    <!-- 连续 5 段思考 = 一行 -->
+    <div class="think" id="tg">
+      <div class="think-h" id="tgH">
+        <span class="spark"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.7 5 5 1.7-5 1.7-1.7 5-1.7-5-5-1.7 5-1.7z"/><path d="M19.2 15.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z" opacity=".55"/></svg></span>
+        <span class="lb">思考</span>
+        <span class="cnt">· 5 段</span>
+        <span class="chev"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="think-b">
+        <div class="think-body lim" id="tgBody">
+          <div class="seg"><span class="seg-i">1</span><br>用户要给鸿蒙端的正文回复加语音播报，指定走系统小艺。先查 Core Speech Kit 的 textToSpeech：默认播进小艺语音通道，不需要单独申请权限，单次上限一万字，正好够一条长回复。</div>
+          <div class="seg"><span class="seg-i">2</span><br>再看一眼桌面端已有的 TTS 实现，接口形制保持一致，不要为手机端另造一套。</div>
+          <div class="seg"><span class="seg-i">3</span><br>播报按钮挂在消息尾部，长按切自动播报开关，长文本只在正文块非空时出现。</div>
+          <div class="seg"><span class="seg-i">4</span><br>最后确认授权：朗读走系统面板，不额外声明权限。</div>
+          <div class="seg"><span class="seg-i">5</span><br>现在核对钉钉日志里的往期周报模板，看它要求哪几栏：本周完成、下周计划、风险与依赖。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 进行中的思考（单独一条，自动展开、贴底、流光） -->
+    <div class="think live" id="tl">
+      <div class="think-h" id="tlH">
+        <span class="spark"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.7 5 5 1.7-5 1.7-1.7 5-1.7-5-5-1.7 5-1.7z"/><path d="M19.2 15.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z" opacity=".55"/></svg></span>
+        <span class="lb">思考中…</span>
+        <span class="cnt" id="tlCnt"></span>
+        <span class="chev"><svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="think-b">
+        <div class="think-body lim" id="tlBody"></div>
+      </div>
+    </div>
+
+    <div class="m-text">我已经查看钉钉的“日志 → 周报”应用。往期周报</div>
+  </div>
+
+  <div class="mask" id="mask"></div>
+  <div class="pop" id="pop">
+    <div class="pop-head" id="popHead">
+      <span class="logo" id="popLogo"></span>
+      <span>供应商 · <b>Ollama</b></span>
+      <span class="hint">切换 ▾</span>
+    </div>
+    <div class="pop-list" id="popModels">
+      <div class="opt on"><span class="n">deepseek-v4.1</span><span class="v">快速</span><span class="ck"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+      <div class="opt"><span class="n">qwen2.5-coder</span><span class="v">均衡</span></div>
+      <div class="opt"><span class="n">llama3.3</span><span class="v">极致</span></div>
+    </div>
+    <div class="pop-list hide" id="popProviders">
+      <div class="opt on"><span class="n">Ollama</span><span class="v">本地</span><span class="ck"><svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+      <div class="opt"><span class="n">Codex 账号</span><span class="v">online</span></div>
+      <div class="opt"><span class="n">Kimi</span><span class="v">kimi-k2</span></div>
+    </div>
+  </div>
+
+  <div class="composer">
+    <div class="chatrow">
+      <button class="plus" aria-label="附件">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M10 4.4v11.2M4.4 10h11.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <div class="field" id="field">
+        <textarea rows="1" placeholder="发送消息" id="ta"></textarea>
+        <button class="send" id="send" aria-label="发送">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="metarow">
+      <button class="mchip" id="pill" aria-label="模型与思考深度">
+        <span class="logo"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 8.6c0-1.7 1.4-3 3.2-3 2.6 0 3 2.2 4.4 2.2 1.3 0 1.9-1.1 3.2-1.1 1.6 0 3 1.3 3 3"/><path d="M4 13.2c2 3 5.5 4.8 8 4.8s6-1.8 8-4.8"/><circle cx="8.4" cy="13.6" r=".9" fill="currentColor" stroke="none"/><circle cx="15.6" cy="13.6" r=".9" fill="currentColor" stroke="none"/></svg></span>
+        <span class="m">deepseek-v4.1</span>
+        <span class="sep">·</span>
+        <span>快速</span>
+        <span class="cv"><svg width="9" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </button>
+      <span class="spacer"></span>
+      <span class="ring"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  /* 思考组展开/收起（进行中那条不可收） */
+  $('#tgH').addEventListener('click', () => $('#tg').classList.toggle('open'));
+
+  /* 输入胶囊：内容 → 发送钮点亮；textarea 随内容长高，胶囊自己跟着长 */
+  const composer = $('.composer'), field = $('#field'), ta = $('#ta'), send = $('#send');
+  function sync() {
+    const has = ta.value.trim() !== '';
+    const active = has || document.activeElement === ta;
+    composer.classList.toggle('active', active);
+    send.classList.toggle('on', has);
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 104) + 'px';
+  }
+  ta.addEventListener('input', sync);
+  ta.addEventListener('focus', sync);
+  ta.addEventListener('blur', () => { setTimeout(sync, 60); });
+  field.addEventListener('click', e => {
+    if (e.target.closest('button, textarea')) return;
+    ta.focus();
+  });
+
+  /* 模型浮层：头部 = 供应商切换（二级列表） */
+  const pop = $('#pop'), mask = $('#mask');
+  const openPop = () => { pop.classList.add('on'); mask.classList.add('on'); };
+  const closePop = () => { pop.classList.remove('on'); mask.classList.remove('on'); $('#popProviders').classList.add('hide'); $('#popModels').classList.remove('hide'); };
+  $('#pill').addEventListener('click', e => { e.stopPropagation(); pop.classList.contains('on') ? closePop() : openPop(); });
+  mask.addEventListener('click', closePop);
+  $('#popHead').addEventListener('click', () => {
+    $('#popModels').classList.toggle('hide');
+    $('#popProviders').classList.toggle('hide');
+    $('#popHead .hint').textContent = $('#popProviders').classList.contains('hide') ? '切换 ▾' : '返回模型 ▴';
+  });
+
+  /* 流式思考：逐块淡入 + 贴底（对齐桌面 .aide-wave-chunk / 钉底） */
+  const LIVE_TEXT = '现在核对钉钉日志里的往期周报模板，看它要求哪几栏：本周完成、下周计划、风险与依赖。先用 read 扫一遍模板文件，再按栏目填这周的实际工作。';
+  let timer = null, ti = 0;
+  function stopLive() {
+    if (timer !== null) { clearInterval(timer); timer = null; }
+  }
+  function runLive() {
+    stopLive();
+    const body = $('#tlBody');
+    body.innerHTML = '';
+    ti = 0;
+    timer = setInterval(() => {
+      if (ti >= LIVE_TEXT.length) { stopLive(); return; }
+      const n = 2 + Math.floor(Math.random() * 3);
+      const piece = LIVE_TEXT.slice(ti, ti + n);
+      ti += n;
+      const sp = document.createElement('span');
+      sp.className = 'chunk';
+      sp.textContent = piece;
+      body.appendChild(sp);
+      $('#tlCnt').textContent = '· ' + $('#tlBody').textContent.length + ' 字';
+      body.scrollTop = body.scrollHeight;
+    }, 110);
+  }
+
+  /* 展台遥控：{cmd:'state', v:'idle'|'typing'|'think'|'live'} */
+  function setState(v) {
+    $('#tg').classList.toggle('open', v === 'think');
+    const tl = $('#tl');
+    tl.style.display = v === 'live' ? '' : 'none';
+    if (v === 'live') runLive(); else stopLive();
+
+    if (v === 'typing') {
+      ta.value = '帮我按往期模板写一份这周的周报';
+      ta.focus();
+    } else {
+      ta.value = '';
+      ta.blur();
+    }
+    sync();
+
+    const msgs = $('#msgs');
+    msgs.scrollTop = v === 'think' ? 0 : msgs.scrollHeight;
+  }
+
+  addEventListener('message', e => {
+    const d = e.data || {};
+    if (d.cmd === 'state') setState(d.v);
+  });
+  setState('idle');
+  $('#msgs').scrollTop = $('#msgs').scrollHeight;
+</script>
+</body>
+</html>

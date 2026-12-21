@@ -119,6 +119,25 @@ function historyBlockToContentBlocks(block: HistoryBlock, isUser: boolean): Cont
   return out;
 }
 
+/**
+ * 追加内容块，并合并相邻的两段思考：被（被滤除的）工具块打断的推理本是
+ * 连续的一段（对照官方 app 每轮一个 Thinking 块）。隔 text/subagent/Edit-Write
+ * 折叠行不合并（编辑行是时间线事件，非可滤除块）。
+ * 分页续接（ChatPagination.stitchContinuation）也复用本函数，保证跨页缝上的
+ * 两段思考合并成同一张卡。
+ */
+export function pushMergedBlocks(target: ContentBlock[], incoming: ContentBlock[]): void {
+  for (let k = 0; k < incoming.length; k++) {
+    const cb: ContentBlock = incoming[k];
+    const prev: ContentBlock | undefined = target[target.length - 1];
+    if (cb instanceof ThinkingBlock && prev instanceof ThinkingBlock) {
+      prev.text = prev.text === '' ? cb.text : `${prev.text}\n${cb.text}`;
+      continue;
+    }
+    target.push(cb);
+  }
+}
+
 /** 历史行 → ChatMessage（消息 id 每次重新生成；role 'claude' → 'assistant'）。 */
 export function itemsToChatMessages(items: ChatMessageItem[]): ChatMessage[] {
   const out: ChatMessage[] = [];
@@ -132,26 +151,52 @@ export function itemsToChatMessages(items: ChatMessageItem[]): ChatMessage[] {
     m.id = uuid();
     m.role = item.role === 'claude' ? 'assistant' : item.role;
     m.timestamp = item.timestamp;
-  const blocks: ContentBlock[] = [];
-  for (let j = 0; j < item.blocks.length; j++) {
-    const converted: ContentBlock[] = historyBlockToContentBlocks(item.blocks[j], item.role === 'user');
-    for (let k = 0; k < converted.length; k++) {
-      const cb: ContentBlock = converted[k];
-      // 被滤除的工具块落位后，被其打断的相邻思考段合并回同一张卡——推理线
-      // 本就连续（对照官方 app 每轮一个 Thinking 块）；隔 text/subagent/
-      // Edit-Write 折叠行不合并（编辑行是时间线事件，非可滤除块）
-      const prev: ContentBlock | undefined = blocks[blocks.length - 1];
-      if (cb instanceof ThinkingBlock && prev instanceof ThinkingBlock) {
-        prev.text = prev.text === '' ? cb.text : `${prev.text}\n${cb.text}`;
-        continue;
-      }
-      blocks.push(cb);
+    const blocks: ContentBlock[] = [];
+    for (let j = 0; j < item.blocks.length; j++) {
+      pushMergedBlocks(
+        blocks,
+        historyBlockToContentBlocks(item.blocks[j], item.role === 'user')
+      );
     }
-  }
-  m.blocks = blocks;
+    m.blocks = blocks;
     // 子会话卡片整条消息 role = system（与实时路径 ChatMessage.subsession 同形）
     if (m.isSubsessionCard()) {
       m.role = 'system';
+    }
+    out.push(m);
+  }
+  return foldThinkingMessages(out);
+}
+
+/** 这条消息是否「整条只由思考块组成」（可并入上一条思考组）。 */
+function isThinkingOnly(m: ChatMessage): boolean {
+  if (m.role !== 'assistant' || m.streaming || m.blocks.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < m.blocks.length; i++) {
+    const b: ContentBlock = m.blocks[i];
+    if (!(b instanceof ThinkingBlock) || b.text === '') {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 连续只含思考的消息并成一条（历史里一次推理可能被切成多条行）。
+ *
+ * 为什么不并文本：并成一条 `ThinkingBlock` 会丢掉「几段」的结构，渲染层
+ * 需要按段分隔展示（ThinkingCard 的「· N 段」）。这里只搬块、保留各段身份，
+ * 时间沿用最早的那条；块引用不动，`@Trace` 增量照常驱动。
+ */
+export function foldThinkingMessages(msgs: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (let i = 0; i < msgs.length; i++) {
+    const m: ChatMessage = msgs[i];
+    const prev: ChatMessage | undefined = out[out.length - 1];
+    if (prev !== undefined && prev.id !== m.id && isThinkingOnly(prev) && isThinkingOnly(m)) {
+      prev.blocks = prev.blocks.concat(m.blocks);
+      continue;
     }
     out.push(m);
   }
