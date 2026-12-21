@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>记忆图标 · 候选方案</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --aide-bg-deep: #141218;
+    --aide-bg-base: #1a1820;
+    --aide-text-primary: #ece5db;
+    --aide-text-secondary: #b3aa9c;
+    --aide-text-muted: #7d7568;
+    --aide-accent: #d9ab78;
+    --aide-border: rgba(255,214,160,.09);
+    --aide-radius-md: 9px;
+    --aide-font-ui: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 26px 40px; background: #0f0d13; color: var(--aide-text-primary); font-family: var(--aide-font-ui); }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  .lede { font-size: 11.5px; color: var(--aide-text-muted); line-height: 1.7; margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; max-width: 900px; }
+  .cand { background: var(--aide-bg-deep); border: 1px solid var(--aide-border); border-radius: 12px; padding: 14px 14px 12px; display: flex; gap: 14px; align-items: center; }
+  .cand.rec { border-color: color-mix(in srgb, var(--aide-accent) 42%, var(--aide-border)); }
+  .glyph { color: var(--aide-accent); width: 54px; height: 54px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .glyph svg { width: 54px; height: 54px; }
+  .meta { flex: 1; min-width: 0; }
+  .name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .rec-tag { font-size: 9.5px; font-weight: 600; color: var(--aide-accent); border: 1px solid color-mix(in srgb, var(--aide-accent) 40%, transparent); border-radius: 999px; padding: 0 6px; }
+  .why { font-size: 10.5px; color: var(--aide-text-muted); margin: 3px 0 8px; line-height: 1.55; }
+  .card { border: 1px solid color-mix(in srgb, var(--aide-accent) 24%, var(--aide-border));
+    border-radius: var(--aide-radius-md); background: color-mix(in srgb, var(--aide-accent) 4%, var(--aide-bg-base)); overflow: hidden; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 12px; }
+  .seal { flex: none; width: 19px; height: 19px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--aide-accent) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--aide-accent) 35%, transparent);
+    color: var(--aide-accent); }
+  .seal svg { width: 12px; height: 12px; display: block; }
+  .kind { font-weight: 600; color: var(--aide-accent); }
+  .file { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: 10px; color: var(--aide-text-muted); }
+  .s { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .f { fill: currentColor; stroke: none; }
+</style>
+</head>
+<body>
+<h1>记忆图标 · 候选方案</h1>
+<p class="lede">不用书签/大脑，也不用汉字。下面 6 枚都是「记住一件事」的手作痕迹，每枚同时给 54px 与真实卡头 19px 两种尺寸。</p>
+<div class="grid" id="grid"></div>
+<script>
+const SVGS = {
+  ensoInk: `<svg viewBox="0 0 24 24"><path class="f" d="M20.08 9.38 L20.37 10.51 L20.62 11.67 L20.70 12.87 L20.60 14.08 L20.30 15.27 L19.83 16.41 L19.19 17.48 L18.39 18.44 L17.46 19.27 L16.41 19.96 L15.27 20.49 L14.07 20.84 L12.84 21.02 L11.59 21.02 L10.36 20.85 L9.17 20.51 L8.04 20.01 L6.99 19.37 L6.04 18.59 L5.21 17.70 L4.50 16.70 L3.93 15.63 L3.51 14.48 L3.24 13.29 L3.14 12.08 L3.20 10.86 L3.42 9.65 L3.81 8.49 L4.35 7.39 L5.05 6.37 L5.88 5.46 L6.84 4.69 L7.90 4.06 L9.04 3.59 L10.23 3.30 L11.45 3.20 L12.66 3.29 L13.82 3.56 L14.93 4.00 L16.00 4.48 L15.56 5.31 L14.60 4.88 L13.58 4.70 L12.55 4.66 L11.54 4.73 L10.56 4.92 L9.61 5.22 L8.72 5.64 L7.88 6.16 L7.12 6.78 L6.44 7.50 L5.86 8.30 L5.39 9.17 L5.05 10.10 L4.84 11.07 L4.76 12.06 L4.83 13.06 L5.04 14.04 L5.38 14.97 L5.86 15.85 L6.46 16.65 L7.16 17.35 L7.96 17.95 L8.83 18.42 L9.75 18.76 L10.71 18.98 L11.68 19.06 L12.65 19.01 L13.60 18.83 L14.52 18.54 L15.39 18.12 L16.21 17.60 L16.95 16.99 L17.62 16.28 L18.19 15.49 L18.68 14.63 L19.05 13.71 L19.32 12.73 L19.47 11.71 L19.48 10.67 L19.24 9.65 Z"/><circle class="f" cx="12.25" cy="12.15" r="2"/></svg>`,
+  knot: `<svg viewBox="0 0 24 24">
+    <path class="s" d="M5.2 19.4c2.8-1.3 5-3.2 6.4-5.8"/>
+    <path class="s" d="M11.6 13.6c1.4-2.7 3.9-4.9 6.7-5.2 1.6-.2 3 .7 3 2.2 0 2.3-2.2 4.4-4.7 5-2.2.5-4.3-.2-5.4-1.7-1.1-1.6-.7-3.4.9-4.5 1.5-1 3.6-.7 4.6.8"/>
+    <path class="s" d="M14.4 15.3c1.3 1 2.4 2.3 3.2 4"/>
+  </svg>`,
+  rings: `<svg viewBox="0 0 24 24">
+    <path class="s" d="M9.6 17.9c-2.7-.9-4.6-3.4-4.6-6.4C5 7.8 8.1 4.8 12 4.8c3.6 0 6.6 2.7 6.9 6.2"/>
+    <path class="s" d="M14.8 16.7c.6-1 1-2.1 1-3.4 0-2.2-1.7-4-3.8-4s-3.8 1.8-3.8 4c0 .5.1 1 .2 1.5"/>
+    <circle class="f" cx="12" cy="12.3" r="1.45"/>
+  </svg>`,
+  loopString: `<svg viewBox="0 0 24 24">
+    <path class="s" d="M9.1 15.4C7.2 14.2 6 12.2 6 10.1 6 6.8 8.7 4.2 12 4.2s6 2.6 6 5.9c0 2.1-1.2 4.1-3.1 5.3"/>
+    <path class="s" d="M9.1 15.4c-.7 1.4-1.3 2.6-2.2 3.7M14.9 15.4c.7 1.4 1.3 2.6 2.2 3.7"/>
+    <path class="s" d="M10.1 16.2c1.2-.4 2.6-.4 3.8 0"/>
+  </svg>`,
+  print: `<svg viewBox="0 0 24 24">
+    <path class="s" d="M6.4 17.2c-1-1.8-1.3-4-.6-6.1 1-3.1 4-5.2 7.2-4.8 3.2.4 5.5 3.1 5.6 6.3 0 1.7-.4 3.3-1.2 4.8"/>
+    <path class="s" d="M9.4 18c-.8-1.5-1-3.2-.7-4.9.6-2.3 2.6-3.8 4.9-3.5 2.2.3 3.7 2.2 3.7 4.4 0 1.4-.3 2.8-.9 4.1"/>
+    <path class="s" d="M12.3 17.9c-.4-1-.5-2.1-.2-3.2.3-1.2 1.2-2 2.3-1.9 1 .2 1.6 1 1.6 2.1 0 1-.2 2-.6 3"/>
+  </svg>`,
+  scroll: `<svg viewBox="0 0 24 24">
+    <rect class="s" x="6.4" y="5.4" width="11.2" height="13.2" rx="1.5"/>
+    <path class="s" d="M6.4 8.1H4.7V5.4c0-.8.6-1.4 1.4-1.4h11.8c.8 0 1.4.6 1.4 1.4v2.7h-1.7"/>
+    <path class="s" d="M17.6 15.9h1.7v2.7c0 .8-.6 1.4-1.4 1.4H7.1c-.8 0-1.4-.6-1.4-1.4v-2.7h.7"/>
+    <path class="s" d="M9.2 9.6h5.6M9.2 12.2h4.2"/>
+  </svg>`,
+};
+const ROWS = [
+  ["ensoInk", "圈点", true, "一笔圈起来 + 墨点：读到要紧处随手圈的那一下。与问答卡的「?」同属页边批注语言。"],
+  ["knot", "结绳", false, "一根绳绕出的结：结绳记事，古人最早用来「记住」的办法。"],
+  ["rings", "年轮", false, "两圈年轮 + 树心：记忆是时间一圈一圈长出来的。"],
+  ["loopString", "系绳", false, "绕一个圈、两端垂下：在手指上系根绳，免得忘。"],
+  ["print", "印痕", false, "几道指腹纹路：按在纸页上留下的一枚印。"],
+  ["scroll", "卷轴", false, "展开的一卷简纸：上下木轴、中间字行。"],
+];
+const grid = document.getElementById("grid");
+for (const [key, name, rec, why] of ROWS) {
+  const el = document.createElement("div");
+  el.className = "cand" + (rec ? " rec" : "");
+  el.innerHTML = `
+    <span class="glyph">${SVGS[key]}</span>
+    <div class="meta">
+      <div class="name">${name}${rec ? '<span class="rec-tag">推荐</span>' : ""}</div>
+      <div class="why">${why}</div>
+      <div class="card"><div class="head">
+        <span class="seal">${SVGS[key]}</span><span class="kind">写入记忆</span><span class="file">note.md</span>
+      </div></div>
+    </div>`;
+  grid.appendChild(el);
+}
+</script>
+</body>
+</html>

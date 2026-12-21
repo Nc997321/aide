@@ -561,6 +561,7 @@ fn collect(root: &Path) -> (Vec<ModuleEvidence>, Vec<Candidate>, ScanLimits, boo
     }
     let mut candidates: Vec<_> = candidates.into_values().collect();
     fill_run_commands(root, &mut candidates);
+    apply_maven_tasks(root, root, &mut candidates);
     (evidence, candidates, limits, evidence_limited)
 }
 
@@ -568,29 +569,93 @@ fn collect(root: &Path) -> (Vec<ModuleEvidence>, Vec<Candidate>, ScanLimits, boo
 /// 同一份实现，多模块里不可运行的库模块已被它过滤掉）。只填空着的启动命令，模型或
 /// `package.json` 已给出的答案不动。
 ///
-/// 为什么需要：模型可能不可用（供应商没配 Haiku 映射 / 断网），也可能对某个模块
-/// 证据不足返回空命令——以前这种情况非 JS 项目就永远显示"启动方式待确认"。
+/// 必须同时匹配目录与名称：多模块探测器的 target.cwd 是聚合根、name 是模块路径，命令
+/// 是按“在聚合根目录执行”生成的（`mvn -pl <module> …` / `java -jar <module>/target/…`），
+/// 不能安到目录为模块目录、或目录为聚合根的候选上。多模块子模块的命令由
+/// `apply_maven_tasks` 按模块自身 cwd 重新生成。
 fn fill_run_commands(root: &Path, candidates: &mut [Candidate]) {
     let targets = aide_workspace::detect::markers::detect_run_targets(root);
     if targets.is_empty() {
         return;
     }
-    let root = dunce::simplified(root);
     for candidate in candidates.iter_mut().filter(|item| item.command.is_empty()) {
         let dir = dunce::simplified(Path::new(&candidate.cwd));
-        let rel = dir
-            .strip_prefix(root)
-            .map(|path| path.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
-        // 多模块探测器的 target.cwd 是父节点、name 是模块路径（`mvn -pl <module>`）；
-        // 单模块探测器的 target.cwd 就是模块目录本身。
         let found = targets.iter().find(|target| {
             let target_dir = dunce::simplified(Path::new(&target.cwd));
-            target_dir == dir || (target_dir == root && target.name == rel)
+            target_dir == dir && target.name == candidate.name
         });
         if let Some(target) = found {
             candidate.command = target.command.clone();
         }
+    }
+}
+
+/// Maven 多模块反应堆的确定性任务：子模块的打包/清理/启动命令以聚合根为上下文
+/// （`-f <聚合根 pom> -pl :<artifactId> -am`），由 Maven 自己按依赖图级联构建同仓
+/// 兄弟模块，不依赖模型是否“想到”。
+fn apply_maven_tasks(workspace_root: &Path, source_root: &Path, candidates: &mut [Candidate]) {
+    for candidate in candidates {
+        let dir = Path::new(&candidate.cwd);
+        if !dir.join("pom.xml").is_file() {
+            continue;
+        }
+        match aide_workspace::detect::maven::locate(workspace_root, dir) {
+            Some(module) => apply_reactor_module(candidate, &module),
+            None => fill_maven_defaults(candidate),
+        }
+        add_pom_source(source_root, candidate);
+    }
+}
+
+fn apply_reactor_module(candidate: &mut Candidate, module: &aide_workspace::detect::maven::ReactorModule) {
+    if module.is_root {
+        fill_maven_defaults(candidate);
+        return;
+    }
+    let scope = format!(
+        "-f {} -pl {}",
+        shell_arg(&module.root_pom),
+        shell_arg(&format!(":{}", module.artifact_id))
+    );
+    candidate.tasks.package_command = format!("mvn {scope} -am -DskipTests package");
+    candidate.tasks.clean_command = format!("mvn {scope} clean");
+    if let Some(jar) = &module.spring_boot_jar {
+        candidate.command =
+            format!("mvn {scope} -am -DskipTests package && java -jar target/{jar}.jar");
+    }
+}
+
+fn fill_maven_defaults(candidate: &mut Candidate) {
+    if candidate.tasks.package_command.is_empty() {
+        candidate.tasks.package_command = "mvn -DskipTests package".to_owned();
+    }
+    if candidate.tasks.clean_command.is_empty() {
+        candidate.tasks.clean_command = "mvn clean".to_owned();
+    }
+}
+
+fn shell_arg(value: &str) -> String {
+    let needs_quote = value.chars().any(|c| {
+        c.is_whitespace() || matches!(c, '&' | '|' | ';' | '(' | ')' | '<' | '>' | '"' | '\'')
+    });
+    if needs_quote {
+        format!("\"{}\"", value.replace('"', "\\\""))
+    } else {
+        value.to_owned()
+    }
+}
+
+fn add_pom_source(root: &Path, candidate: &mut Candidate) {
+    let root = dunce::simplified(root);
+    let dir = Path::new(&candidate.cwd);
+    let source = match dir.strip_prefix(root) {
+        Ok(rel) if rel.as_os_str().is_empty() => "pom.xml".to_owned(),
+        Ok(rel) => format!("{}/pom.xml", rel.to_string_lossy().replace('\\', "/")),
+        Err(_) => "pom.xml".to_owned(),
+    };
+    if !candidate.tasks.sources.contains(&source) {
+        candidate.tasks.sources.push(source);
+        candidate.tasks.sources.sort();
     }
 }
 
@@ -728,7 +793,7 @@ fn evidence_batches(evidence: &[ModuleEvidence]) -> Result<Vec<Vec<ModuleEvidenc
 }
 
 pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Discovery, String> {
-    let (root, evidence, mut candidates, limits, pending_directories, unreadable) =
+    let (root, workspace_root, evidence, mut candidates, limits, pending_directories, unreadable) =
         blocking(move || {
             let root = PathBuf::from(args.cwd)
                 .canonicalize()
@@ -764,6 +829,7 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
                 .collect();
             Ok((
                 scan_root,
+                root,
                 evidence,
                 candidates,
                 limits,
@@ -830,6 +896,7 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
             warnings.push(format!("{reason}，已保留本地检测和已完成批次的结果"));
         }
     }
+    apply_maven_tasks(&workspace_root, &root, &mut candidates);
     Ok(Discovery {
         candidates,
         scan_limited: limits.entry_cap_reached || !limits.pending_directories.is_empty(),
@@ -841,6 +908,13 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate_named<'a>(candidates: &'a [Candidate], name: &str) -> &'a Candidate {
+        candidates
+            .iter()
+            .find(|item| item.name == name)
+            .unwrap_or_else(|| panic!("missing candidate {name}"))
+    }
 
     #[test]
     fn pom_comments_do_not_starve_the_start_declaration() {
@@ -1087,6 +1161,109 @@ mod tests {
             "pnpm run dev:web"
         );
         assert!(!candidates.iter().any(|item| item.command == "echo unsafe"));
+    }
+
+    #[test]
+    fn maven_reactor_module_commands_cascade_and_ignore_non_cascading_model_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(
+            root.join("pom.xml"),
+            r#"<project><artifactId>parent</artifactId><packaging>pom</packaging>
+  <modules><module>service</module><module>common</module></modules></project>"#,
+        )
+        .unwrap();
+        let service = root.join("service");
+        fs::create_dir(&service).unwrap();
+        fs::write(
+            service.join("pom.xml"),
+            r#"<project>
+  <parent><artifactId>parent</artifactId><version>1.0</version></parent>
+  <artifactId>svc-artifact</artifactId>
+  <build><finalName>svc</finalName><plugins><plugin>
+    <artifactId>spring-boot-maven-plugin</artifactId>
+  </plugin></plugins></build>
+</project>"#,
+        )
+        .unwrap();
+        let common = root.join("common");
+        fs::create_dir(&common).unwrap();
+        fs::write(
+            common.join("pom.xml"),
+            r#"<project><artifactId>common</artifactId></project>"#,
+        )
+        .unwrap();
+
+        let (evidence, mut candidates, _, _) = collect(&root);
+        let service_candidate = candidate_named(&candidates, "service");
+        assert_eq!(
+            service_candidate.tasks.package_command,
+            "mvn -f ../pom.xml -pl :svc-artifact -am -DskipTests package"
+        );
+        assert_eq!(
+            service_candidate.tasks.clean_command,
+            "mvn -f ../pom.xml -pl :svc-artifact clean"
+        );
+        assert_eq!(
+            service_candidate.command,
+            "mvn -f ../pom.xml -pl :svc-artifact -am -DskipTests package && java -jar target/svc.jar"
+        );
+        assert!(service_candidate
+            .tasks
+            .sources
+            .contains(&"service/pom.xml".to_owned()));
+        let common_candidate = candidate_named(&candidates, "common");
+        assert_eq!(
+            common_candidate.tasks.package_command,
+            "mvn -f ../pom.xml -pl :common -am -DskipTests package"
+        );
+        assert_eq!(common_candidate.command, "", "库模块不应补启动命令");
+        let root_name = root.file_name().unwrap().to_string_lossy().into_owned();
+        let root_candidate = candidate_named(&candidates, &root_name);
+        assert_eq!(root_candidate.tasks.package_command, "mvn -DskipTests package");
+        assert_eq!(root_candidate.tasks.clean_command, "mvn clean");
+        assert_eq!(root_candidate.command, "", "聚合根不应被安上子模块启动命令");
+
+        // 模型给出非级联命令后，确定性反应堆任务必须重新覆盖它。
+        apply_analysis(
+            &root,
+            &evidence,
+            &mut candidates,
+            r#"[
+              {"cwd":"service","command":"mvn spring-boot:run","packageCommand":"mvn package","cleanCommand":"mvn clean","sources":["service/pom.xml"]}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            candidate_named(&candidates, "service").tasks.package_command,
+            "mvn package"
+        );
+        apply_maven_tasks(&root, &root, &mut candidates);
+        let service_candidate = candidate_named(&candidates, "service");
+        assert_eq!(
+            service_candidate.tasks.package_command,
+            "mvn -f ../pom.xml -pl :svc-artifact -am -DskipTests package"
+        );
+        assert_eq!(
+            service_candidate.command,
+            "mvn -f ../pom.xml -pl :svc-artifact -am -DskipTests package && java -jar target/svc.jar"
+        );
+    }
+
+    #[test]
+    fn single_module_maven_gets_default_package_and_clean_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(
+            root.join("pom.xml"),
+            r#"<project><artifactId>solo</artifactId></project>"#,
+        )
+        .unwrap();
+        let (_, candidates, _, _) = collect(&root);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].tasks.package_command, "mvn -DskipTests package");
+        assert_eq!(candidates[0].tasks.clean_command, "mvn clean");
+        assert!(candidates[0].tasks.sources.contains(&"pom.xml".to_owned()));
     }
 
     #[test]

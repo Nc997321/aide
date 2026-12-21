@@ -47,7 +47,7 @@ impl ProjectDetector for MavenMultiModuleDetector {
     }
     fn build_targets(&self, root: &Path) -> Vec<RunTarget> {
         let content = read_file(root, "pom.xml");
-        let modules = extract_maven_modules(&content);
+        let modules = pom_modules(&content);
         let root_str = root.to_string_lossy().to_string();
         modules
             .iter()

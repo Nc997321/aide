@@ -2,3 +2,4 @@
 
 pub mod languages;
 pub mod markers;
+pub mod maven;

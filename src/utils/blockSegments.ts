@@ -1,6 +1,7 @@
 import type { ContentBlock } from "@/types/chat";
+import { isQuestionCardBlock } from "./questionCard";
 
-/** 正文、代码变更及引用/系统卡片保留原位；其余连续过程共用一个入口。 */
+/** 正文、代码变更、问答卡及引用/系统卡片保留原位；其余连续过程共用一个入口。 */
 export type ProcessBlock = Extract<ContentBlock, { type: "tool_call" | "subagent" | "thinking" }>;
 export type ProcessBlocks = [ProcessBlock, ...ProcessBlock[]];
 export type ProcessSegment = { kind: "process"; blocks: ProcessBlocks; index: number; current: boolean };
@@ -48,7 +49,9 @@ export function segmentBlocks(blocks: readonly ContentBlock[], opts: SegmentOpti
     // 渲染层（ProcessGroup/ThinkingBlock）无需再对思考做二次隐藏。
     if (block.type === "thinking" && !opts.showThinking) continue;
     if (block.type === "text" && !block.text.trim()) continue;
-    if (block.type === "tool_call" && isChangeTool(block.name)) {
+    // 变更卡与问答卡都是对话里的节点：留在提问/发生的位置、不归过程组管
+    // （问答卡永不折叠，后来的步骤不能把它顶进「历史过程」）。
+    if (block.type === "tool_call" && (isChangeTool(block.name) || isQuestionCardBlock(block))) {
       open = null;
       current = null;
       hasCommand = true;

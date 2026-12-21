@@ -64,4 +64,27 @@ describe("segmentBlocks（单行过程入口）", () => {
     for (const name of ["Edit", "MultiEdit", "Write", "NotebookEdit"]) expect(isChangeTool(name)).toBe(true);
     expect(isChangeTool("Read")).toBe(false);
   });
+
+  it("问答卡留在原位切开过程组，不被后来的步骤收进历史", () => {
+    const questions = [{ question: "用哪个？", header: "选择", options: [{ label: "A" }, { label: "B" }] }];
+    const ask: ToolCallBlock = {
+      type: "tool_call",
+      id: "ask",
+      name: "AskUserQuestion",
+      input: { questions },
+      result:
+        'Your questions have been answered: "用哪个？"="A"' +
+        ". You can now continue with these answers in mind.",
+      isPending: false,
+    };
+    const segments = segmentBlocks([tool("Read"), ask, tool("Bash")], { finalized: true });
+    expect(shape(segments)).toEqual(["Read", "tool_call", "Bash"]);
+    expect(segments[1]).toMatchObject({ index: 1, block: ask });
+
+    // 还在等回答时同样占据原位；校验报错的提问块不算问答卡，照常留在过程组里
+    const pendingAsk: ToolCallBlock = { ...ask, result: undefined, isPending: true };
+    expect(shape(segmentBlocks([tool("Read"), pendingAsk], { finalized: false }))).toEqual(["Read", "tool_call"]);
+    const failedAsk: ToolCallBlock = { ...ask, isError: true, result: "<tool_use_error>InputValidationError</tool_use_error>" };
+    expect(shape(segmentBlocks([tool("Read"), failedAsk], { finalized: true }))).toEqual(["Read,AskUserQuestion"]);
+  });
 });

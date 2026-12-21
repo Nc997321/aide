@@ -17,10 +17,14 @@ import MediaArtifactCards from "./MediaArtifactCards.vue";
 import ProcessGroup from "./ProcessGroup.vue";
 import SubagentCallBlock from "./SubagentCallBlock.vue";
 import ThinkingBlock from "./ThinkingBlock.vue";
+import QuestionAnswerCard from "./QuestionAnswerCard.vue";
+import MemoryWriteCard from "./MemoryWriteCard.vue";
 import TurnUsageBadge from "./TurnUsageBadge.vue";
 import SubsessionReportCard from "./subsession/SubsessionReportCard.vue";
 import WatchReportCard from "./watch/WatchReportCard.vue";
 import { isChangeTool, segmentBlocks, type Segment } from "@/utils/blockSegments";
+import { isQuestionCardBlock } from "@/utils/questionCard";
+import { isMemoryWriteCardBlock } from "@/utils/memoryCard";
 import { useFileResolver } from "@/composables/useFileResolver";
 import { parseFileLink, shouldOpenExternally } from "@/utils/fileLink";
 import { isMediaFilePath, resolveMediaLink } from "@aide/sdk/utils/mediaArtifacts";
@@ -225,6 +229,21 @@ function handleTextClick(e: MouseEvent) {
           :text="seg.block.text"
           :truncated="seg.block.truncated"
           :streaming="isStreamingTail(seg.index)"
+        />
+        <!-- 提问与回答是对话节点：永远展开、留在原地（segmentBlocks 会把它从过程组拆出来）。
+             认不出回答（校验报错 / 结果截断 / 形状不对）时退回下面的普通工具行。 -->
+        <QuestionAnswerCard
+          v-else-if="seg.block.type === 'tool_call' && isQuestionCardBlock(seg.block)"
+          :key="`qa-${seg.block.id}`"
+          :block="seg.block"
+        />
+        <!-- 记忆写入：Write/Edit 落在 memory/ 目录的调用渲染成记忆卡（写/改记忆或索引），
+             和改项目文件的 diff 卡一眼分开；失败 / 被拒 / 认不出的退回下面的普通工具行。 -->
+        <MemoryWriteCard
+          v-else-if="seg.block.type === 'tool_call' && isMemoryWriteCardBlock(seg.block)"
+          :key="`mem-${seg.block.id}`"
+          :block="seg.block"
+          :workspace-path="workspacePath"
         />
         <ToolCallBlock
           v-else-if="seg.block.type === 'tool_call'"

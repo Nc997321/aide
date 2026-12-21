@@ -193,7 +193,11 @@ fn walk_targets(root: &Path, visit: impl FnMut(&Path, &str, LanguageId) -> bool)
     walk_sources_to(root, TARGET_DEPTH, visit)
 }
 
-fn walk_sources_to(root: &Path, max_depth: usize, mut visit: impl FnMut(&Path, &str, LanguageId) -> bool) {
+fn walk_sources_to(
+    root: &Path,
+    max_depth: usize,
+    mut visit: impl FnMut(&Path, &str, LanguageId) -> bool,
+) {
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -269,7 +273,9 @@ pub fn representative_sources(
 /// 就绪探针候选：同一工程的首文件可能是空文件 / re-export 壳，必须能换靶子。
 pub fn probe_sources(root: &Path, lang: LanguageId, max: usize) -> Vec<std::path::PathBuf> {
     let mut out = representative_sources(root, lang, max.min(4));
-    if out.len() >= max { return out; }
+    if out.len() >= max {
+        return out;
+    }
     walk_targets(root, |path, ext, l| {
         if l == lang && is_probe_target(ext, lang) && !out.iter().any(|p| p == path) {
             out.push(path.to_path_buf());
@@ -931,7 +937,11 @@ mod tests {
         fs::write(pkg.join("MediaService.java"), "class MediaService {}").unwrap();
         fs::write(d.join("pom.xml"), "<project/>").unwrap();
         let got = representative_sources(&d, LanguageId::Java, 1);
-        assert!(got.first().is_some_and(|p| p.ends_with("MediaService.java")), "{got:?}");
+        assert!(
+            got.first()
+                .is_some_and(|p| p.ends_with("MediaService.java")),
+            "{got:?}"
+        );
         assert!(find_probe_target(&d, LanguageId::Java).is_some());
     }
 
@@ -965,7 +975,8 @@ mod tests {
         assert!(got2.iter().any(|p| p.ends_with("real.ts")), "{got2:?}");
         fs::remove_dir_all(&tdir).ok();
         assert!(
-            !got.iter().any(|p| p.to_string_lossy().contains("node_modules")),
+            !got.iter()
+                .any(|p| p.to_string_lossy().contains("node_modules")),
             "重目录不当代表：{got:?}"
         );
         assert!(got.len() <= 4, "上限要守住：{got:?}");
@@ -990,7 +1001,10 @@ mod tests {
     #[test]
     fn known_source_exts_is_the_from_ext_domain() {
         for e in KNOWN_SOURCE_EXTS {
-            assert!(LanguageId::from_ext(e).is_some(), "`{e}` 在表里却不被 from_ext 认");
+            assert!(
+                LanguageId::from_ext(e).is_some(),
+                "`{e}` 在表里却不被 from_ext 认"
+            );
         }
         let src = include_str!("languages.rs");
         let body = src
@@ -999,7 +1013,10 @@ mod tests {
             .and_then(|b| b.split("_ => None").next())
             .expect("from_ext 的 match 体");
         for lit in body.split('"').skip(1).step_by(2) {
-            assert!(KNOWN_SOURCE_EXTS.contains(&lit), "from_ext 认 `{lit}`，掩码表却没有");
+            assert!(
+                KNOWN_SOURCE_EXTS.contains(&lit),
+                "from_ext 认 `{lit}`，掩码表却没有"
+            );
         }
     }
 
@@ -1053,7 +1070,11 @@ mod tests {
         for lang in ALL {
             assert_registered(lang);
             for ext in lang.probe_exts() {
-                assert_eq!(LanguageId::from_ext(ext), Some(lang), "`{ext}` 该归 {lang:?}");
+                assert_eq!(
+                    LanguageId::from_ext(ext),
+                    Some(lang),
+                    "`{ext}` 该归 {lang:?}"
+                );
             }
         }
         // 故意的不对称**只有一处**：需要插件的形态归语言、但不当靶子。新增这类形态时

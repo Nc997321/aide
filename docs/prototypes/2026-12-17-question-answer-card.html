@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会话里的提问记录 · 设计原型</title>
+<style>
+  /* ── 主题 token（warm-dark 实值，抄自 src/themes/warm-dark.ts） ── */
+  :root {
+    color-scheme: dark;
+    --aide-bg-deep: #141218;
+    --aide-bg-base: #1a1820;
+    --aide-bg-raised: #221f29;
+    --aide-surface-default: #292631;
+    --aide-surface-hover: #322e3c;
+    --aide-surface-active: #3d3848;
+    --aide-text-primary: #ece5db;
+    --aide-text-secondary: #b3aa9c;
+    --aide-text-muted: #7d7568;
+    --aide-accent: #d9ab78;
+    --aide-accent-hover: #e6bd8e;
+    --aide-accent-subtle: rgba(217,171,120,.13);
+    --aide-success: #8bc48a;
+    --aide-warning: #e8c374;
+    --aide-danger: #e87070;
+    --aide-info: #7eb8d8;
+    --aide-border: rgba(255,214,160,.09);
+    --aide-border-subtle: rgba(255,214,160,.045);
+    --aide-border-strong: rgba(255,220,175,.16);
+    --aide-highlight-inset: inset 0 1px 0 rgba(255,235,210,.07);
+    --aide-radius-sm: 6px;
+    --aide-radius-md: 9px;
+    --aide-radius-lg: 13px;
+    --aide-ease-t: .16s cubic-bezier(.2,.8,.2,1);
+    --aide-font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', Ubuntu, 'Droid Sans', 'Helvetica Neue', Arial, sans-serif;
+    --aide-font-mono: 'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 30px 20px 90px;
+    background: #0f0d13;
+    color: var(--aide-text-primary);
+    font-family: var(--aide-font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 840px; margin: 0 auto; }
+
+  /* ── 页面说明 ── */
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 6px; letter-spacing: .2px; }
+  .lede { color: var(--aide-text-muted); font-size: 12.5px; line-height: 1.8; margin: 0 0 30px; max-width: 760px; }
+  .lede b { color: var(--aide-text-secondary); font-weight: 600; }
+  h2.sec { font-size: 13px; font-weight: 600; color: var(--aide-text-secondary); margin: 38px 0 4px; letter-spacing: .3px; }
+  h2.sec .idx { color: var(--aide-accent); font-family: var(--aide-font-mono); font-size: 11px; margin-right: 7px; }
+  h2.sec + .sec-note { font-size: 12px; color: var(--aide-text-muted); line-height: 1.8; margin: 0 0 14px; max-width: 760px; }
+  .sec-note b { color: var(--aide-text-secondary); font-weight: 600; }
+
+  /* ── 对话面板（真实聊天区的底色与书脊） ── */
+  .chat {
+    background: var(--aide-bg-deep);
+    border: 1px solid var(--aide-border);
+    border-radius: var(--aide-radius-lg);
+    padding: 20px 20px 22px;
+    box-shadow: 0 16px 44px rgba(0,0,0,.35);
+  }
+  .msg-turn {
+    max-width: 100%;
+    border-left: 2px solid color-mix(in srgb, var(--aide-accent) 45%, transparent);
+    padding: 2px 0 2px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--aide-text-primary);
+  }
+  .msg-turn p { margin: 0; }
+  .msg-turn ul { margin: 0; padding-left: 18px; }
+  .msg-turn li { margin: 0; }
+  .msg-meta { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 10.5px; color: var(--aide-text-muted); font-variant-numeric: tabular-nums; }
+  .msg-meta .sep { opacity: .6; }
+
+  /* 过程行（旁白行）——只做上下文，不是这次要改的对象 */
+  .prow { display: flex; align-items: center; gap: 9px; padding: 2px 8px; margin: 0 -8px; font-size: 13px; color: var(--aide-text-secondary); }
+  .prow svg { flex: none; color: var(--aide-text-muted); }
+  .prow .mono { color: var(--aide-text-secondary); }
+
+  /* ════════════════════════════════════════════════════════════
+     推荐方案：问答卡（Q&A decision card）
+     ════════════════════════════════════════════════════════════ */
+  .qa {
+    --qa-tone: var(--aide-warning);
+    border: 1px solid color-mix(in srgb, var(--qa-tone) 24%, var(--aide-border));
+    border-radius: var(--aide-radius-md);
+    background: color-mix(in srgb, var(--qa-tone) 4%, var(--aide-bg-base));
+    box-shadow: var(--aide-highlight-inset);
+    overflow: hidden;
+  }
+  .qa-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--qa-tone) 14%, transparent);
+    font-size: 12px;
+    min-width: 0;
+  }
+  /* 与 PermissionDialog 的「问号火漆印」同形：弹窗里问你的是什么颜色，落下来还是什么颜色 */
+  .qa-seal {
+    flex: none;
+    width: 19px; height: 19px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--qa-tone) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--qa-tone) 35%, transparent);
+    color: var(--qa-tone);
+    font-size: 11px; font-weight: 700; line-height: 1;
+  }
+  .qa-kind { flex: none; font-weight: 600; color: var(--qa-tone); }
+  .qa-grow { flex: 1; }
+  .qa-count { flex: none; font-size: 11px; color: var(--aide-text-muted); }
+
+  .qa-list { list-style: none; margin: 0; padding: 11px 12px 12px; display: flex; flex-direction: column; gap: 11px; }
+  .qa-item + .qa-item { padding-top: 11px; border-top: 1px solid color-mix(in srgb, var(--qa-tone) 11%, transparent); }
+
+  .qa-q { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+  .qa-chip {
+    flex: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.6;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--qa-tone) 11%, transparent);
+    color: var(--qa-tone);
+    white-space: nowrap;
+  }
+  .qa-qtext {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.55;
+    color: var(--aide-text-primary);
+    overflow-wrap: anywhere;
+  }
+  .qa-a { display: flex; flex-wrap: wrap; gap: 6px; margin: 5px 0 0 0; padding-left: 2px; }
+  .qa-pick {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 5px;
+    max-width: 100%;
+    padding: 2px 9px 2px 7px;
+    border-radius: var(--aide-radius-sm);
+    background: var(--aide-surface-default);
+    border: 1px solid var(--aide-border);
+    color: var(--aide-text-primary);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.6;
+  }
+  .qa-pick svg { flex: none; margin-top: 3px; color: var(--qa-tone); }
+  .qa-pick-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .qa-pick .written {
+    flex: none;
+    font-size: 10px;
+    color: var(--aide-text-muted);
+    border: 1px solid var(--aide-border);
+    border-radius: 4px;
+    padding: 0 4px;
+    line-height: 1.55;
+    margin-top: 1px;
+  }
+
+  /* 跳过：同一张卡，只是安静下来——不再用警告色，也不留红叉 */
+  .qa--skipped { --qa-tone: var(--aide-text-muted); }
+  .qa--skipped .qa-qtext { color: var(--aide-text-secondary); font-weight: 500; }
+  .qa--skipped .qa-pick { background: transparent; border-style: dashed; color: var(--aide-text-muted); font-weight: 400; }
+
+  /* 等待回答：不显示答案区，标出「在等你」 */
+  .qa--pending { --qa-tone: var(--aide-warning); }
+  .qa-wait { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 11px; color: var(--qa-tone); }
+  .qa-wait i { width: 5px; height: 5px; border-radius: 50%; background: var(--qa-tone); animation: qa-breathe 1.5s ease-in-out infinite; }
+  @keyframes qa-breathe { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+
+  /* ── 备选：无框轻量版 ── */
+  .qal { border-left: 2px solid color-mix(in srgb, var(--aide-warning) 55%, transparent); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 9px; }
+  .qal-head { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--aide-text-muted); }
+  .qal-head .qa-seal { width: 16px; height: 16px; font-size: 9.5px; }
+  .qal-head b { color: var(--aide-text-secondary); font-weight: 600; }
+  .qal-item { display: flex; flex-direction: column; gap: 2px; }
+  .qal-q { font-size: 13px; font-weight: 600; color: var(--aide-text-primary); line-height: 1.6; }
+  .qal-a { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--aide-text-secondary); line-height: 1.6; }
+  .qal-a svg { flex: none; margin-top: 3.5px; color: var(--aide-warning); }
+
+  /* ── 现状对照 ── */
+  .now { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--aide-text-muted); }
+  .now-row { display: flex; align-items: center; gap: 9px; padding: 4px 10px; border-radius: var(--aide-radius-sm); background: var(--aide-bg-base); border: 1px solid var(--aide-border); color: var(--aide-text-secondary); font-size: 12px; }
+  .now-row .q { color: var(--aide-accent); }
+  .now-raw { margin: 0; padding: 8px 10px; border-radius: var(--aide-radius-sm); background: var(--aide-bg-base); border: 1px solid var(--aide-border); font-family: var(--aide-font-mono); font-size: 11px; line-height: 1.65; color: var(--aide-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .now-raw .k { color: var(--aide-warning); }
+
+  .note { margin: 10px 2px 0; font-size: 11.5px; line-height: 1.8; color: var(--aide-text-muted); }
+  .note b { color: var(--aide-text-secondary); font-weight: 600; }
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .state-label { font-size: 11px; color: var(--aide-text-muted); margin: 0 0 6px 2px; letter-spacing: .3px; }
+  .state-label b { color: var(--aide-text-secondary); font-weight: 600; }
+  .state-box { background: var(--aide-bg-deep); border: 1px solid var(--aide-border); border-radius: var(--aide-radius-lg); padding: 14px 14px 16px; }
+  .state-box .msg-turn { border-left: 0; padding-left: 0; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .compare-item { display: flex; flex-direction: column; gap: 8px; }
+  .compare-tag { align-self: flex-start; font-size: 10.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--aide-border); color: var(--aide-text-muted); }
+  .compare-tag.new { color: var(--aide-warning); border-color: color-mix(in srgb, var(--aide-warning) 35%, transparent); }
+  @media (max-width: 720px) { .states, .compare { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .qa-wait i { animation: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>会话里的提问记录 · 设计原型</h1>
+  <p class="lede">
+    现状：模型的提问（AskUserQuestion）在会话里只是一条<b>普通的过程行</b>——被后来的步骤顶进「历史过程」，收起来以后就看不见了；点开也只有一句英文的原始返回。
+    目标：让它像代码变更一样<b>留在提问发生的位置、始终展开</b>，每个问题和你的回答都一眼能读。
+    下面是推荐设计（配色与「问号火漆印」直接沿用弹窗里的提问样式，落到会话里还是同一个东西）。
+  </p>
+
+  <!-- ══════════════ 01 推荐设计 ══════════════ -->
+  <h2 class="sec"><span class="idx">01</span>推荐方案：问答卡</h2>
+  <p class="sec-note">
+    它就是对话里的一个<b>节点</b>，不是可折叠的过程：上面是刚做完的步骤，下面接着往下做，问题和回答稳稳留在中间。
+  </p>
+  <div class="chat">
+    <div class="msg-turn">
+      <p>先说结论：这三件事分别落在会话、权限规则和交付链路上。</p>
+      <ul>
+        <li>模式随会话切换、对后续轮生效。</li>
+      </ul>
+
+      <section class="qa" aria-label="问答记录">
+        <header class="qa-head">
+          <span class="qa-seal" aria-hidden="true">?</span>
+          <span class="qa-kind">你的回答</span>
+          <span class="qa-grow"></span>
+          <span class="qa-count">3 个问题</span>
+        </header>
+        <ol class="qa-list">
+          <li class="qa-item">
+            <div class="qa-q">
+              <span class="qa-chip">模式</span>
+              <span class="qa-qtext">「模式」存在哪一层？</span>
+            </div>
+            <div class="qa-a">
+              <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">会话级持久化（推荐）</span></span>
+            </div>
+          </li>
+          <li class="qa-item">
+            <div class="qa-q">
+              <span class="qa-chip">粒度</span>
+              <span class="qa-qtext">「本会话总是允许」按什么粒度放行？</span>
+            </div>
+            <div class="qa-a">
+              <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">工具 + 参数签名（推荐）</span></span>
+            </div>
+          </li>
+          <li class="qa-item">
+            <div class="qa-q">
+              <span class="qa-chip">交付</span>
+              <span class="qa-qtext">这轮实现交付到哪一层？</span>
+            </div>
+            <div class="qa-a">
+              <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">后端 + SDK + UI（推荐）</span></span>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <div class="prow">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.4" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 8l1.8 1.8 3.4-3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>改了 <span class="mono">session.ts</span>，接着往下做</span>
+      </div>
+      <p>那就按这个口径落地：模式放会话级，授权按工具+参数签名记，交付到三端。</p>
+      <div class="msg-meta"><span>glm-4.6</span><span class="sep">·</span><span>↓ 3.2k ↑ 486</span></div>
+    </div>
+  </div>
+  <p class="note">
+    回答做成<b>带勾的选项签</b>：一眼能扫出「每个问题我选了什么」。问题加粗、答案成签，中间用很淡的分隔线，不靠大块底色区分。
+    头部的小问号火漆印和弹窗里是同一个符号、同一个琥珀色——看到它就知道「这是我刚才答过的那一题」。
+  </p>
+
+  <!-- ══════════════ 02 各种情形 ══════════════ -->
+  <h2 class="sec"><span class="idx">02</span>真实会遇到的几种情形</h2>
+  <p class="sec-note">多选题、自己动手写的回答、跳过不答、还挂着等你回答——都用同一张卡，只换细节。</p>
+  <div class="states">
+    <div>
+      <p class="state-label"><b>多选 + 自填</b> · 选了几个就排几个；不是预设选项的标「自填」</p>
+      <div class="state-box">
+        <div class="msg-turn">
+          <section class="qa" aria-label="问答记录">
+            <header class="qa-head">
+              <span class="qa-seal" aria-hidden="true">?</span>
+              <span class="qa-kind">你的回答</span>
+              <span class="qa-grow"></span>
+              <span class="qa-count">2 个问题</span>
+            </header>
+            <ol class="qa-list">
+              <li class="qa-item">
+                <div class="qa-q">
+                  <span class="qa-chip">范围</span>
+                  <span class="qa-qtext">第一版（MVP）必须包含哪些系统？（多选）</span>
+                </div>
+                <div class="qa-a">
+                  <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">主线推图关卡</span></span>
+                  <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">收集（图鉴 + 获取）</span></span>
+                  <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">养成（升级 / 进化）</span></span>
+                </div>
+              </li>
+              <li class="qa-item">
+                <div class="qa-q">
+                  <span class="qa-chip">风格</span>
+                  <span class="qa-qtext">美术风格以哪个为准？</span>
+                </div>
+                <div class="qa-a">
+                  <span class="qa-pick"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="qa-pick-text">名字中国风，画面走西幻，先这么定</span><span class="written">自填</span></span>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="state-label"><b>跳过</b> · 没答，安静地留在原地，不摆成报错</p>
+      <div class="state-box">
+        <div class="msg-turn">
+          <section class="qa qa--skipped" aria-label="问答记录">
+            <header class="qa-head">
+              <span class="qa-seal" aria-hidden="true">?</span>
+              <span class="qa-kind">你的回答</span>
+              <span class="qa-grow"></span>
+              <span class="qa-count">1 个问题</span>
+            </header>
+            <ol class="qa-list">
+              <li class="qa-item">
+                <div class="qa-q">
+                  <span class="qa-chip">部署</span>
+                  <span class="qa-qtext">上线前要不要先接预发布环境？</span>
+                </div>
+                <div class="qa-a">
+                  <span class="qa-pick"><span class="qa-pick-text">未回答（跳过了）</span></span>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </div>
+
+      <p class="state-label" style="margin-top:14px"><b>正在等你回答</b> · 还活着的那条先显示问题，答完补上答案签</p>
+      <div class="state-box">
+        <div class="msg-turn">
+          <section class="qa qa--pending" aria-label="问答记录">
+            <header class="qa-head">
+              <span class="qa-seal" aria-hidden="true">?</span>
+              <span class="qa-kind">Aide 问了你</span>
+              <span class="qa-grow"></span>
+              <span class="qa-wait"><i></i>在等你回答</span>
+            </header>
+            <ol class="qa-list">
+              <li class="qa-item">
+                <div class="qa-q">
+                  <span class="qa-chip">方案</span>
+                  <span class="qa-qtext">要不要把旧的缓存路径一并删掉？</span>
+                </div>
+              </li>
+              <li class="qa-item">
+                <div class="qa-q">
+                  <span class="qa-chip">节奏</span>
+                  <span class="qa-qtext">先出原型还是直接改正式代码？</span>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ 03 现状对照 + 备选 ══════════════ -->
+  <h2 class="sec"><span class="idx">03</span>对比：现状 / 备选（无框轻量版）</h2>
+  <p class="sec-note">左边是现在会话里的样子；右边是备选——如果觉得卡片太重，可以退到这条只有竖线的安静版本。</p>
+  <div class="compare">
+    <div class="compare-item">
+      <span class="compare-tag">现状</span>
+      <div class="chat">
+        <div class="msg-turn">
+          <p>先说结论：这三件事分别落在会话、权限规则和交付链路上。</p>
+          <div class="prow">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.4" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 8l1.8 1.8 3.4-3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>改了 <span class="mono">session.ts</span>，接着往下做</span>
+          </div>
+          <div class="now">
+            <div class="now-row"><span class="q">?</span><span>问了你：「模式」存在哪一层？ 等 3 个问题</span><span style="margin-left:auto">› 已收起（3 项历史）</span></div>
+            <pre class="now-raw">Your questions have been answered: <span class="k">"「模式」存在哪一层？"="会话级持久化（推荐）"</span>, <span class="k">"「本会话总是允许」按什么粒度放行？"="工具 + 参数签名（推荐）"</span>, … You can now continue with these answers in mind.</pre>
+          </div>
+        </div>
+      </div>
+      <p class="note">提问被后来的步骤顶进「历史过程」，折叠后一个字都看不到；展开也只是一串英文原始返回。</p>
+    </div>
+    <div class="compare-item">
+      <span class="compare-tag new">备选：无框轻量版</span>
+      <div class="chat">
+        <div class="msg-turn">
+          <p>先说结论：这三件事分别落在会话、权限规则和交付链路上。</p>
+          <div class="qal">
+            <div class="qal-head">
+              <span class="qa-seal" aria-hidden="true">?</span>
+              <b>你回答了 3 个问题</b>
+            </div>
+            <div class="qal-item">
+              <div class="qal-q">「模式」存在哪一层？</div>
+              <div class="qal-a"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>会话级持久化（推荐）</span></div>
+            </div>
+            <div class="qal-item">
+              <div class="qal-q">「本会话总是允许」按什么粒度放行？</div>
+              <div class="qal-a"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>工具 + 参数签名（推荐）</span></div>
+            </div>
+            <div class="qal-item">
+              <div class="qal-q">这轮实现交付到哪一层？</div>
+              <div class="qal-a"><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6.3l2.6 2.6L10 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>后端 + SDK + UI（推荐）</span></div>
+            </div>
+          </div>
+          <div class="prow">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.4" stroke="currentColor" stroke-width="1.3"/><path d="M5.4 8l1.8 1.8 3.4-3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>改了 <span class="mono">session.ts</span>，接着往下做</span>
+          </div>
+        </div>
+      </div>
+      <p class="note">更接近你发的图：没有边框和头部色，只靠左侧竖线和「✓ 答案」区分。缺点是和正文混在一起，长对话里不如卡片好扫。</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

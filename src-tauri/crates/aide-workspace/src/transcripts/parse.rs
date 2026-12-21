@@ -11,6 +11,84 @@ use super::{ChatMessageItem, HistoryBlock};
 /// 分步进度 Claude CLI 从不落盘，做了也补不全，维持原有降级行为——整段跳过。
 pub(super) const SUBAGENT_TOOL_NAMES: [&str; 2] = ["Agent", "Task"];
 
+/// ISO-8601 时间戳（Claude CLI 落盘的 `"timestamp": "2026-12-21T07:15:23.123Z"`）
+/// → Unix 毫秒。前端按 `new Date(ms)` 格式化，必须是真实时间；旧实现拿行号当
+/// 时间戳，长会话重开时所有历史消息都落在 1970-01-01（本地时区显示「1月1日
+/// 08:00」），时间分隔线因此全是同一个假时间。
+fn timestamp_ms(value: &Value) -> Option<u64> {
+    match value.get("timestamp") {
+        Some(Value::String(s)) => parse_iso8601_ms(s),
+        Some(Value::Number(n)) => {
+            n.as_u64()
+                .map(|n| if n < 100_000_000_000 { n * 1000 } else { n })
+        }
+        _ => None,
+    }
+}
+
+/// 公历日期 → 1970-01-01 起的天数（Howard Hinnant 的 days_from_civil）。
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// 解析 `YYYY-MM-DDTHH:MM:SS[.fff](Z|±HH:MM)`；不认识就 None（时间线宁可不显示
+/// 分隔线，也不编一个假时间）。
+fn parse_iso8601_ms(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() < 19 {
+        return None;
+    }
+    let num = |from: usize, to: usize| -> Option<i64> { s.get(from..to)?.parse::<i64>().ok() };
+    if b[4] != b'-'
+        || b[7] != b'-'
+        || (b[10] != b'T' && b[10] != b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
+        return None;
+    }
+    let (year, month, day) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (hour, minute, second) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    let mut rest = &s[19..];
+    let mut millis: i64 = 0;
+    if let Some(frac) = rest.strip_prefix('.') {
+        let digits: String = frac.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() {
+            return None;
+        }
+        let padded = format!("{:0<3}", &digits[..digits.len().min(3)]);
+        millis = padded.parse::<i64>().ok()?;
+        rest = &frac[digits.len()..];
+    }
+    let offset_secs: i64 = match rest {
+        "" | "Z" | "z" => 0,
+        _ => {
+            let sign = match rest.as_bytes().first()? {
+                b'+' => 1,
+                b'-' => -1,
+                _ => return None,
+            };
+            let digits: String = rest[1..].chars().filter(|c| c.is_ascii_digit()).collect();
+            if digits.len() != 4 {
+                return None;
+            }
+            let h: i64 = digits[0..2].parse().ok()?;
+            let m: i64 = digits[2..4].parse().ok()?;
+            sign * (h * 3600 + m * 60)
+        }
+    };
+    let secs = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second
+        - offset_secs;
+    let ms = secs * 1000 + millis;
+    Some(ms.max(0) as u64)
+}
+
 /// 把 Claude CLI 落盘的会话 `.jsonl`（每行一条消息）解析成前端要渲染的历史消息，
 /// 按原始顺序重建 text/tool_call 两种内容块（`HistoryBlock`）。从 `load_messages`
 /// 抽出来是纯函数、不摸文件系统，方便直接拿假 transcript 单测。
@@ -201,7 +279,8 @@ pub(super) fn parse_transcript_lines_seeded(
                 offset_bytes: None,
                 role: role.to_string(),
                 blocks,
-                timestamp: i as u64,
+                // 行号不是时间：缺时间戳就留 0（前端隐藏分隔线），不要编造
+                timestamp: timestamp_ms(&v).unwrap_or(0),
             },
             i,
         ));
@@ -312,6 +391,49 @@ mod tests {
             assert!(
                 matches!(&messages[1].blocks[..], [HistoryBlock::Text { text }] if text == "你好，有什么可以帮你？")
             );
+        }
+
+        #[test]
+        fn message_timestamp_comes_from_the_jsonl_not_the_line_index() {
+            // 历史消息的时间必须取落盘的真实时间；拿行号当时间戳会让所有历史
+            // 消息落在 1970-01-01（「1月1日 08:00」）。
+            let lines = vec![
+                line(serde_json::json!({
+                    "type": "user",
+                    "timestamp": "2026-12-21T07:15:23.123Z",
+                    "message": { "content": "q" },
+                })),
+                line(serde_json::json!({
+                    "type": "assistant",
+                    "timestamp": "2026-12-21T07:15:31.500Z",
+                    "message": { "content": [{ "type": "text", "text": "a" }] },
+                })),
+                // 同回合拆行的 assistant 合并后沿用回合起点时间
+                line(serde_json::json!({
+                    "type": "assistant",
+                    "timestamp": "2026-12-21T07:15:40.000Z",
+                    "message": { "content": [{ "type": "text", "text": "b" }] },
+                })),
+            ];
+            let messages = parse_transcript_lines(&lines);
+            assert_eq!(messages.len(), 2);
+            assert_eq!(messages[0].timestamp, 1797837323123);
+            assert_eq!(messages[1].timestamp, 1797837331500);
+        }
+
+        #[test]
+        fn iso8601_parser_handles_offsets_and_missing_timestamps() {
+            assert_eq!(parse_iso8601_ms("1970-01-01T00:00:00Z"), Some(0));
+            assert_eq!(
+                parse_iso8601_ms("2024-02-29T12:34:56.789Z"),
+                Some(1709210096789)
+            );
+            // +08:00 的同一时刻与 Z 的毫秒数相同
+            assert_eq!(
+                parse_iso8601_ms("2024-03-01T20:34:56+08:00"),
+                parse_iso8601_ms("2024-03-01T12:34:56Z")
+            );
+            assert_eq!(parse_iso8601_ms("not-a-time"), None);
         }
 
         #[test]
@@ -505,7 +627,14 @@ mod tests {
             HistoryBlock::Image { data, media_type },
             HistoryBlock::Text { text: after }
         ] if before == "before" && data == "YWJj" && media_type == "image/png" && after == "after"));
-        assert_eq!(messages[0].source_ids, vec![Some("api-1:0".into()), Some("api-1:1".into()), Some("api-1:2".into())]);
+        assert_eq!(
+            messages[0].source_ids,
+            vec![
+                Some("api-1:0".into()),
+                Some("api-1:1".into()),
+                Some("api-1:2".into())
+            ]
+        );
     }
 
     #[test]

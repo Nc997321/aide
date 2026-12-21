@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会话里的记忆写入 · 设计原型</title>
+<style>
+  /* ── 主题 token（warm-dark 实值，抄自 src/themes/warm-dark.ts） ── */
+  :root {
+    color-scheme: dark;
+    --aide-bg-deep: #141218;
+    --aide-bg-base: #1a1820;
+    --aide-bg-raised: #221f29;
+    --aide-surface-default: #292631;
+    --aide-surface-hover: #322e3c;
+    --aide-surface-active: #3d3848;
+    --aide-text-primary: #ece5db;
+    --aide-text-secondary: #b3aa9c;
+    --aide-text-muted: #7d7568;
+    --aide-accent: #d9ab78;
+    --aide-accent-hover: #e6bd8e;
+    --aide-accent-subtle: rgba(217,171,120,.13);
+    --aide-success: #8bc48a;
+    --aide-warning: #e8c374;
+    --aide-danger: #e87070;
+    --aide-info: #7eb8d8;
+    --aide-border: rgba(255,214,160,.09);
+    --aide-border-subtle: rgba(255,214,160,.045);
+    --aide-border-strong: rgba(255,220,175,.16);
+    --aide-highlight-inset: inset 0 1px 0 rgba(255,235,210,.07);
+    --aide-radius-sm: 6px;
+    --aide-radius-md: 9px;
+    --aide-radius-lg: 13px;
+    --aide-ease-t: .16s cubic-bezier(.2,.8,.2,1);
+    --aide-font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', Ubuntu, 'Droid Sans', 'Helvetica Neue', Arial, sans-serif;
+    --aide-font-mono: 'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 30px 20px 90px;
+    background: #0f0d13;
+    color: var(--aide-text-primary);
+    font-family: var(--aide-font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 840px; margin: 0 auto; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 6px; letter-spacing: .2px; }
+  .lede { color: var(--aide-text-muted); font-size: 12.5px; line-height: 1.8; margin: 0 0 30px; max-width: 760px; }
+  .lede b { color: var(--aide-text-secondary); font-weight: 600; }
+  h2.sec { font-size: 13px; font-weight: 600; color: var(--aide-text-secondary); margin: 38px 0 4px; letter-spacing: .3px; }
+  h2.sec .idx { color: var(--aide-accent); font-family: var(--aide-font-mono); font-size: 11px; margin-right: 7px; }
+  h2.sec + .sec-note { font-size: 12px; color: var(--aide-text-muted); line-height: 1.8; margin: 0 0 14px; max-width: 760px; }
+  .sec-note b { color: var(--aide-text-secondary); font-weight: 600; }
+
+  /* ── 对话面板 ── */
+  .chat {
+    background: var(--aide-bg-deep);
+    border: 1px solid var(--aide-border);
+    border-radius: var(--aide-radius-lg);
+    padding: 20px 20px 22px;
+    box-shadow: 0 16px 44px rgba(0,0,0,.35);
+  }
+  .msg-turn {
+    max-width: 100%;
+    border-left: 2px solid color-mix(in srgb, var(--aide-accent) 45%, transparent);
+    padding: 2px 0 2px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--aide-text-primary);
+  }
+  .msg-turn p { margin: 0; }
+  .msg-turn ul { margin: 0; padding-left: 18px; }
+  .msg-turn li { margin: 0; }
+  .msg-meta { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 10.5px; color: var(--aide-text-muted); font-variant-numeric: tabular-nums; }
+  .msg-meta .sep { opacity: .6; }
+  .prow { display: flex; align-items: center; gap: 9px; padding: 2px 8px; margin: 0 -8px; font-size: 13px; color: var(--aide-text-secondary); }
+  .prow svg { flex: none; color: var(--aide-text-muted); }
+  .prow .mono { color: var(--aide-text-secondary); }
+
+  /* ════════════════════════════════════════════════════════════
+     推荐方案：记忆卡（MemoryNoteCard）
+     与问答卡同一族：火漆印 + 类型词 + 一条内容。区分色取 accent（铜），
+     和记忆观测台同一个身份色；印里是「圈点」（一笔圈 + 墨点，和问答卡的「?」同属书页墨迹）。
+     ════════════════════════════════════════════════════════════ */
+  .mem {
+    --mem-tone: var(--aide-accent);
+    border: 1px solid color-mix(in srgb, var(--mem-tone) 24%, var(--aide-border));
+    border-radius: var(--aide-radius-md);
+    background: color-mix(in srgb, var(--mem-tone) 4%, var(--aide-bg-base));
+    box-shadow: var(--aide-highlight-inset);
+    overflow: hidden;
+  }
+  .mem-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--mem-tone) 14%, transparent);
+    font-size: 12px;
+    min-width: 0;
+  }
+  .mem-seal {
+    flex: none;
+    width: 19px; height: 19px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--mem-tone) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--mem-tone) 35%, transparent);
+    color: var(--mem-tone);
+  }
+  .mem-kind { flex: none; font-weight: 600; color: var(--mem-tone); }
+  .mem-grow { flex: 1; }
+  .mem-file {
+    flex: none;
+    font-family: var(--aide-font-mono);
+    font-size: 11px;
+    color: var(--aide-text-muted);
+    max-width: 48%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mem-open {
+    flex: none;
+    font-size: 11px;
+    color: var(--aide-text-muted);
+    padding: 1px 6px;
+    border-radius: var(--aide-radius-sm);
+    border: 0;
+    background: none;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .mem-open:hover { color: var(--aide-accent); background: var(--aide-surface-hover); }
+
+  .mem-body { padding: 10px 12px 12px; }
+  .mem-desc {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.55;
+    color: var(--aide-text-primary);
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+  }
+  .mem-md { font-size: 12.5px; line-height: 1.7; color: var(--aide-text-secondary); overflow-wrap: anywhere; }
+  .mem-md p { margin: 0 0 6px; }
+  .mem-md p:last-child { margin-bottom: 0; }
+  .mem-md strong { color: var(--aide-text-primary); font-weight: 600; }
+  .mem-md code {
+    font-family: var(--aide-font-mono);
+    font-size: 11.5px;
+    background: var(--aide-bg-deep);
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .mem-md-clamp {
+    max-height: 6.8em;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, currentColor 62%, transparent);
+    mask-image: linear-gradient(to bottom, currentColor 62%, transparent);
+  }
+  .mem-more {
+    margin-top: 5px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--aide-accent);
+    font-family: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .mem-more:hover { color: var(--aide-accent-hover); }
+
+  /* 更新：改前 / 改后并排上下，读作「这段话变了」，不是代码 diff */
+  .mem-change + .mem-change { margin-top: 10px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--mem-tone) 11%, transparent); }
+  .mem-row { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: start; }
+  .mem-row + .mem-row { margin-top: 5px; }
+  .mem-tag { font-size: 10.5px; line-height: 1.75; white-space: nowrap; }
+  .mem-row--old .mem-tag { color: var(--aide-text-muted); }
+  .mem-row--new .mem-tag { color: var(--mem-tone); font-weight: 600; }
+  .mem-row--old .mem-md,
+  .mem-row--old .mem-line { color: var(--aide-text-muted); }
+  .mem-row--old .mem-md strong { color: var(--aide-text-secondary); }
+  .mem-row--new .mem-line { color: var(--aide-text-primary); }
+
+  /* 索引行：标题 + 描述 */
+  .mem-line { font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
+  .mem-line-title { font-weight: 600; }
+  .mem-line-desc { color: var(--aide-text-secondary); }
+  .mem-row--old .mem-line-title { font-weight: 500; }
+
+  .note { margin: 10px 2px 0; font-size: 11.5px; line-height: 1.8; color: var(--aide-text-muted); }
+  .note b { color: var(--aide-text-secondary); font-weight: 600; }
+  .states { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .state-label { font-size: 11px; color: var(--aide-text-muted); margin: 0 0 6px 2px; letter-spacing: .3px; }
+  .state-label b { color: var(--aide-text-secondary); font-weight: 600; }
+  .state-box { background: var(--aide-bg-deep); border: 1px solid var(--aide-border); border-radius: var(--aide-radius-lg); padding: 14px 14px 16px; }
+  .state-box .msg-turn { border-left: 0; padding-left: 0; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .compare-item { display: flex; flex-direction: column; gap: 8px; }
+  .compare-tag { align-self: flex-start; font-size: 10.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--aide-border); color: var(--aide-text-muted); }
+  .compare-tag.new { color: var(--aide-accent); border-color: color-mix(in srgb, var(--aide-accent) 35%, transparent); }
+
+  /* 现状：普通变更卡（文件修改） */
+  .fc-row { display: flex; align-items: center; gap: 9px; padding: 2px 8px; margin: 0 -8px; font-size: 13px; color: var(--aide-text-secondary); }
+  .fc-row .stat-add { color: var(--aide-success); font-family: var(--aide-font-mono); font-size: 11px; margin-left: auto; }
+  .fc-row .stat-del { color: var(--aide-danger); font-family: var(--aide-font-mono); font-size: 11px; }
+  .fc-diff {
+    margin-top: 3px;
+    border: 1px solid var(--aide-border-subtle);
+    border-radius: var(--aide-radius-sm);
+    background: var(--aide-bg-base);
+    overflow: hidden;
+    font-family: var(--aide-font-mono);
+    font-size: 11px;
+    line-height: 1.65;
+  }
+  .fc-diff-row { display: grid; grid-template-columns: 34px 16px 1fr; white-space: pre; }
+  .fc-diff-row .g { text-align: right; padding-right: 6px; color: var(--aide-text-muted); user-select: none; }
+  .fc-diff-row .m { text-align: center; color: var(--aide-text-muted); }
+  .fc-diff-row .c { padding-left: 6px; color: var(--aide-text-secondary); overflow: hidden; text-overflow: ellipsis; }
+  .fc-diff-row.add { background: color-mix(in srgb, var(--aide-success) 10%, transparent); }
+  .fc-diff-row.add .m { color: var(--aide-success); }
+  .fc-diff-row.del { background: color-mix(in srgb, var(--aide-danger) 10%, transparent); }
+  .fc-diff-row.del .m { color: var(--aide-danger); }
+
+  .now-tag { align-self: flex-start; font-size: 10.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--aide-border); color: var(--aide-text-muted); }
+
+  @media (max-width: 720px) { .states, .compare { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>会话里的记忆写入 · 设计原型</h1>
+  <p class="lede">
+    现状：Aide 的记忆就是 <code style="font-family:var(--aide-font-mono);font-size:11.5px">memory/</code> 目录下的 markdown 文件，模型用普通的 Write / Edit 去写它——会话里看到的就是和改项目文件<b>一模一样</b>的「新建了 / 修改了 xxx.md」+ 代码 diff，分不清是在写记忆还是在动文件。
+    目标：记忆写入有自己的样子——<b>一眼看出「Aide 记下了一件事」</b>，而不是改了某个文件。
+  </p>
+
+  <!-- ══════════════ 01 推荐设计 ══════════════ -->
+  <h2 class="sec"><span class="idx">01</span>推荐方案：记忆卡</h2>
+  <p class="sec-note">
+    和问答卡同一族：<b>铜色「圈点」印 + 类型词</b>（一笔圈 + 墨点，和问答卡的「?」同属书页墨迹），正文是笔记本身而不是代码 diff。
+    记忆文件、更新、索引维护都走这套，只是类型词和内容不同。
+  </p>
+  <div class="chat">
+    <div class="msg-turn">
+      <p>我先把这两个结论记下来。</p>
+
+      <!-- 普通文件修改（对照：长这样） -->
+      <div class="prow">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 2.2h5.2L12.8 5.8V13.8H4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M9 2.5v3.6h3.6" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        <span>修改了 <span class="mono" style="font-family:var(--aide-font-mono);font-size:11.5px">session.ts</span></span>
+        <span class="stat-add">+2</span><span class="stat-del">-1</span>
+      </div>
+      <div class="fc-diff">
+        <div class="fc-diff-row del"><span class="g">118</span><span class="m">−</span><span class="c">  const mode = session.mode ?? "default";</span></div>
+        <div class="fc-diff-row add"><span class="g">118</span><span class="m">+</span><span class="c">  const mode = resolveMode(session) ?? "default";</span></div>
+        <div class="fc-diff-row add"><span class="g">119</span><span class="m">+</span><span class="c">  applyMode(mode);</span></div>
+      </div>
+
+      <!-- 记忆卡：新记忆 -->
+      <section class="mem" aria-label="写入记忆">
+        <header class="mem-head">
+          <span class="mem-seal" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M20.08 9.38L20.37 10.51L20.62 11.67L20.70 12.87L20.60 14.08L20.30 15.27L19.83 16.41L19.19 17.48L18.39 18.44L17.46 19.27L16.41 19.96L15.27 20.49L14.07 20.84L12.84 21.02L11.59 21.02L10.36 20.85L9.17 20.51L8.04 20.01L6.99 19.37L6.04 18.59L5.21 17.70L4.50 16.70L3.93 15.63L3.51 14.48L3.24 13.29L3.14 12.08L3.20 10.86L3.42 9.65L3.81 8.49L4.35 7.39L5.05 6.37L5.88 5.46L6.84 4.69L7.90 4.06L9.04 3.59L10.23 3.30L11.45 3.20L12.66 3.29L13.82 3.56L14.93 4.00L16.00 4.48L15.56 5.31L14.60 4.88L13.58 4.70L12.55 4.66L11.54 4.73L10.56 4.92L9.61 5.22L8.72 5.64L7.88 6.16L7.12 6.78L6.44 7.50L5.86 8.30L5.39 9.17L5.05 10.10L4.84 11.07L4.76 12.06L4.83 13.06L5.04 14.04L5.38 14.97L5.86 15.85L6.46 16.65L7.16 17.35L7.96 17.95L8.83 18.42L9.75 18.76L10.71 18.98L11.68 19.06L12.65 19.01L13.60 18.83L14.52 18.54L15.39 18.12L16.21 17.60L16.95 16.99L17.62 16.28L18.19 15.49L18.68 14.63L19.05 13.71L19.32 12.73L19.47 11.71L19.48 10.67L19.24 9.65Z"/><circle cx="12.25" cy="12.15" r="2"/></svg></span>
+          <span class="mem-kind">写入记忆</span>
+          <span class="mem-grow"></span>
+          <span class="mem-file">tauri-nested-struct-field-names.md</span>
+          <button type="button" class="mem-open">打开 ↗</button>
+        </header>
+        <div class="mem-body">
+          <p class="mem-desc">跨 Tauri IPC 的嵌套 struct 字段名不做大小写转换（只转命令参数名）——写歪即静默丢字段，实证 rewind_to↔rewindTo 双向失联</p>
+          <div class="mem-md mem-md-clamp">
+            <p>2026-09-28 实证（做基线源时撞上、顺带定性）：<strong>Tauri v2 只把命令的参数名按 camelCase ↔ snake_case 自动转换</strong>，嵌套结构体字段名不动，所以 <code>ChangeRound.rewindTo</code> 与 Rust 的 <code>rewind_to</code> 双向失联（磁盘 7/7 轮 null、重载后历史轮「撤回到此处」不出现）。</p>
+            <p>修法是显式 <code>rename_all="camelCase"</code> + <code>alias</code> 读旧文件；同类点检=孤例。</p>
+          </div>
+          <button type="button" class="mem-more">展开全文</button>
+        </div>
+      </section>
+
+      <!-- 记忆卡：更新索引 -->
+      <section class="mem" aria-label="更新记忆索引">
+        <header class="mem-head">
+          <span class="mem-seal" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M20.08 9.38L20.37 10.51L20.62 11.67L20.70 12.87L20.60 14.08L20.30 15.27L19.83 16.41L19.19 17.48L18.39 18.44L17.46 19.27L16.41 19.96L15.27 20.49L14.07 20.84L12.84 21.02L11.59 21.02L10.36 20.85L9.17 20.51L8.04 20.01L6.99 19.37L6.04 18.59L5.21 17.70L4.50 16.70L3.93 15.63L3.51 14.48L3.24 13.29L3.14 12.08L3.20 10.86L3.42 9.65L3.81 8.49L4.35 7.39L5.05 6.37L5.88 5.46L6.84 4.69L7.90 4.06L9.04 3.59L10.23 3.30L11.45 3.20L12.66 3.29L13.82 3.56L14.93 4.00L16.00 4.48L15.56 5.31L14.60 4.88L13.58 4.70L12.55 4.66L11.54 4.73L10.56 4.92L9.61 5.22L8.72 5.64L7.88 6.16L7.12 6.78L6.44 7.50L5.86 8.30L5.39 9.17L5.05 10.10L4.84 11.07L4.76 12.06L4.83 13.06L5.04 14.04L5.38 14.97L5.86 15.85L6.46 16.65L7.16 17.35L7.96 17.95L8.83 18.42L9.75 18.76L10.71 18.98L11.68 19.06L12.65 19.01L13.60 18.83L14.52 18.54L15.39 18.12L16.21 17.60L16.95 16.99L17.62 16.28L18.19 15.49L18.68 14.63L19.05 13.71L19.32 12.73L19.47 11.71L19.48 10.67L19.24 9.65Z"/><circle cx="12.25" cy="12.15" r="2"/></svg></span>
+          <span class="mem-kind">更新记忆索引</span>
+          <span class="mem-grow"></span>
+          <span class="mem-file">MEMORY.md</span>
+          <button type="button" class="mem-open">打开 ↗</button>
+        </header>
+        <div class="mem-body">
+          <div class="mem-change">
+            <div class="mem-row mem-row--old">
+              <span class="mem-tag">改前</span>
+              <div class="mem-line"><span class="mem-line-title">跨 Tauri IPC 的嵌套字段名不做大小写转换</span><span class="mem-line-desc"> — 只转命令参数名；写歪即静默丢字段。实锤：双向失联（尚未修）</span></div>
+            </div>
+            <div class="mem-row mem-row--new">
+              <span class="mem-tag">改后</span>
+              <div class="mem-line"><span class="mem-line-title">跨 Tauri IPC 的嵌套字段名不做大小写转换</span><span class="mem-line-desc"> — 只转命令参数名；写歪即静默丢字段。实锤：双向失联 → 已修 a79b3ada</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p>这两点都记进记忆了。接下来我可以直接开始改。</p>
+      <div class="msg-meta"><span>glm-4.6</span><span class="sep">·</span><span>↓ 4.1k ↑ 612</span></div>
+    </div>
+  </div>
+  <p class="note">
+    一眼能分：<b>项目文件的修改</b>是「文件图标 + 修改了 xxx + 代码 diff」，<b>记忆</b>是「铜色圈点印 + 写入/更新记忆 + 笔记正文」。
+    记忆卡永远展开；正文太长时只截预览，描述行始终在。
+  </p>
+
+  <!-- ══════════════ 02 更新记忆 ══════════════ -->
+  <h2 class="sec"><span class="idx">02</span>更新已有记忆（Edit）</h2>
+  <p class="sec-note">不摆成代码 diff，而是<b>改前 / 改后</b>两段正文——读起来是「这句话被改写了」。</p>
+  <div class="chat">
+    <div class="msg-turn">
+      <section class="mem" aria-label="更新记忆">
+        <header class="mem-head">
+          <span class="mem-seal" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M20.08 9.38L20.37 10.51L20.62 11.67L20.70 12.87L20.60 14.08L20.30 15.27L19.83 16.41L19.19 17.48L18.39 18.44L17.46 19.27L16.41 19.96L15.27 20.49L14.07 20.84L12.84 21.02L11.59 21.02L10.36 20.85L9.17 20.51L8.04 20.01L6.99 19.37L6.04 18.59L5.21 17.70L4.50 16.70L3.93 15.63L3.51 14.48L3.24 13.29L3.14 12.08L3.20 10.86L3.42 9.65L3.81 8.49L4.35 7.39L5.05 6.37L5.88 5.46L6.84 4.69L7.90 4.06L9.04 3.59L10.23 3.30L11.45 3.20L12.66 3.29L13.82 3.56L14.93 4.00L16.00 4.48L15.56 5.31L14.60 4.88L13.58 4.70L12.55 4.66L11.54 4.73L10.56 4.92L9.61 5.22L8.72 5.64L7.88 6.16L7.12 6.78L6.44 7.50L5.86 8.30L5.39 9.17L5.05 10.10L4.84 11.07L4.76 12.06L4.83 13.06L5.04 14.04L5.38 14.97L5.86 15.85L6.46 16.65L7.16 17.35L7.96 17.95L8.83 18.42L9.75 18.76L10.71 18.98L11.68 19.06L12.65 19.01L13.60 18.83L14.52 18.54L15.39 18.12L16.21 17.60L16.95 16.99L17.62 16.28L18.19 15.49L18.68 14.63L19.05 13.71L19.32 12.73L19.47 11.71L19.48 10.67L19.24 9.65Z"/><circle cx="12.25" cy="12.15" r="2"/></svg></span>
+          <span class="mem-kind">更新记忆</span>
+          <span class="mem-grow"></span>
+          <span class="mem-file">aide-change-baseline-source.md</span>
+          <button type="button" class="mem-open">打开 ↗</button>
+        </header>
+        <div class="mem-body">
+          <div class="mem-change">
+            <div class="mem-row mem-row--old">
+              <span class="mem-tag">改前</span>
+              <div class="mem-md"><strong>未做/待办</strong>：真机 30 秒确认（可选，非必须）；<strong>既有 bug <code>rewind_to</code> 跨 IPC 静默失联未修</strong>（见 [[tauri-nested-struct-field-names]]，修法是另一笔）。</div>
+            </div>
+            <div class="mem-row mem-row--new">
+              <span class="mem-tag">改后</span>
+              <div class="mem-md"><strong>未做/待办</strong>：真机 30 秒确认（可选，非必须）。既有 bug <code>rewind_to</code> 跨 IPC 静默失联<strong>已修</strong>（<code>a79b3ada</code>，见 [[tauri-nested-struct-field-names]]），同类点检无第二处。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ══════════════ 03 现状对照 ══════════════ -->
+  <h2 class="sec"><span class="idx">03</span>现状对照</h2>
+  <p class="sec-note">现在写一条记忆，在会话里长这样——和改项目里的一个普通文件<b>没有任何区别</b>。</p>
+  <div class="chat">
+    <div class="msg-turn">
+      <div class="prow">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 2.2h5.2L12.8 5.8V13.8H4z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M9 2.5v3.6h3.6" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        <span>新建了 <span class="mono" style="font-family:var(--aide-font-mono);font-size:11.5px">tauri-nested-struct-field-names.md</span></span>
+        <span class="stat-add">+37</span>
+      </div>
+      <div class="fc-diff">
+        <div class="fc-diff-row add"><span class="g">1</span><span class="m">+</span><span class="c">---</span></div>
+        <div class="fc-diff-row add"><span class="g">2</span><span class="m">+</span><span class="c">name: tauri-nested-struct-field-names</span></div>
+        <div class="fc-diff-row add"><span class="g">3</span><span class="m">+</span><span class="c">description: "跨 Tauri IPC 的嵌套 struct 字段名不做大小写转换…"</span></div>
+        <div class="fc-diff-row add"><span class="g">4</span><span class="m">+</span><span class="c">metadata:</span></div>
+        <div class="fc-diff-row add"><span class="g">5</span><span class="m">+</span><span class="c">  type: reference</span></div>
+        <div class="fc-diff-row add"><span class="g">6</span><span class="m">+</span><span class="c">---</span></div>
+        <div class="fc-diff-row add"><span class="g">7</span><span class="m">+</span><span class="c">  …（后面 30 行正文）</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="note">看不出写的是记忆，会以为改的是项目里的某个 <code style="font-family:var(--aide-font-mono);font-size:11px">.md</code> 文件；而项目文件修改也会长这样，两边混在一起。</p>
+
+  <!-- ══════════════ 04 补充状态 ══════════════ -->
+  <h2 class="sec"><span class="idx">04</span>其他情况</h2>
+  <p class="sec-note">几个边角都沿用同一张卡，不需要新概念。</p>
+  <div class="states">
+    <div>
+      <p class="state-label"><b>整文件重写记忆</b>（Write 覆盖已有文件）——同样是内容预览，类型词变「更新记忆」</p>
+      <div class="state-box">
+        <div class="msg-turn">
+          <section class="mem" aria-label="更新记忆">
+            <header class="mem-head">
+              <span class="mem-seal" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M20.08 9.38L20.37 10.51L20.62 11.67L20.70 12.87L20.60 14.08L20.30 15.27L19.83 16.41L19.19 17.48L18.39 18.44L17.46 19.27L16.41 19.96L15.27 20.49L14.07 20.84L12.84 21.02L11.59 21.02L10.36 20.85L9.17 20.51L8.04 20.01L6.99 19.37L6.04 18.59L5.21 17.70L4.50 16.70L3.93 15.63L3.51 14.48L3.24 13.29L3.14 12.08L3.20 10.86L3.42 9.65L3.81 8.49L4.35 7.39L5.05 6.37L5.88 5.46L6.84 4.69L7.90 4.06L9.04 3.59L10.23 3.30L11.45 3.20L12.66 3.29L13.82 3.56L14.93 4.00L16.00 4.48L15.56 5.31L14.60 4.88L13.58 4.70L12.55 4.66L11.54 4.73L10.56 4.92L9.61 5.22L8.72 5.64L7.88 6.16L7.12 6.78L6.44 7.50L5.86 8.30L5.39 9.17L5.05 10.10L4.84 11.07L4.76 12.06L4.83 13.06L5.04 14.04L5.38 14.97L5.86 15.85L6.46 16.65L7.16 17.35L7.96 17.95L8.83 18.42L9.75 18.76L10.71 18.98L11.68 19.06L12.65 19.01L13.60 18.83L14.52 18.54L15.39 18.12L16.21 17.60L16.95 16.99L17.62 16.28L18.19 15.49L18.68 14.63L19.05 13.71L19.32 12.73L19.47 11.71L19.48 10.67L19.24 9.65Z"/><circle cx="12.25" cy="12.15" r="2"/></svg></span>
+              <span class="mem-kind">更新记忆</span>
+              <span class="mem-grow"></span>
+              <span class="mem-file">aide-btw-pitfalls.md</span>
+              <button type="button" class="mem-open">打开 ↗</button>
+            </header>
+            <div class="mem-body">
+              <p class="mem-desc">btw 支线坑（含演进）：worker 不自毁→幽灵空会话；工具禁用语义演进</p>
+              <div class="mem-md mem-md-clamp">
+                <p>2026-08-02 首记：worker 不自毁 → 幽灵空会话；SDK <code>tools:[]</code> 管不住 MCP/skills/plugins。</p>
+                <p>2026-08-09 更新：工具禁用从「选项层置空」演进为「选项层全量继承 + 行为层 PreToolUse deny」…</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="state-label"><b>没有 frontmatter / 解析不出描述</b>——直接显示正文，不编标题</p>
+      <div class="state-box">
+        <div class="msg-turn">
+          <section class="mem" aria-label="写入记忆">
+            <header class="mem-head">
+              <span class="mem-seal" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M20.08 9.38L20.37 10.51L20.62 11.67L20.70 12.87L20.60 14.08L20.30 15.27L19.83 16.41L19.19 17.48L18.39 18.44L17.46 19.27L16.41 19.96L15.27 20.49L14.07 20.84L12.84 21.02L11.59 21.02L10.36 20.85L9.17 20.51L8.04 20.01L6.99 19.37L6.04 18.59L5.21 17.70L4.50 16.70L3.93 15.63L3.51 14.48L3.24 13.29L3.14 12.08L3.20 10.86L3.42 9.65L3.81 8.49L4.35 7.39L5.05 6.37L5.88 5.46L6.84 4.69L7.90 4.06L9.04 3.59L10.23 3.30L11.45 3.20L12.66 3.29L13.82 3.56L14.93 4.00L16.00 4.48L15.56 5.31L14.60 4.88L13.58 4.70L12.55 4.66L11.54 4.73L10.56 4.92L9.61 5.22L8.72 5.64L7.88 6.16L7.12 6.78L6.44 7.50L5.86 8.30L5.39 9.17L5.05 10.10L4.84 11.07L4.76 12.06L4.83 13.06L5.04 14.04L5.38 14.97L5.86 15.85L6.46 16.65L7.16 17.35L7.96 17.95L8.83 18.42L9.75 18.76L10.71 18.98L11.68 19.06L12.65 19.01L13.60 18.83L14.52 18.54L15.39 18.12L16.21 17.60L16.95 16.99L17.62 16.28L18.19 15.49L18.68 14.63L19.05 13.71L19.32 12.73L19.47 11.71L19.48 10.67L19.24 9.65Z"/><circle cx="12.25" cy="12.15" r="2"/></svg></span>
+              <span class="mem-kind">写入记忆</span>
+              <span class="mem-grow"></span>
+              <span class="mem-file">quick-note.md</span>
+              <button type="button" class="mem-open">打开 ↗</button>
+            </header>
+            <div class="mem-body">
+              <div class="mem-md mem-md-clamp">
+                <p>用户说以后回复尽量用中文，不要夹英文术语。</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="note">写记忆失败 / 被规则拦下时，仍然按普通工具行显示（带失败或拒绝标记），不伪装成写成功。跨项目读记忆（<code style="font-family:var(--aide-font-mono);font-size:11px">aide-memory</code>）维持原来的「翻了 xxx 的记忆」旁白。</p>
+
+</div>
+</body>
+</html>

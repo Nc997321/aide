@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 
 mod impls;
+use super::maven::{pom_modules, spring_boot_jar_name};
 use impls::*;
 
 // -- Shared type (moved from run_configs.rs) --
@@ -195,51 +196,6 @@ fn gradlew_cmd(root: &Path) -> String {
     }
 }
 
-fn extract_maven_modules(content: &str) -> Vec<String> {
-    let re = Regex::new(r"<module>([^<]+)</module>").unwrap();
-    re.captures_iter(content)
-        .filter_map(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
-/// Read the first `<tag>value</tag>` occurrence from a pom fragment.
-fn pom_field(content: &str, tag: &str) -> Option<String> {
-    let re = Regex::new(&format!(r"<{tag}>([^<]+)</{tag}>")).ok()?;
-    re.captures(content)
-        .and_then(|c| c.get(1).map(|m| m.as_str().trim().to_string()))
-        .filter(|s| !s.is_empty())
-}
-
-/// Remove the `<parent>...</parent>` block so that a top-level `<artifactId>`
-/// lookup does not accidentally pick up the parent's artifactId (e.g.
-/// `spring-boot-starter-parent`). Returns the stripped body plus the parent's
-/// version (if any) so a module without its own `<version>` can inherit it.
-fn strip_parent(content: &str) -> (String, Option<String>) {
-    let parent_re = Regex::new(r"(?s)<parent>.*?</parent>").unwrap();
-    let parent_block = parent_re.find(content).map(|m| m.as_str().to_string());
-    let body = parent_re.replace_all(content, "").to_string();
-    let parent_version = parent_block.as_ref().and_then(|b| pom_field(b, "version"));
-    (body, parent_version)
-}
-
-/// Predict the Spring Boot fat-jar file name produced by `mvn package`.
-/// Priority: `<finalName>` > `<artifactId>-<version>` (version inherited from
-/// `<parent>` when absent). Returns `None` only when no `<artifactId>` can be
-/// located at all — caller should fall back to `mvn spring-boot:run` then.
-fn spring_boot_jar_name(pom_content: &str) -> Option<String> {
-    if let Some(final_name) = pom_field(pom_content, "finalName") {
-        return Some(final_name);
-    }
-    let (body, parent_version) = strip_parent(pom_content);
-    let artifact_id = pom_field(&body, "artifactId")?;
-    let version = pom_field(&body, "version").or(parent_version);
-    Some(match version {
-        Some(v) => format!("{artifact_id}-{v}"),
-        None => artifact_id,
-    })
-}
-
 /// Build the legacy `mvn spring-boot:run[ -Dspring-boot.run.main-class=<cls>]`
 /// command. Used as the fallback when the fat-jar approach is not applicable
 /// (no `spring-boot-maven-plugin`, or jar name cannot be predicted).
@@ -395,73 +351,6 @@ pub(super) fn project_language_ids(root: &Path) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const POM_WITH_PARENT: &str = r#"<project>
-  <parent>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.2.0</version>
-  </parent>
-  <groupId>com.example</groupId>
-  <artifactId>demo</artifactId>
-  <version>0.0.1-SNAPSHOT</version>
-  <dependencies>
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-web</artifactId>
-    </dependency>
-  </dependencies>
-</project>"#;
-
-    const POM_INHERIT_VERSION: &str = r#"<project>
-  <parent>
-    <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.2.0</version>
-  </parent>
-  <groupId>com.example</groupId>
-  <artifactId>demo</artifactId>
-  <dependencies></dependencies>
-</project>"#;
-
-    const POM_FINAL_NAME: &str = r#"<project>
-  <parent>
-    <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.2.0</version>
-  </parent>
-  <artifactId>demo</artifactId>
-  <version>0.0.1-SNAPSHOT</version>
-  <build><finalName>myapp</finalName></build>
-</project>"#;
-
-    #[test]
-    fn strip_parent_then_field_skips_parent_artifact_id() {
-        // After stripping <parent>, the first <artifactId> is the project's own.
-        let (body, parent_ver) = strip_parent(POM_WITH_PARENT);
-        assert_eq!(pom_field(&body, "artifactId"), Some("demo".into()));
-        assert_eq!(parent_ver, Some("3.2.0".into()));
-    }
-
-    #[test]
-    fn spring_boot_jar_name_uses_artifact_and_version() {
-        assert_eq!(
-            spring_boot_jar_name(POM_WITH_PARENT),
-            Some("demo-0.0.1-SNAPSHOT".into())
-        );
-    }
-
-    #[test]
-    fn spring_boot_jar_name_inherits_parent_version() {
-        assert_eq!(
-            spring_boot_jar_name(POM_INHERIT_VERSION),
-            Some("demo-3.2.0".into())
-        );
-    }
-
-    #[test]
-    fn spring_boot_jar_name_prefers_final_name() {
-        assert_eq!(spring_boot_jar_name(POM_FINAL_NAME), Some("myapp".into()));
-    }
 
     fn write_pom(dir: &Path, content: &str) {
         fs::write(dir.join("pom.xml"), content).unwrap();
