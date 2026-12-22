@@ -463,6 +463,17 @@ function createTerminalDiv() {
   return div;
 }
 
+/** 按容器实际尺寸适配 xterm 并把行列数回报给 PTY。容器不可见（display:none，尺寸为 0）时
+ *  跳过——否则 FitAddon 会把终端压成 2×1 并把假尺寸发给 PTY，隐藏标签里的 TUI 会被重排冲坏。 */
+function fitMountedTerminal(s: WbSession): boolean {
+  if (s.div.clientWidth === 0 || s.div.clientHeight === 0) return false;
+  s.fitAddon.fit();
+  if (s.terminal.rows > 0 && s.terminal.cols > 0) {
+    api.ptyResize(s.id, s.terminal.rows, s.terminal.cols).catch(() => {});
+  }
+  return true;
+}
+
 function wireTerminal(id: string, terminal: Terminal, div: HTMLDivElement, observerRef: { current: ResizeObserver | null }) {
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
@@ -470,9 +481,9 @@ function wireTerminal(id: string, terminal: Terminal, div: HTMLDivElement, obser
   terminal.open(div);
   fitAddon.fit();
   const observer = new ResizeObserver(() => {
-    if (!sessions.get(id)?.mounted) return;
-    fitAddon.fit();
-    api.ptyResize(id, terminal.rows, terminal.cols).catch(() => {});
+    const s = sessions.get(id);
+    if (!s?.mounted) return;
+    fitMountedTerminal(s);
   });
   observer.observe(div);
   observerRef.current = observer;
@@ -500,7 +511,8 @@ export function useWorkbenchTerminal() {
     });
   }
 
-  /** 建/取一个 shell 会话（id 可由中标签预先生成）。返回 id。 */
+  /** 建/取一个 shell 会话的 xterm 与标签（id 可由中标签预先生成）；PTY 进程不在这里起——
+   *  等标签挂进真实容器、xterm 按真实尺寸适配好之后再调 {@link startShellSession}。返回 id。 */
   function ensureShellSession(id: string, opts: { workspaceKey: string; cwd: string; initialCommand?: string }): string {
     const existing = sessions.get(id);
     if (existing) return id;
@@ -586,18 +598,24 @@ export function useWorkbenchTerminal() {
     });
 
     addTab(opts.workspaceKey, { id, label: opts.initialCommand || "", shellName: "", exited: false, kind: "shell" });
-    spawnShell(id, opts.cwd, opts.initialCommand);
     ensurePolling();
     ensureExitListener();
     bump();
     return id;
   }
 
+  /** 起 shell 进程。必须在 xterm 已挂进真实容器并完成首次适配之后调用：PTY 从第一帧起
+   *  就要拿到真实行列数，否则全屏 TUI 会按错误行数「预留」屏幕、画在旧内容上。 */
+  function startShellSession(id: string, cwd: string, initialCommand?: string): void {
+    void spawnShell(id, cwd, initialCommand);
+  }
+
   function hasSession(id: string): boolean {
     return sessions.has(id);
   }
 
-  /** 把一个会话的 xterm div 搬进标签容器并适配尺寸。 */
+  /** 把一个会话的 xterm div 搬进标签容器并适配尺寸。同步先适配一次（可见容器），
+   *  spawn 要立刻拿到真实行列数；nextTick 再补一次布局稳定后的适配与聚焦。 */
   function attachContainer(id: string, container: HTMLElement) {
     const s = sessions.get(id);
     if (!s) return false;
@@ -605,11 +623,10 @@ export function useWorkbenchTerminal() {
       container.appendChild(s.div);
     }
     s.mounted = true;
+    fitMountedTerminal(s);
     nextTick(() => {
-      s.fitAddon.fit();
-      if (s.terminal.rows > 0 && s.terminal.cols > 0) {
-        api.ptyResize(id, s.terminal.rows, s.terminal.cols).catch(() => {});
-      }
+      if (sessions.get(id) !== s) return;
+      fitMountedTerminal(s);
       s.terminal.focus();
     });
     return true;
@@ -790,6 +807,7 @@ export function useWorkbenchTerminal() {
     init,
     genSessionId,
     ensureShellSession,
+    startShellSession,
     hasSession,
     attachSession,
     attachContainer,

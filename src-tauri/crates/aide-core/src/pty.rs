@@ -79,6 +79,43 @@ struct ShellSession {
 pub struct ShellManager {
     sessions: Arc<Mutex<HashMap<String, ShellSession>>>,
     exited_output: Arc<Mutex<HashMap<String, Arc<Mutex<String>>>>>,
+    pending_sizes: PendingSizes,
+}
+
+/// 先于会话建立到达的 resize：桌面与 Host（`aide-host/src/session.rs`）都按"每条命令独立派发"
+/// 执行，`pty_resize` 可能抢在 `pty_spawn_shell` 的阻塞启动完成之前到达，那时会话还没注册，
+/// 旧实现直接丢掉这次 resize——PTY 就永远停在 spawn 时的占位尺寸（离屏宿主容器算出来的行数），
+/// 全屏 TUI 按错误行数预留屏幕、画在旧内容上。这里先记下，`launch` 建会话时补上。
+const MAX_PENDING_SIZES: usize = 64;
+
+#[derive(Default)]
+struct PendingSizes {
+    by_session: Mutex<HashMap<String, (u16, u16)>>,
+}
+
+impl PendingSizes {
+    fn record(&self, session_id: &str, rows: u16, cols: u16) {
+        if rows == 0 || cols == 0 {
+            return;
+        }
+        let Ok(mut map) = self.by_session.lock() else { return };
+        if map.len() >= MAX_PENDING_SIZES && !map.contains_key(session_id) {
+            if let Some(oldest) = map.keys().next().cloned() {
+                map.remove(&oldest);
+            }
+        }
+        map.insert(session_id.to_string(), (rows, cols));
+    }
+
+    fn take(&self, session_id: &str) -> Option<(u16, u16)> {
+        self.by_session.lock().ok()?.remove(session_id)
+    }
+
+    fn forget(&self, session_id: &str) {
+        if let Ok(mut map) = self.by_session.lock() {
+            map.remove(session_id);
+        }
+    }
 }
 
 impl ShellManager {
@@ -86,15 +123,20 @@ impl ShellManager {
         ShellManager {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             exited_output: Arc::new(Mutex::new(HashMap::new())),
+            pending_sizes: PendingSizes::default(),
         }
     }
 
     /// Common launch path shared by `spawn_shell` and `spawn_run_command`.
     /// 骨架：杀旧会话 → 建 PTY+spawn 子进程 → 注册会话 → 起三个 worker 线程。
-    fn launch(&self, params: LaunchParams) -> Result<(), String> {
+    fn launch(&self, mut params: LaunchParams) -> Result<(), String> {
         self.kill_session_inner(params.session_id, true);
         if let Ok(mut exited) = self.exited_output.lock() {
             exited.remove(params.session_id);
+        }
+        if let Some((rows, cols)) = self.pending_sizes.take(params.session_id) {
+            params.size.rows = rows;
+            params.size.cols = cols;
         }
 
         let OpenedPty {
@@ -232,11 +274,14 @@ impl ShellManager {
         })
     }
 
-    /// Resize the PTY for a specific session.
+    /// Resize the PTY for a specific session. 会话尚未建立时记下这次尺寸，`launch` 会补用。
     pub fn resize(&self, session_id: &str, rows: u16, cols: u16) -> Result<(), String> {
+        if rows == 0 || cols == 0 {
+            return Ok(());
+        }
         let sessions = self.sessions.lock().map_err(|e| e.to_string())?;
-        if let Some(session) = sessions.get(session_id) {
-            session
+        match sessions.get(session_id) {
+            Some(session) => session
                 .master
                 .resize(PtySize {
                     rows,
@@ -244,9 +289,13 @@ impl ShellManager {
                     pixel_width: 0,
                     pixel_height: 0,
                 })
-                .map_err(|e| format!("Resize failed: {}", e))?;
+                .map_err(|e| format!("Resize failed: {}", e)),
+            None => {
+                drop(sessions);
+                self.pending_sizes.record(session_id, rows, cols);
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     /// Write to the PTY for a specific session (non-blocking).
@@ -275,6 +324,7 @@ impl ShellManager {
     /// Kill a specific session's PTY.
     pub fn kill_session(&self, session_id: &str) {
         self.kill_session_inner(session_id, false);
+        self.pending_sizes.forget(session_id);
     }
 
     fn kill_session_inner(&self, session_id: &str, replacing: bool) {
@@ -466,5 +516,25 @@ mod tests {
             prepend_java_bin_to_path("/jdks/jdk-8", "", ":"),
             bin.display().to_string()
         );
+    }
+
+    #[test]
+    fn resize_before_spawn_is_remembered_for_launch() {
+        let mgr = ShellManager::new();
+        mgr.resize("early-resize", 33, 120).unwrap();
+        assert_eq!(mgr.pending_sizes.take("early-resize"), Some((33, 120)));
+        assert_eq!(mgr.pending_sizes.take("early-resize"), None);
+
+        mgr.resize("early-resize", 0, 120).unwrap();
+        mgr.resize("early-resize", 33, 0).unwrap();
+        assert_eq!(mgr.pending_sizes.take("early-resize"), None);
+    }
+
+    #[test]
+    fn kill_session_forgets_pending_size() {
+        let mgr = ShellManager::new();
+        mgr.resize("closed", 33, 120).unwrap();
+        mgr.kill_session("closed");
+        assert_eq!(mgr.pending_sizes.take("closed"), None);
     }
 }

@@ -63,7 +63,10 @@ async function ensure() {
     }
   }
   await nextTick();
+  if (unmounted) return;
   attachNow();
+  // shell 进程等 xterm 挂进真实容器、按真实尺寸适配之后再起（PTY 行列数从第一帧就对）
+  if (isShell.value) wb.startShellSession(id, cwd.value);
   if (!attached && !isShell.value) {
     // run 会话由项目任务流程随后 attachSession 创建：轮询等它出现（最多 ~3s）
     let tries = 0;
