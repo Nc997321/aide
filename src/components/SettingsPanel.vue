@@ -24,8 +24,8 @@ const themeOptions = [
   { value: "smoky-pink-glass", label: "Smoky Pink Glass（light）" },
 ];
 const sessionListStyleOptions = [
-  { value: "card", label: "卡片（渐变质感）" },
-  { value: "row", label: "行式（简洁列表）" },
+  { value: "card", label: "卡片（常态透明）" },
+  { value: "row", label: "行式（常态淡底）" },
 ];
 /** 关闭窗口时（通用 tab）：关最后一扇窗口的行为。桌面外壳自己的偏好，存本机（见 useCloseConfirm）。 */
 const closeBehaviorOptions: { value: CloseBehavior; label: string }[] = [
@@ -664,7 +664,7 @@ function onOverlayClick(e: MouseEvent) {
                   :options="sessionListStyleOptions"
                   @update:model-value="onSessionListStyleChange"
                 />
-                <span class="field-hint">侧栏会话条目的呈现：卡片 = 渐变质感卡片；行式 = 简洁列表行</span>
+                <span class="field-hint">侧栏会话条目的呈现：卡片 = 常态透明、选中才出渐变卡片；行式 = 常态淡底、选中变色</span>
               </div>
             </div>
 

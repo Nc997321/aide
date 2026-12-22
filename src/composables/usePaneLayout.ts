@@ -26,6 +26,7 @@ import {
 } from "./paneLayout/tree";
 import {
   MEDIUM_KIND_SPECS,
+  isMediumViewKind,
   type MediumTabKind,
   type MediumViewKind,
 } from "./paneLayout/catalog";
@@ -769,6 +770,14 @@ export function usePaneLayout() {
       const g = findGroup(layout.root, layout.focusedGroupId) ?? listGroups(layout.root)[0];
       const tab = g.tabs.find((t) => t.id === g.activeTabId);
       return tab && isSessionTab(tab) ? (viewSessionOf(tab) ?? "") : "";
+    }),
+    /** 聚焦组激活 tab 若是某类一级视图则返回其 kind，否则 null（侧栏视图节点高亮用）。 */
+    activeViewKind: computed<MediumViewKind | null>(() => {
+      const g = findGroup(layout.root, layout.focusedGroupId) ?? listGroups(layout.root)[0];
+      const tab = g.tabs.find((t) => t.id === g.activeTabId);
+      if (!tab || isSessionTab(tab)) return null;
+      const kind = tabKind(tab);
+      return isMediumViewKind(kind) ? kind : null;
     }),
     /** 聚焦组激活 tab 的工作区归属 key（"" = 无归属 / 欢迎态）。 */
     activeTabWsKey: computed(() => tabWsKeyOf(focusedTab())),

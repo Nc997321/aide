@@ -968,17 +968,16 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
   transition: all var(--aide-ease-t);
 }
 
-/* 皮肤·卡片（默认）：raised 底 + 描边 + 内阴影/投影 + 悬停光影加深 +
-   选中 135° accent 渐变。悬停只走光影不做位移（位移会让底缘脱离光标形成振荡）。 */
+/* 皮肤·卡片（默认）：未选中透明底（跟侧栏底色走，不再逐行挂卡片，减拥挤），
+   悬停淡底提示可点；选中才出描边 + 135° accent 渐变卡片。悬停不做位移
+   （位移会让底缘脱离光标形成振荡）。 */
 .session-style-card .session-row {
-  background: var(--aide-bg-raised);
-  border-color: var(--aide-border-subtle);
+  background: transparent;
+  border-color: transparent;
   border-radius: var(--aide-radius-md);
-  box-shadow: var(--aide-highlight-inset);
 }
 .session-style-card .session-row:hover {
-  border-color: var(--aide-border-strong);
-  box-shadow: var(--aide-highlight-inset), var(--aide-shadow-sm);
+  background: var(--aide-surface-hover);
 }
 .session-style-card .session-row.on {
   border-color: var(--aide-control-selected-border);
@@ -1118,10 +1117,6 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
   top: 0;
   bottom: 0;
   border-left: 1px dashed var(--aide-border-strong);
-}
-.session-style-card .session-row--child {
-  background: var(--aide-bg-base);
-  box-shadow: none;
 }
 
 /* 父会话行的子会话徽标「在跑/总数」：点击开合子会话 */
@@ -1402,7 +1397,7 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
 
 /* ── 会话加载骨架（per-workspace）──
    加载态按工作区隔离后，「加载中」从全局文本变成本工作区展开区内的假会话条目：
-   外壳跟随会话列表样式皮肤（卡片档描边大圆角 / 行式档淡底中圆角），切换真条目时
+   外壳跟随会话列表样式皮肤（卡片档透明底大圆角 / 行式档淡底中圆角），切换真条目时
    只有文字线消失、轮廓不动；线条脉冲语言与 MarketplaceTab 的 skel-line 一致
    （surface-hover 底 + 呼吸透明度）。 */
 .session-skel-card {
@@ -1411,8 +1406,8 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
   border: 1px solid transparent;
 }
 .session-style-card .session-skel-card {
-  background: var(--aide-bg-raised);
-  border-color: var(--aide-border-subtle);
+  background: transparent;
+  border-color: transparent;
   border-radius: var(--aide-radius-md);
 }
 .session-style-row .session-skel-card {

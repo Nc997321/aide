@@ -3,8 +3,10 @@
  *  大导航行范式——可折叠、右槽位 计数⇄⋯（⋯ = 新建任务菜单）、
  *  有任务在跑时亮呼吸点。数据全走 useAutomation 单例；
  *  选中任务 → 主区 AutomationDetail。 */
+import { computed } from "vue";
 import { useAutomation, scheduleText, shortTime } from "../../composables/useAutomation";
 import { useTabOpeners } from "../../composables/useTabOpeners";
+import { usePaneLayout } from "../../composables/usePaneLayout";
 import { useContextMenu } from "../../composables/useContextMenu";
 import { automationSectionMenuItems } from "../../menus/contextMenus";
 import SidebarSectionHead from "../SidebarSectionHead.vue";
@@ -12,6 +14,10 @@ import type { AutomationTask } from "../../api/automation";
 
 const auto = useAutomation();
 const openers = useTabOpeners();
+const pl = usePaneLayout();
+/** 高亮只跟「正在看的标签」走：自动化视图在前台才算选中（旧判据 view !== null 残留，
+ *  视图改成中标签后没人重置它，切去聊天后任务行仍亮着）。 */
+const viewActive = computed(() => pl.activeViewKind.value === "automation");
 const { show } = useContextMenu();
 /** 折叠态：父级可 v-model 接管（侧栏「全部折叠/展开」），不接管时是组件自己的本地态 */
 const collapsed = defineModel<boolean>("collapsed", { default: false });
@@ -64,7 +70,7 @@ function metaText(t: AutomationTask): string {
         v-for="t in auto.state.tasks"
         :key="t.id"
         class="task-node"
-        :class="{ on: auto.state.selectedTaskId === t.id && auto.state.view !== null }"
+        :class="{ on: auto.state.selectedTaskId === t.id && viewActive }"
         @click="openers.openView('automation'); auto.selectTask(t.id)"
       >
         <div class="r1">
@@ -100,7 +106,7 @@ function metaText(t: AutomationTask): string {
   line-height: 1.6;
 }
 
-/* 行式任务节点：与会话行同一语言（20px 缩进 / 常态淡底 / 选中 accent 竖条） */
+/* 行式任务节点：与会话行同一语言（20px 缩进 / 常态透明底跟侧栏底色 / 悬停淡底 / 选中 accent 竖条） */
 .task-node {
   position: relative;
   display: flex;
@@ -108,7 +114,7 @@ function metaText(t: AutomationTask): string {
   gap: 4px;
   padding: 10px 12px 10px 20px;
   margin: 3px 8px 0 7px;
-  background: var(--aide-surface-default);
+  background: transparent;
   border-radius: var(--aide-radius-md);
   cursor: pointer;
   transition: background var(--aide-ease-t);
