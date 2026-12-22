@@ -28,6 +28,7 @@ let unmounted = false;
 const terminalId = computed(() => props.tab.terminalId ?? "");
 const activeTask = computed(() => (terminalId.value ? wb.taskOf(terminalId.value) : undefined));
 const shellName = computed(() => (terminalId.value ? wb.shellNameOf(terminalId.value) : ""));
+const terminalTitle = computed(() => (terminalId.value ? wb.terminalTitleOf(terminalId.value) : ""));
 const exited = computed(() => (terminalId.value ? wb.isExited(terminalId.value) : false));
 const isShell = computed(() => (props.tab.terminalKind ?? "shell") === "shell");
 
@@ -91,10 +92,11 @@ watch(() => props.active, async (on) => {
   }
 });
 
-// shell 启动后标题更新为实际 shell 名（用户目录终端保留固定标题）
-watch(shellName, (name) => {
-  if (!name || props.tab.terminalHome) return;
-  pl.setMediumTabTitle(props.tab.id, name);
+// 标题跟终端里的程序走：程序经 OSC 0/2 设的标题优先（含旋转符动画），否则回退 shell 名。
+// 用户目录终端保留固定标题。
+watch(terminalTitle, (title) => {
+  if (!title || props.tab.terminalHome) return;
+  pl.setMediumTabTitle(props.tab.id, title);
 });
 
 function onKeydown(e: KeyboardEvent) {

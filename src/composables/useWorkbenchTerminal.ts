@@ -83,6 +83,8 @@ interface WbSession {
 const sessions = new Map<string, WbSession>();
 const sessionVersion = ref(0);
 const shellNames = reactive<Record<string, string>>({});
+/** 程序经 OSC 0/2 设的标题（Claude Code / Qoder 等的旋转符 + 状态）。空 = 回退 shell 名。 */
+const oscTitles = reactive<Record<string, string>>({});
 const exitedMap = reactive<Record<string, boolean>>({});
 const tasks = shallowReactive<Record<string, TerminalTask | undefined>>({});
 let nextTaskId = 0;
@@ -92,6 +94,14 @@ const MAX_COMMAND_OUTPUT = 3000;
 const MAX_OUTPUT_TAIL = 8000;
 
 function bump() { sessionVersion.value++; }
+
+const MAX_OSC_TITLE = 200;
+
+/** 终端标题清洗：去控制字符、修剪空白、限长；清洗后为空返回空串（调用方回退 shell 名）。 */
+function normalizeOscTitle(raw: string): string {
+  const clean = raw.replace(/[\x00-\x1f\x7f]/g, "").trim();
+  return clean.length > MAX_OSC_TITLE ? clean.slice(0, MAX_OSC_TITLE) : clean;
+}
 
 function closeSuggestions(conversation?: string) {
   if (conversation) {
@@ -577,6 +587,13 @@ export function useWorkbenchTerminal() {
       return true;
     });
 
+    // 程序经 OSC 0/2 设标题（Claude Code 等用它演旋转符 + 状态）→ 跟系统终端一样反映到标签
+    terminal.onTitleChange((raw) => {
+      const clean = normalizeOscTitle(raw);
+      if (clean) oscTitles[id] = clean;
+      else delete oscTitles[id];
+    });
+
     terminal.onData((data) => {
       if (!isTerminalReply(data)) {
         const session = sessions.get(id);
@@ -647,6 +664,12 @@ export function useWorkbenchTerminal() {
     return shellNames[id] ?? "";
   }
 
+  /** 终端标签应显示的标题：程序设的 OSC 标题优先，没有则回退 shell 名。 */
+  function terminalTitleOf(id: string): string {
+    void sessionVersion.value;
+    return oscTitles[id] || shellNames[id] || "";
+  }
+
   function isExited(id: string): boolean {
     void sessionVersion.value;
     return exitedMap[id] === true;
@@ -668,6 +691,7 @@ export function useWorkbenchTerminal() {
     sessions.delete(id);
     unregisterSearch(id);
     delete shellNames[id];
+    delete oscTitles[id];
     delete exitedMap[id];
     delete tasks[id];
     removeTab(id);
@@ -768,6 +792,7 @@ export function useWorkbenchTerminal() {
     const s = sessions.get(id);
     if (!s || s.kind !== "shell") return;
     clearTask(s);
+    delete oscTitles[id];
     delete exitedMap[id];
     clearExited(id);
     bump();
@@ -788,6 +813,7 @@ export function useWorkbenchTerminal() {
       s.div.remove();
       unregisterSearch(id);
       delete shellNames[id];
+      delete oscTitles[id];
       delete exitedMap[id];
       delete tasks[id];
     }
@@ -814,6 +840,7 @@ export function useWorkbenchTerminal() {
     detachContainer,
     markSpawned,
     shellNameOf,
+    terminalTitleOf,
     isExited,
     taskOf,
     closeSession,
