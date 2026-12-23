@@ -27,10 +27,11 @@ use tauri::webview::Webview;
 use tauri::Wry;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+    take_pwstr, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     CallDevToolsProtocolMethodCompletedHandler, ExecuteScriptCompletedHandler,
+    NewWindowRequestedEventHandler,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 use crate::browser::port::engine::EngineError;
 
@@ -160,6 +161,53 @@ pub fn add_init_script(wv: &Webview<Wry>, script: &str) -> Result<serde_json::Va
             )));
         }
     })
+}
+
+/// 监听页面的新窗口请求（WebView2 `NewWindowRequested`：`target="_blank"` / `window.open`）。
+///
+/// 直接挂裸 WebView2 事件（不经 Tauri 的 `on_new_window` 包装）：请求一律 `SetHandled(true)`
+/// 拒绝系统弹窗，把 URL 交给宿主（Aide 侧开一张新页面标签）。回调跑在 COM 线程上，调用方
+/// 只准做纯状态变更 + 非阻塞转交。
+pub fn on_new_window(
+    wv: &Webview<Wry>,
+    cb: impl Fn(String) + Send + 'static,
+) -> Result<(), EngineError> {
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+    wv.with_webview(move |pw| {
+        let core = match unsafe { pw.controller().CoreWebView2() } {
+            Ok(core) => core,
+            Err(e) => {
+                let _ = tx.send(Err(format!("CoreWebView2: {e}")));
+                return;
+            }
+        };
+        let handler = NewWindowRequestedEventHandler::create(Box::new(move |_webview, args| {
+            if let Some(args) = args {
+                unsafe {
+                    let mut uri = PWSTR::null();
+                    if args.Uri(&mut uri).is_ok() {
+                        cb(take_pwstr(uri));
+                    }
+                    let _ = args.SetHandled(true);
+                }
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        if let Err(e) = unsafe { core.add_NewWindowRequested(&handler, &mut token) } {
+            let _ = tx.send(Err(format!("add_NewWindowRequested: {e}")));
+            return;
+        }
+        let _ = tx.send(Ok(()));
+    })
+    .map_err(|e| EngineError::Internal(format!("with_webview: {e}")))?;
+    match rx.recv_timeout(NATIVE_TIMEOUT) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(detail)) => Err(EngineError::Internal(detail)),
+        Err(_) => Err(EngineError::Internal(
+            "add_NewWindowRequested got no reply in time".into(),
+        )),
+    }
 }
 
 /// 裸 CDP 调用（WebView2 `CallDevToolsProtocolMethod`）。

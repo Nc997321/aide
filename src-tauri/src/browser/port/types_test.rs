@@ -291,7 +291,7 @@ fn absorb_duplicate_started_while_loading_is_ignored() {
 
 #[test]
 fn absorb_finished_while_loading_sets_ready() {
-    // v1 title 恒为空串：DocumentTitleChanged 要 webview2-com（下一批），前端展示 URL。
+    // 没有标题事件时完成加载：标题为空串（前端回退显示 URL 标签）。
     let mut v = view();
     v.begin_nav(url("https://a.com"));
     assert!(v.absorb_page_load(url("https://a.com"), PageLoadSignal::Finished));
@@ -299,6 +299,57 @@ fn absorb_finished_while_loading_sets_ready() {
         *v.nav(),
         NavState::Ready {
             url: url("https://a.com"),
+            title: String::new()
+        }
+    );
+}
+
+#[test]
+fn absorb_title_while_loading_is_carried_into_ready() {
+    // DocumentTitleChanged 在 NavigationCompleted 之前到：先暂存，完成时带进 Ready。
+    let mut v = view();
+    v.begin_nav(url("https://a.com"));
+    assert!(!v.absorb_title("文档标题".into()), "加载中标题不进对外状态");
+    assert!(v.absorb_page_load(url("https://a.com"), PageLoadSignal::Finished));
+    assert_eq!(
+        *v.nav(),
+        NavState::Ready {
+            url: url("https://a.com"),
+            title: "文档标题".into()
+        }
+    );
+}
+
+#[test]
+fn absorb_title_when_ready_updates_title_once() {
+    // SPA 运行期改标题：Ready 态就地更新并报变化；同标题重复上报不报。
+    let mut v = view();
+    v.begin_nav(url("https://a.com"));
+    v.finish_nav("旧标题".into()).unwrap();
+    assert!(v.absorb_title("新标题".into()));
+    assert_eq!(
+        *v.nav(),
+        NavState::Ready {
+            url: url("https://a.com"),
+            title: "新标题".into()
+        }
+    );
+    assert!(!v.absorb_title("新标题".into()));
+}
+
+#[test]
+fn begin_nav_clears_previous_document_title() {
+    // 新导航不继承上一份文档的标题（否则无标题新页会显示旧页标题）。
+    let mut v = view();
+    v.begin_nav(url("https://a.com"));
+    v.finish_nav("旧页".into()).unwrap();
+    v.begin_nav(url("https://b.com"));
+    assert!(!v.absorb_title("".into()));
+    assert!(v.absorb_page_load(url("https://b.com"), PageLoadSignal::Finished));
+    assert_eq!(
+        *v.nav(),
+        NavState::Ready {
+            url: url("https://b.com"),
             title: String::new()
         }
     );

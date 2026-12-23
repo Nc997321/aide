@@ -26,10 +26,12 @@ use url::Url;
 use crate::browser::adapter::PlatformEngine;
 use crate::browser::core::url_guard;
 use crate::browser::dto::{
-    BoundsDto, BrowserViewDto, CreateBrowserDto, NavEventDto, NavStateDto, ViewEventDto,
-    ViewEventKind,
+    BoundsDto, BrowserViewDto, CreateBrowserDto, NavEventDto, NavStateDto, NewWindowEventDto,
+    ViewEventDto, ViewEventKind,
 };
-use crate::browser::port::engine::{BrowserEngine, CreateCfg, EngineError, PageLoadObserver};
+use crate::browser::port::engine::{
+    BrowserEngine, CreateCfg, EngineError, NewWindowObserver, PageLoadObserver, PageTitleObserver,
+};
 use crate::browser::port::types::{
     Bounds, BrowserOrigin, BrowserView, BrowserViewId, NavState, PageLoadSignal, SizeError,
 };
@@ -44,6 +46,10 @@ pub const VIEW_EVENT: &str = "browser-view";
 
 /// 「请把某个视图露到前台」的广播名。**是请求不是命令**：显示权在面板（方案 A）。
 pub const FOCUS_EVENT: &str = "browser-focus";
+
+/// 「页面请求开新窗口」的广播名（`target="_blank"` / `window.open`）。前端据此在 opener
+/// 旁边开一张新页面标签去加载该 URL——Aide 不放开系统独立窗口（单窗口模型，标签集合是 UI 状态）。
+pub const NEW_WINDOW_EVENT: &str = "browser-new-window";
 
 /// 门面错误：把各层具体错误汇总成调用方能读的形态（应用层汇总传播）。
 #[derive(Debug, Clone, PartialEq)]
@@ -141,6 +147,8 @@ impl BrowserFacade {
             // 直通：门面不认识用途（脚本内容由调用方决定），只保证它落在**首次导航之前**。
             init_script: dto.init_script.clone(),
             on_page_load: Some(self.observer(id.clone())),
+            on_title_changed: Some(self.title_observer(id.clone())),
+            on_new_window: Some(self.new_window_observer(id.clone())),
         };
         if let Err(e) = self.engine.create(&window, id.clone(), cfg) {
             // 建视图失败 → 回收注册表占位，不留幽灵条目。
@@ -345,6 +353,19 @@ impl BrowserFacade {
         PageLoadObserver::new(move |url, signal| apply_page_load(&app, &id, url, signal))
     }
 
+    /// 标题观察者：引擎每次报标题变化，就把标题交给 [`apply_title`]。
+    fn title_observer(&self, id: BrowserViewId) -> PageTitleObserver {
+        let app = self.app.clone();
+        PageTitleObserver::new(move |title| apply_title(&app, &id, title))
+    }
+
+    /// 新窗口请求观察者：一律拒绝系统弹窗，把 URL 广播给属主窗口开新页面标签。
+    fn new_window_observer(&self, opener: BrowserViewId) -> NewWindowObserver {
+        let app = self.app.clone();
+        let window = self.window.clone();
+        NewWindowObserver::new(move |url| notify_new_window(&app, &window, &opener, &url))
+    }
+
     /// 前后退公共路径：游标移动（锁内）→ 引擎 IO（锁外）→ 回快照。
     fn move_cursor(
         &self,
@@ -413,16 +434,66 @@ fn apply_page_load(app: &AppHandle, id: &BrowserViewId, url: &Url, signal: PageL
         // 锁中毒：状态不可信，宁可不广播也不把坏状态推给 UI。
         Err(_) => false,
     };
-    if !changed {
-        return;
+    if changed {
+        broadcast_nav(app, id);
     }
+}
 
+/// 文档标题变化落库 + 广播（`DocumentTitleChanged` 观察者的本体）。
+///
+/// 线程纪律同 [`apply_page_load`]：回调跑在主线程，锁内只做纯状态迁移，广播交给 worker。
+fn apply_title(app: &AppHandle, id: &BrowserViewId, title: String) {
+    let state = app.state::<BrowserState>();
+    let changed = match state.0.lock() {
+        Ok(mut reg) => reg
+            .get_mut(id)
+            .map(|v| v.absorb_title(title))
+            .unwrap_or(false),
+        Err(_) => false,
+    };
+    if changed {
+        broadcast_nav(app, id);
+    }
+}
+
+/// 把「发那一刻重新读的快照」经 `browser-nav` 投给属主窗口。
+fn broadcast_nav(app: &AppHandle, id: &BrowserViewId) {
     let app = app.clone();
     let id = id.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || {
         if let Ok((window, event)) = nav_event(&app, &id) {
             let _ = app.emit_to(EventTarget::webview_window(&window), NAV_EVENT, event);
         }
+    });
+}
+
+/// 页面请求开新窗口（`target="_blank"` / `window.open`）：URL 过 scheme 白名单后广播
+/// `browser-new-window`（属主窗口收），由前端在 opener 旁边开新页面标签并加载。
+///
+/// 不在回调里直接建视图：`NewWindowRequested` 的 deferral 尚未完成时创建新 webview 会撞
+/// wry/WebView2 的 IPC 初始化（实测直接崩在 wry `ipc_handler` 的 `Request::builder().uri`），
+/// 且标签集合本就是 UI 状态——广播出去由前端建才是单一主人。
+fn notify_new_window(app: &AppHandle, window: &str, opener: &BrowserViewId, url: &Url) {
+    tracing::info!(view = opener.as_str(), url = %url, "browser: new-window requested");
+    let url = match url_guard::guard(url.as_str()) {
+        Ok(url) => url,
+        Err(e) => {
+            tracing::warn!(view = opener.as_str(), "browser: new-window url rejected: {e}");
+            return;
+        }
+    };
+    let payload = NewWindowEventDto {
+        opener_id: opener.as_str().to_string(),
+        url: url.to_string(),
+    };
+    let app = app.clone();
+    let window = window.to_string();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let _ = app.emit_to(
+            EventTarget::webview_window(&window),
+            NEW_WINDOW_EVENT,
+            payload,
+        );
     });
 }
 

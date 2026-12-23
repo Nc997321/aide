@@ -177,6 +177,14 @@ pub struct NavEventDto {
     pub can_go_forward: bool,
 }
 
+/// 「页面请求开新窗口」事件（`browser-new-window`）：opener 是发起请求的视图 id，
+/// 前端据此在它旁边开一张新页面标签加载 `url`（Aide 不放开系统独立窗口）。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct NewWindowEventDto {
+    pub opener_id: String,
+    pub url: String,
+}
+
 // ── 书签：出边界 ───────────────────────────────────────────────────────────
 
 /// 一条收藏的线上形态（面板的收藏条与未来的 agent 工具共用同一条命令）。

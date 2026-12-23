@@ -103,6 +103,20 @@ export function onBrowserFocus(cb: (e: { id: string }) => void): Promise<Unliste
   return listenHere<{ id: string }>("browser-focus", cb);
 }
 
+/** 「页面请求开新窗口」事件载荷（Rust `NewWindowEventDto`）：`opener_id` 是发起请求的视图 id。 */
+export interface NewWindowEventDto {
+  opener_id: string;
+  url: string;
+}
+
+/**
+ * 订阅新窗口请求（Rust `browser-new-window` 广播）。页面 `target="_blank"` / `window.open`
+ * 不会弹系统窗口，宿主（`useBrowserViews`）据此在 opener 旁边开一张新的页面标签。
+ */
+export function onBrowserNewWindow(cb: (e: NewWindowEventDto) => void): Promise<UnlistenFn> {
+  return listenHere<NewWindowEventDto>("browser-new-window", cb);
+}
+
 /**
  * 内嵌浏览器命令封装。命令名/参数与 src-tauri/src/commands/browser.rs 一一对应。
  *

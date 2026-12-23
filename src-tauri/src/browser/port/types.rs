@@ -216,6 +216,8 @@ pub struct BrowserView {
     displayed: bool,
     /// 创建时给的名字（页面没有 `<title>` 时标签条用它，agent 靠它给 tab 起名）。
     label: Option<String>,
+    /// 当前文档标题（引擎 `DocumentTitleChanged` 送来；加载中先暂存，完成后带进 `Ready`）。
+    document_title: String,
     origin: BrowserOrigin,
     /// 已访问 URL 栈；`cursor` 指向当前项。`Idle` 时为空、`cursor == 0`（瞬态，can_go_* 均为 false）。
     history: Vec<Url>,
@@ -231,6 +233,7 @@ impl BrowserView {
             bounds,
             displayed: true,
             label: None,
+            document_title: String::new(),
             origin: BrowserOrigin::User,
             history: Vec::new(),
             cursor: 0,
@@ -269,14 +272,34 @@ impl BrowserView {
         self.history.truncate(self.cursor.saturating_add(1));
         self.history.push(url.clone());
         self.cursor = self.history.len() - 1;
+        // 新导航是另一份文档，旧标题不再代表它（重载同 URL 不走这里，标题保留）。
+        self.document_title.clear();
         self.nav = NavState::Loading { url };
     }
 
     /// 加载完成：仅 `Loading` 合法，否则拒绝（M5/M6 状态机守门——非法跳转造不出来）。
     pub fn finish_nav(&mut self, title: String) -> Result<(), ViewError> {
         let url = self.loading_url()?;
+        self.document_title = title.clone();
         self.nav = NavState::Ready { url, title };
         Ok(())
+    }
+
+    /// 吸收引擎观测到的文档标题变化（WebView2 `DocumentTitleChanged`）。
+    ///
+    /// 返回是否改变了**对外可见**的状态（调用方据此决定是否广播）：
+    /// - 加载中：先记进 `document_title`，`Finished` 时由 `finish_nav` 带进 `Ready`（返回 false）；
+    /// - 已 `Ready`（SPA 运行期改标题）：就地更新 `Ready.title` 并返回 true；
+    /// - 同一标题重复上报：false（事件通道只报真变化）。
+    pub fn absorb_title(&mut self, title: String) -> bool {
+        self.document_title = title;
+        match &mut self.nav {
+            NavState::Ready { title: current, .. } if *current != self.document_title => {
+                *current = self.document_title.clone();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// 加载失败：仅 `Loading` 合法，否则拒绝。
@@ -327,8 +350,8 @@ impl BrowserView {
                 if !matches!(self.nav, NavState::Loading { .. }) {
                     return false;
                 }
-                // title 待 webview2-com 的 DocumentTitleChanged（本批留空，前端展示 URL）。
-                let _ = self.finish_nav(String::new());
+                let title = self.document_title.clone();
+                let _ = self.finish_nav(title);
                 true
             }
         }

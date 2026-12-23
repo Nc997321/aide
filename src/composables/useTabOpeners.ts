@@ -18,6 +18,7 @@ import { useSessionWorkspaces } from "./useSessionWorkspaces";
 import { findGroup, listGroups, type TabItem } from "./paneLayout/tree";
 import type { NarrowTabKind, MediumViewKind } from "./paneLayout/catalog";
 import { workspaceLabelFromPath } from "@aide/sdk/composables/useSessionWorkspaces";
+import { tabLabelOf } from "../utils/browser";
 import { genSessionId } from "./workbenchTerminalState";
 import { useCallHierarchy } from "./useCallHierarchy";
 import { useFileTreeReveal } from "./useFileTreeReveal";
@@ -126,7 +127,7 @@ function openPageInGroup(
   const { tab } = pl.addMediumTab(
     "page",
     {
-      title: "新页面",
+      title: pageUrl ? tabLabelOf(pageUrl) : "新页面",
       ...(pageUrl ? { pageUrl } : {}),
       wsKey: ws?.wsKey,
       wsPath: ws?.wsPath,

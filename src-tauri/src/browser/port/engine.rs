@@ -43,6 +43,51 @@ impl std::fmt::Debug for PageLoadObserver {
     }
 }
 
+/// 文档标题观察者：引擎每观测到一次标题变化回调一次（WebView2 `DocumentTitleChanged`）。
+///
+/// 线程契约同 [`PageLoadObserver`]（回调在 webview 所属线程，只准纯状态变更 + 非阻塞转交）。
+#[derive(Clone)]
+pub struct PageTitleObserver(Arc<dyn Fn(String) + Send + Sync + 'static>);
+
+impl PageTitleObserver {
+    pub fn new(f: impl Fn(String) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    pub fn call(&self, title: String) {
+        (self.0)(title)
+    }
+}
+
+impl std::fmt::Debug for PageTitleObserver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<page-title observer>")
+    }
+}
+
+/// 新窗口请求观察者：页面要开新窗口（`target="_blank"` / `window.open`）时回调一次。
+///
+/// 引擎一律拒绝系统弹窗（回 `Deny`），把 URL 交给宿主决定怎么开（Aide 侧开一张新页面标签）。
+/// 线程契约同 [`PageLoadObserver`]。
+#[derive(Clone)]
+pub struct NewWindowObserver(Arc<dyn Fn(Url) + Send + Sync + 'static>);
+
+impl NewWindowObserver {
+    pub fn new(f: impl Fn(Url) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    pub fn call(&self, url: Url) {
+        (self.0)(url)
+    }
+}
+
+impl std::fmt::Debug for NewWindowObserver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<new-window observer>")
+    }
+}
+
 /// 创建配置。对象化避免相邻同类型裸传（S2）；可选字段在后（S5）。
 #[derive(Debug, Clone)]
 pub struct CreateCfg {
@@ -67,6 +112,10 @@ pub struct CreateCfg {
     pub init_script: Option<String>,
     /// 页面加载信号回传口。`None` = 不关心（无广播需求）。
     pub on_page_load: Option<PageLoadObserver>,
+    /// 文档标题变化回传口。`None` = 不关心。
+    pub on_title_changed: Option<PageTitleObserver>,
+    /// 新窗口请求回传口。`None` = 直接拒绝（不开任何东西）。
+    pub on_new_window: Option<NewWindowObserver>,
 }
 
 /// 引擎调用失败原因。具体错误类型（rust 技能 §四：库代码定义具体错误，应用层汇总传播）。
@@ -200,6 +249,8 @@ mod engine_test {
             displayed: false,
             init_script: None,
             on_page_load: None,
+            on_title_changed: None,
+            on_new_window: None,
         };
         assert!(!cfg.displayed);
     }

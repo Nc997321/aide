@@ -85,7 +85,8 @@ describe("BrowserPage 单页中标签", () => {
     expect(create).toHaveLength(1);
     expect((create[0][1] as { dto: { url: string } }).dto.url).toBe("https://example.com");
     expect(pl.findTab(tab.id)?.tab.viewId).toBe("view-1");
-    expect(pl.findTab(tab.id)?.tab.title).toBe("Example");
+    expect(pl.findTab(tab.id)?.tab.title).toBe("example.com");
+    expect(pl.findTab(tab.id)?.tab.liveTitle).toBe("Example");
     expect(callsOf("browser_set_displayed").some((c) => (c[1] as { displayed: boolean }).displayed === true)).toBe(true);
     w.unmount();
   });

@@ -37,6 +37,71 @@ use crate::browser::port::types::{Bounds, BrowserViewId, PageLoadSignal};
 const PARK_X: f64 = 20000.0;
 const PARK_Y: f64 = 20000.0;
 
+/// 把 `target="_blank"` 的左键点击转成 `window.open(a.href)`。
+///
+/// 为什么需要：本机 WebView2 子里程碑实测发现，嵌在 Aide 子视图里的页面点
+/// `<a target="_blank">` 不会触发 `NewWindowRequested`（同页 `window.open()` 会），
+/// 默认动作被静默吞掉。这里在捕获后（让页面自己的 handler 先跑）用 `window.open`
+/// 重放，统一走宿主的 `NewWindowRequested` 通道。若页面自己的点击处理已经调过
+/// `window.open`（100ms 内），就不重复开。
+const NEW_WINDOW_BRIDGE_SCRIPT: &str = r#"(function () {
+  if (window.__aideNewWindowBridge) return;
+  window.__aideNewWindowBridge = true;
+  var origOpen = window.open;
+  var openedAt = 0;
+  window.open = function () {
+    openedAt = Date.now();
+    return origOpen.apply(window, arguments);
+  };
+  // Tauri 的 shell 插件会把 target=_blank 的 http(s) 链接拦去走 IPC `plugin:shell|open`
+  // （系统浏览器）；在浏览器视图里我们不要那条路：吞掉它的 IPC 调用（fetch 自定义协议与
+  // postMessage 回退两条），统一由下面的点击桥接走 window.open → NewWindowRequested →
+  // Aide 新页面标签。也避免 file:// 页面下 wry 的 ipc_handler 因来源 URL 非法而 panic。
+  try {
+    var origFetch = window.fetch;
+    if (origFetch) {
+      window.fetch = function (input, init) {
+        try {
+          var u = typeof input === 'string' ? input : (input && input.url) || '';
+          var dec = u;
+          try { dec = decodeURIComponent(u); } catch (_) {}
+          if (dec.indexOf('plugin:shell|open') >= 0 && (!init || init.method === 'POST')) {
+            return new Promise(function () {});
+          }
+        } catch (_) {}
+        return origFetch.apply(window, arguments);
+      };
+    }
+  } catch (_) {}
+  try {
+    var cwv = window.chrome && window.chrome.webview;
+    if (cwv && cwv.postMessage) {
+      var origPost = cwv.postMessage.bind(cwv);
+      cwv.postMessage = function (m) {
+        try {
+          var d = JSON.parse(m);
+          if (d && d.cmd === 'plugin:shell|open') {
+            try { window.__TAURI_INTERNALS__.runCallback(d.callback, null); } catch (_) {}
+            return;
+          }
+        } catch (_) {}
+        return origPost(m);
+      };
+    }
+  } catch (_) {}
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    var a = t && t.closest ? t.closest('a[href]') : null;
+    if (!a) return;
+    var target = (a.getAttribute('target') || '').toLowerCase();
+    if (target !== '_blank') return;
+    if (a.hasAttribute('download')) return;
+    if (Date.now() - openedAt < 100) return;
+    e.preventDefault();
+    try { origOpen.call(window, a.href); } catch (_) {}
+  }, false);
+})();"#;
+
 /// WebView2 引擎。`handles` 持有各视图的原生 `Webview` 句柄（id → handle），是句柄的唯一主人。
 #[derive(Debug, Default)]
 pub struct Webview2Engine {
@@ -84,6 +149,8 @@ impl BrowserEngine for Webview2Engine {
 
         // 观察者在 `cfg.initial_url` 被移进 builder 之前取出（partial move 顺序敏感）。
         let observer = cfg.on_page_load.clone();
+        let title_observer = cfg.on_title_changed.clone();
+        let new_window_observer = cfg.on_new_window.clone();
 
         // 带启动脚本时**先建空白文档**：`AddScriptToExecuteOnDocumentCreated` 只对将来创建的
         // 文档生效，而这里是"建视图即导航"——直接建在目标 URL 上，注册就永远晚一步。空白文档
@@ -112,7 +179,15 @@ impl BrowserEngine for Webview2Engine {
                         };
                         obs.call(payload.url(), signal);
                     }
-                });
+                })
+                // 文档标题变化（webview2 `DocumentTitleChanged` 经 wry 映射）。回调线程契约同
+                // `on_page_load`：只准纯状态变更 + 非阻塞转交，别在回调里 eval / emit。
+                .on_document_title_changed(move |_webview, title| {
+                    if let Some(obs) = &title_observer {
+                        obs.call(title);
+                    }
+                })
+                .initialization_script(NEW_WINDOW_BRIDGE_SCRIPT);
         // 自定义 UA（OAuth/反爬场景会传；`None` 用内核默认）。
         if let Some(ua) = &cfg.user_agent {
             builder = builder.user_agent(ua);
@@ -136,6 +211,20 @@ impl BrowserEngine for Webview2Engine {
         let webview = window
             .add_child(builder, pos, size)
             .map_err(|e| EngineError::CreateFailed(e.to_string()))?;
+
+        // 新窗口请求直接挂裸 WebView2 事件（`NewWindowRequested`）：系统弹窗一律拒绝，URL
+        // 交给宿主开新页面标签。注册失败只降级（页面仍可用），如实留痕。
+        if let Some(obs) = new_window_observer {
+            let result = native::on_new_window(&webview, move |raw| {
+                match url::Url::parse(&raw) {
+                    Ok(url) => obs.call(url),
+                    Err(e) => tracing::warn!(url = %raw, "browser adapter: bad new-window url: {e}"),
+                }
+            });
+            if let Err(e) = result {
+                tracing::warn!(id = id.as_str(), "browser adapter: on_new_window hook failed: {e}");
+            }
+        }
 
         // 注册失败 / 导航失败都**如实失败**（返回 Err 让门面回收注册表占位），不静默降级成
         // 「视图开好了但没录上」——那正是这套工具最恨的假成功。

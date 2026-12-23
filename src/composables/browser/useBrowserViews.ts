@@ -2,15 +2,19 @@
  * 浏览器原生视图 ↔ 主区「页面」中标签的协调器（常驻订阅，App 安装一次）。
  *
  * 一个页面中标签 ↔ 一个原生视图（spec 2026-12-16）。职责：
- *   - 常驻订阅 browser-view / browser-nav / browser-focus，把视图状态收进 `views`；
+ *   - 常驻订阅 browser-view / browser-nav / browser-focus / browser-new-window，把视图状态收进 `views`；
  *   - agent / 外部创建的视图 → 自动落成一张页面中标签（不抢前台）；
  *   - 关闭事件 → 摘掉对应页面标签；focus 请求 → 激活对应页面标签与分屏组；
+ *   - 新窗口请求（target=_blank / window.open）→ 在 opener 旁边开一张新页面标签；
  *   - 用户首次导航创建视图走 `createViewForTab`（回调期间押后未知 created 回声，防重复标签）。
+ *
+ * 标签标题走「基名 + 实时标题」两层（与终端同款）：基名 = 视图 label 或 URL 标签（host），
+ * 实时标题 = 页面 `document.title`（空则清掉、回退基名）。两者都只经 usePaneLayout 写。
  *
  * 原生视图的几何/显隐由各 BrowserPage 按自己的占位区同步（分屏时多个页面可同时可见）。
  */
 import { reactive, ref } from "vue";
-import { onBrowserFocus, onBrowserNav, onBrowserView, useEmbeddedBrowser, type BrowserViewDto, type NavEventDto, type NavStateDto, type ViewEventDto } from "./useEmbeddedBrowser";
+import { onBrowserFocus, onBrowserNav, onBrowserNewWindow, onBrowserView, useEmbeddedBrowser, type BrowserViewDto, type NavEventDto, type NavStateDto, type NewWindowEventDto, type ViewEventDto } from "./useEmbeddedBrowser";
 import { usePaneLayout } from "../usePaneLayout";
 import { findTabById, listGroups, type TabItem } from "../paneLayout/tree";
 import { tabLabelOf, urlOfNav } from "../../utils/browser";
@@ -42,9 +46,18 @@ function findPageTabByView(viewId: string): { groupId: string; tab: TabItem } | 
   return null;
 }
 
-function titleFromNav(nav: NavStateDto | null): string {
-  if (nav?.state === "ready" && nav.title.trim()) return nav.title.trim();
-  return "";
+/**
+ * 把导航状态落到页面标签：URL → pageUrl + 基名（有 label 用 label，否则 URL 标签），
+ * 实时标题 → liveTitle（`ready` 才取，空串清掉回退基名；加载中保留旧标题，避免闪烁）。
+ */
+function applyTabIdentity(tabId: string, nav: NavStateDto | null, label: string | null | undefined) {
+  const pl = usePaneLayout();
+  const url = urlOfNav(nav);
+  if (url) pl.updateMediumTab(tabId, { pageUrl: url });
+  if (label) pl.setMediumTabTitle(tabId, label);
+  else if (url) pl.setMediumTabTitle(tabId, tabLabelOf(url));
+  if (nav?.state === "ready") pl.setMediumTabLiveTitle(tabId, nav.title.trim());
+  else if (nav && nav.state !== "loading") pl.setMediumTabLiveTitle(tabId, "");
 }
 
 function snapshotFromDto(dto: BrowserViewDto): BrowserViewSnapshot {
@@ -79,14 +92,7 @@ function applyViewSnapshot(dto: BrowserViewDto): BrowserViewSnapshot {
   const snap = snapshotFromDto(dto);
   views[dto.id] = snap;
   const hit = findPageTabByView(dto.id);
-  if (hit) {
-    const url = urlOfNav(dto.nav);
-    const title = titleFromNav(dto.nav);
-    const patch: Partial<TabItem> = {};
-    if (url) patch.pageUrl = url;
-    if (title) patch.title = title;
-    if (Object.keys(patch).length) usePaneLayout().updateMediumTab(hit.tab.id, patch);
-  }
+  if (hit) applyTabIdentity(hit.tab.id, dto.nav, snap.label);
   return snap;
 }
 
@@ -104,7 +110,7 @@ function activateTabAndGroup(groupId: string, tabId: string) {
 
 function adoptView(
   viewId: string,
-  info: { label?: string | null; origin?: "user" | "agent"; title?: string },
+  info: { label?: string | null; origin?: "user" | "agent" },
   activate: boolean,
 ): TabItem | null {
   const pl = usePaneLayout();
@@ -113,7 +119,7 @@ function adoptView(
     if (activate) activatePageTab(existing.tab.id);
     return existing.tab;
   }
-  const title = info.title || info.label || "新页面";
+  const title = info.label || "新页面";
   const { tab, group } = pl.addMediumTab(
     "page",
     { title, viewId, ...(info.origin === "agent" ? {} : {}) },
@@ -171,17 +177,13 @@ function handleNav(e: NavEventDto) {
   const hit = findPageTabByView(e.id);
   if (!hit) {
     if (deferWhileCreating(() => handleNav(e))) return;
-    const tab = adoptView(e.id, { title: titleFromNav(nav), label: null }, false);
+    const label = views[e.id]?.label ?? null;
+    const tab = adoptView(e.id, { label }, false);
     if (!tab) return;
-    if (urlOfNav(nav)) usePaneLayout().updateMediumTab(tab.id, { pageUrl: urlOfNav(nav) });
+    applyTabIdentity(tab.id, nav, label);
     return;
   }
-  const url = urlOfNav(nav);
-  const title = titleFromNav(nav);
-  const patch: Partial<TabItem> = {};
-  if (url) patch.pageUrl = url;
-  if (title) patch.title = title;
-  if (Object.keys(patch).length) usePaneLayout().updateMediumTab(hit.tab.id, patch);
+  applyTabIdentity(hit.tab.id, nav, views[e.id]?.label ?? null);
 }
 
 function applyPendingFocus() {
@@ -189,14 +191,30 @@ function applyPendingFocus() {
   if (!want) return;
   let hit = findPageTabByView(want);
   if (!hit && views[want]) {
-    const tab = adoptView(want, { label: views[want].label, origin: views[want].origin, title: titleFromNav(views[want].nav) }, true);
+    const tab = adoptView(want, { label: views[want].label, origin: views[want].origin }, true);
     if (tab) {
+      applyTabIdentity(tab.id, views[want].nav, views[want].label);
       hit = findPageTabByView(want);
     }
   }
   if (!hit) return;
   activatePageTab(hit.tab.id);
   pendingFocusViewId.value = null;
+}
+
+/**
+ * 页面请求开新窗口（target=_blank / window.open）：在 opener 标签同组、同工作区开一张
+ * 新页面标签并激活（base 名先取 URL 标签，页面标题到了再由 liveTitle 覆盖）。
+ */
+function handleNewWindow(e: NewWindowEventDto) {
+  const pl = usePaneLayout();
+  const opener = findPageTabByView(e.opener_id);
+  const fields: Partial<TabItem> = { title: tabLabelOf(e.url), pageUrl: e.url };
+  if (opener) {
+    fields.wsKey = opener.tab.wsKey;
+    fields.wsPath = opener.tab.wsPath;
+  }
+  pl.addMediumTab("page", fields, { ownerTabId: opener?.tab.id ?? null });
 }
 
 function handleFocus(e: { id: string }) {
@@ -211,6 +229,7 @@ function ensureSubscribed() {
   void onBrowserView(handleView).catch((error) => console.warn("浏览器标签订阅失败", error));
   void onBrowserFocus(handleFocus).catch((error) => console.warn("浏览器聚焦订阅失败", error));
   void onBrowserNav(handleNav).catch((error) => console.warn("浏览器导航订阅失败", error));
+  void onBrowserNewWindow(handleNewWindow).catch((error) => console.warn("浏览器新窗口订阅失败", error));
   void onBrowserNav((nav) => useBrowserHistory().recordNavigation(nav))
     .catch((error) => console.warn("浏览器历史订阅失败", error));
 }
@@ -233,14 +252,10 @@ async function doReconcile() {
       views[v.id] = snapshotFromDto(v);
       const hit = findPageTabByView(v.id);
       if (hit) {
-        const title = titleFromNav(v.nav);
-        const url = urlOfNav(v.nav);
-        const patch: Partial<TabItem> = {};
-        if (title) patch.title = title;
-        if (url) patch.pageUrl = url;
-        if (Object.keys(patch).length) usePaneLayout().updateMediumTab(hit.tab.id, patch);
+        applyTabIdentity(hit.tab.id, v.nav, v.label);
       } else if (creating === 0) {
-        adoptView(v.id, { label: v.label, origin: v.origin, title: titleFromNav(v.nav) }, pendingFocusViewId.value === v.id);
+        const tab = adoptView(v.id, { label: v.label, origin: v.origin }, pendingFocusViewId.value === v.id);
+        if (tab) applyTabIdentity(tab.id, v.nav, v.label);
       }
     }
     for (const g of listGroups(usePaneLayout().layout.root)) {
@@ -265,10 +280,8 @@ async function createViewForTab(tabId: string, url: string, bounds: { x: number;
     const dto = await browser.create(url, bounds);
     applyViewSnapshot(dto);
     const urlStr = urlOfNav(dto.nav) || url;
-    const title = titleFromNav(dto.nav);
-    const patch: Partial<TabItem> = { viewId: dto.id, pageUrl: urlStr };
-    if (title) patch.title = title;
-    usePaneLayout().updateMediumTab(tabId, patch);
+    usePaneLayout().updateMediumTab(tabId, { viewId: dto.id, pageUrl: urlStr });
+    applyTabIdentity(tabId, dto.nav, dto.label);
     return dto;
   } finally {
     creating -= 1;
@@ -307,6 +320,7 @@ export function useBrowserViews() {
     /** 测试用：免事件桥直接投递载荷。 */
     __handleViewForTest: handleView,
     __handleNavForTest: handleNav,
+    __handleNewWindowForTest: handleNewWindow,
     __handleFocusForTest: handleFocus,
   };
 }

@@ -51,13 +51,43 @@ describe("useBrowserViews 协调器", () => {
     expect(usePaneLayout().layout.root).toBeTruthy();
   });
 
-  it("导航事件更新页面标签的 URL 与标题", () => {
+  it("导航事件更新页面标签的 URL、基名与实时标题", () => {
     const v = useBrowserViews();
     v.__handleViewForTest({ id: "browser-9", kind: "created", label: null, origin: "agent", displayed: false });
     v.__handleNavForTest({ id: "browser-9", state: "ready", url: "https://docs.example/a", title: "文档页", can_go_back: false, can_go_forward: false });
     const tab = pageTabs()[0];
-    expect(tab.title).toBe("文档页");
+    expect(tab.title).toBe("docs.example");
+    expect(tab.liveTitle).toBe("文档页");
     expect(tab.pageUrl).toBe("https://docs.example/a");
+  });
+
+  it("页面标题为空时清掉实时标题、回退 URL 基名", () => {
+    const v = useBrowserViews();
+    v.__handleViewForTest({ id: "browser-9", kind: "created", label: null, origin: "agent", displayed: false });
+    v.__handleNavForTest({ id: "browser-9", state: "ready", url: "https://a.example/x", title: "有标题", can_go_back: false, can_go_forward: false });
+    expect(pageTabs()[0].liveTitle).toBe("有标题");
+    v.__handleNavForTest({ id: "browser-9", state: "ready", url: "https://b.example/y", title: "", can_go_back: false, can_go_forward: false });
+    const tab = pageTabs()[0];
+    expect(tab.title).toBe("b.example");
+    expect(tab.liveTitle).toBeUndefined();
+  });
+
+  it("新窗口请求在 opener 同组开一张新页面标签并激活", () => {
+    const pl = usePaneLayout();
+    const v = useBrowserViews();
+    v.__handleViewForTest({ id: "browser-9", kind: "created", label: "原页面", origin: "user", displayed: true });
+    const opener = pageTabs()[0];
+    opener.wsKey = "ws-1";
+    opener.wsPath = "/proj";
+    v.__handleNewWindowForTest({ opener_id: "browser-9", url: "https://next.example/p" });
+    const tabs = pageTabs();
+    expect(tabs).toHaveLength(2);
+    const opened = tabs[1];
+    expect(opened.title).toBe("next.example");
+    expect(opened.pageUrl).toBe("https://next.example/p");
+    expect(opened.wsKey).toBe("ws-1");
+    const group = listGroups(pl.layout.root).find((g) => g.tabs.includes(opened));
+    expect(group?.activeTabId).toBe(opened.id);
   });
 
   it("focus 请求激活对应页面标签（不因面板开合而 toggle）", () => {
@@ -89,7 +119,8 @@ describe("useBrowserViews 协调器", () => {
     expect(pageTabs()).toHaveLength(1);
     const bound = pageTabs()[0];
     expect(bound.viewId).toBe("view-new");
-    expect(bound.title).toBe("Example");
+    expect(bound.title).toBe("example.com");
+    expect(bound.liveTitle).toBe("Example");
     expect(v.views["view-new"]).toBeTruthy();
   });
 });
