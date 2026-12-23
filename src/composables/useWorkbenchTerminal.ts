@@ -664,10 +664,10 @@ export function useWorkbenchTerminal() {
     return shellNames[id] ?? "";
   }
 
-  /** 终端标签应显示的标题：程序设的 OSC 标题优先，没有则回退 shell 名。 */
-  function terminalTitleOf(id: string): string {
+  /** 程序经 OSC 0/2 设的标题（空 = 没设 / 已清空）。 */
+  function oscTitleOf(id: string): string {
     void sessionVersion.value;
-    return oscTitles[id] || shellNames[id] || "";
+    return oscTitles[id] || "";
   }
 
   function isExited(id: string): boolean {
@@ -840,7 +840,7 @@ export function useWorkbenchTerminal() {
     detachContainer,
     markSpawned,
     shellNameOf,
-    terminalTitleOf,
+    oscTitleOf,
     isExited,
     taskOf,
     closeSession,

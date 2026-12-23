@@ -30,7 +30,7 @@ let unmounted = false;
 const terminalId = computed(() => props.tab.terminalId ?? "");
 const activeTask = computed(() => (terminalId.value ? wb.taskOf(terminalId.value) : undefined));
 const shellName = computed(() => (terminalId.value ? wb.shellNameOf(terminalId.value) : ""));
-const terminalTitle = computed(() => (terminalId.value ? wb.terminalTitleOf(terminalId.value) : ""));
+const oscTitle = computed(() => (terminalId.value ? wb.oscTitleOf(terminalId.value) : ""));
 const exited = computed(() => (terminalId.value ? wb.isExited(terminalId.value) : false));
 const isShell = computed(() => (props.tab.terminalKind ?? "shell") === "shell");
 
@@ -94,12 +94,13 @@ watch(() => props.active, async (on) => {
   }
 });
 
-// 标题跟终端里的程序走：程序经 OSC 0/2 设的标题优先（含旋转符动画），否则回退 shell 名。
-// 用户目录终端保留固定标题。
-watch(terminalTitle, (title) => {
-  if (!title || props.tab.terminalHome) return;
-  pl.setMediumTabTitle(props.tab.id, title);
+// shell 启动后标题更新为实际 shell 名（用户目录终端保留固定基名）
+watch(shellName, (name) => {
+  if (!name || props.tab.terminalHome) return;
+  pl.setMediumTabTitle(props.tab.id, name);
 });
+// 程序经 OSC 0/2 设的标题（含旋转符动画）覆盖基名；清空即回退基名（含用户目录终端的固定标题）
+watch(oscTitle, (title) => pl.setMediumTabLiveTitle(props.tab.id, title), { immediate: true });
 
 const settings = useSettings().settings;
 

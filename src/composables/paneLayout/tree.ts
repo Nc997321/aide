@@ -49,6 +49,8 @@ export interface TabItem {
   // ── 非会话中标签（kind ≠ session）的字段 ──
   /** 展示基名（同名标签在标签条上按同组出现顺序自动加序号） */
   title?: string;
+  /** 程序实时设的标题（终端 OSC 0/2）；非空时优先于 title，清空即回退 title */
+  liveTitle?: string;
   /** 终端标签对应的 PTY 会话 id */
   terminalId?: string;
   /** 用户目录终端（标题固定「终端 · 用户目录」） */

@@ -45,7 +45,7 @@ function baseLabel(tab: TabItem): string {
     if (tab.sessionId) return displayName(tab.sessionId);
     return tab.pendingName || "新会话";
   }
-  return tab.title || KIND_FALLBACK[tabKind(tab)];
+  return tab.liveTitle || tab.title || KIND_FALLBACK[tabKind(tab)];
 }
 
 /** 同组同名中标签自动加 ` 2`、` 3` 序号（终端 / 页面 / 应用等非会话中标签）。 */

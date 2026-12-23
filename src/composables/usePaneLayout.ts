@@ -593,6 +593,14 @@ export function usePaneLayout() {
     if (hit && !isSessionTab(hit.tab)) hit.tab.title = title;
   }
 
+  /** 更新非会话中标签的程序实时标题（终端 OSC 0/2）；空串清除、回退 title。 */
+  function setMediumTabLiveTitle(tabId: string, title: string) {
+    const hit = findTabById(layout.root, tabId);
+    if (!hit || isSessionTab(hit.tab)) return;
+    if (title) hit.tab.liveTitle = title;
+    else delete hit.tab.liveTitle;
+  }
+
   function updateMediumTab(tabId: string, patch: Partial<TabItem>) {
     const hit = findTabById(layout.root, tabId);
     if (hit) Object.assign(hit.tab, patch);
@@ -828,6 +836,7 @@ export function usePaneLayout() {
     hasTab,
     hasSessionTab,
     setMediumTabTitle,
+    setMediumTabLiveTitle,
     updateMediumTab,
     moveTab,
     mruSwitch,
