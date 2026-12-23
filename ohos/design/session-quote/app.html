@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>引用会话内容 · UI 原型</title>
+<style>
+  /* 配色镜像 entry/src/main/resources/{base,dark}/element/color.json */
+  :root, [data-theme=light] {
+    --page-bg:#FAF9F6; --card-bg:#FFFFFF; --input-bg:#F0EEE8;
+    --text:#272724; --text-2:#797972; --line:#E9E7E0;
+    --accent:#B86633; --accent-weak:#F3E5D8; --accent-fg:#FFFFFF;
+    --ok:#56836A; --danger:#F53F3F;
+    --sel-bg:rgba(184,102,51,.22); --sel-edge:rgba(184,102,51,.55);
+    --menu-bg:#FFFFFF; --menu-text:#272724;
+    --shadow:0 12px 34px rgba(39,39,36,.16);
+  }
+  [data-theme=dark] {
+    --page-bg:#1E1E1C; --card-bg:#292926; --input-bg:#33332E;
+    --text:#EFEDE7; --text-2:#AAA99F; --line:#393934;
+    --accent:#EDB585; --accent-weak:#423326; --accent-fg:#292116;
+    --ok:#9BBB9B; --danger:#F0524F;
+    --sel-bg:rgba(237,181,133,.24); --sel-edge:rgba(237,181,133,.6);
+    --menu-bg:#33332E; --menu-text:#EFEDE7;
+    --shadow:0 12px 34px rgba(0,0,0,.45);
+  }
+  * { box-sizing:border-box; margin:0; padding:0 }
+  html, body { height:100% }
+  body {
+    font-family:"HarmonyOS Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:var(--page-bg); color:var(--text);
+    display:flex; flex-direction:column; overflow:hidden; position:relative;
+  }
+
+  /* ── 顶栏 ── */
+  .topbar { display:flex; align-items:center; gap:4px; padding:10px 12px; flex:none }
+  .ico-btn { display:flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:50%; color:var(--text) }
+  .ico-btn.ghost { color:var(--text-2) }
+  .title { flex:1; min-width:0; padding:0 2px }
+  .title .t1 { font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .title .t2 { font-size:11px; color:var(--text-2); margin-top:1px }
+
+  /* ── 时间线 ── */
+  .timeline {
+    flex:1; min-height:0; overflow-y:auto; scrollbar-width:thin;
+    padding:6px 16px 16px; display:flex; flex-direction:column; gap:16px;
+  }
+  .day { align-self:center; font-size:11px; color:var(--text-2) }
+  .m-user { display:flex; flex-direction:column; align-items:flex-end }
+  .b-user {
+    max-width:84%; background:var(--accent); color:var(--accent-fg);
+    font-size:15px; line-height:1.55; padding:10px 14px;
+    border-radius:16px 16px 4px 16px; white-space:pre-wrap; word-break:break-word;
+  }
+  .m-ai { display:flex; flex-direction:column; align-items:flex-start; gap:7px }
+  .ai-model { font-size:11px; color:var(--text-2) }
+  .ai-body { max-width:100%; font-size:15px; line-height:1.65; color:var(--text) }
+  .ai-body p { margin:0 0 8px }
+  .ai-body p:last-child { margin-bottom:0 }
+  .ai-body ul { margin:0 0 8px; padding-left:20px }
+  .ai-body li { margin:3px 0 }
+  .ai-body code {
+    font-family:Consolas,"Cascadia Code",monospace; font-size:12.5px;
+    background:var(--input-bg); border-radius:4px; padding:1px 4px;
+  }
+  .ai-body pre {
+    margin:0 0 8px; background:var(--input-bg); border:1px solid var(--line);
+    border-radius:8px; padding:9px 11px; overflow-x:auto;
+  }
+  .ai-body pre code { background:none; padding:0; font-size:12px; line-height:1.55; display:block; white-space:pre }
+  .ai-tail { color:var(--text-2) }
+  mark.sel { background:transparent; color:inherit; border-radius:3px; padding:1px 0 }
+  body[data-state=select] mark.sel { background:var(--sel-bg) }
+
+  /* ── 模拟选区手柄 ── */
+  .sel-handle { display:none; position:absolute; z-index:40; width:2px; height:22px; border-radius:1px; background:var(--accent) }
+  .sel-handle::after {
+    content:""; position:absolute; left:50%; bottom:-5px; width:11px; height:11px;
+    margin-left:-5.5px; border-radius:50%; background:var(--accent);
+    box-shadow:0 1px 3px rgba(0,0,0,.2);
+  }
+  body[data-state=select] .sel-handle { display:block }
+
+  /* ── 选词浮条（bindSelectionMenu 自定义菜单）── */
+  .sel-menu {
+    display:none; position:absolute; z-index:60; align-items:center;
+    height:38px; padding:0 3px; border-radius:19px;
+    background:var(--menu-bg); color:var(--menu-text);
+    border:1px solid var(--line); box-shadow:var(--shadow);
+    animation:pop .16s ease-out;
+  }
+  body[data-state=select] .sel-menu { display:flex }
+  @keyframes pop { from { opacity:0; transform:translateY(4px) scale(.97) } }
+  .sm-btn {
+    display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px;
+    border:0; border-radius:16px; background:none; color:inherit;
+    font:inherit; font-size:13px; cursor:pointer; white-space:nowrap;
+  }
+  .sm-btn:hover { background:var(--input-bg) }
+  .sm-btn.primary { color:var(--accent); font-weight:600 }
+  .sm-btn.primary:hover { background:var(--accent-weak) }
+  .sm-sep { width:1px; height:16px; background:var(--line) }
+  .sm-ico { display:flex; color:var(--text-2) }
+  .sm-btn.primary .sm-ico { color:var(--accent) }
+
+  /* ── 输入区 ── */
+  .composer { flex:none; padding:6px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--page-bg) }
+  /* 引用不走卡片：选中「引用」后，markdown `> ` 引用行直接写进 TextArea（同桌面 insertQuote） */
+
+  .input-row { display:flex; align-items:flex-end; gap:9px }
+  .plus-btn {
+    flex:none; width:34px; height:34px; margin-bottom:3px; border-radius:50%;
+    border:1px solid var(--line); background:var(--card-bg); color:var(--text-2);
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .field {
+    flex:1; min-width:0; display:flex; align-items:flex-end;
+    background:var(--input-bg); border-radius:20px; padding:7px 4px 7px 14px;
+  }
+  .field textarea {
+    flex:1; width:100%; min-height:24px; max-height:96px; resize:none;
+    border:0; outline:none; background:none; color:var(--text);
+    font:inherit; font-size:15px; line-height:1.5; padding:3px 0;
+  }
+  .field textarea::placeholder { color:var(--text-2) }
+  .send-btn {
+    flex:none; width:32px; height:32px; margin:0 0 1px 6px; border-radius:50%;
+    border:0; background:var(--btn-disabled,#C9CDD4); color:#fff;
+    display:flex; align-items:center; justify-content:center; cursor:default;
+    transition:background .18s, color .18s;
+  }
+  .send-btn.on { background:var(--accent); color:var(--accent-fg); cursor:pointer }
+  .meta-row { display:flex; align-items:center; gap:6px; padding:5px 3px 0 }
+  .chip {
+    display:inline-flex; align-items:center; gap:5px; padding:3px 9px;
+    border-radius:99px; border:1px solid var(--line); background:var(--card-bg);
+    font-size:11.5px; color:var(--text-2);
+  }
+  .chip b { font-weight:600; color:var(--text) }
+  .meta-right { margin-left:auto; font-size:11px; color:var(--text-2) }
+
+  /* ── 发送后的用户气泡（引用块 + 正文）── */
+  #sentMsg { display:none }
+  body[data-state=sent] #sentMsg { display:flex }
+  .b-quote { display:flex; flex-direction:column; gap:8px }
+  .bq {
+    background:rgba(255,255,255,.16); border-left:3px solid rgba(255,255,255,.55);
+    border-radius:7px; padding:7px 10px; font-size:13px; line-height:1.55;
+    opacity:.95; word-break:break-word;
+  }
+  .bq-body { font-size:15px; line-height:1.55 }
+
+  /* ── 长按整条消息 · 底部动作面板（扩展承载面）── */
+  .sheet-mask {
+    display:none; position:absolute; inset:0; z-index:70;
+    background:rgba(20,20,18,.35); animation:fade .18s ease-out;
+  }
+  body[data-state=longpress] .sheet-mask { display:block }
+  @keyframes fade { from { opacity:0 } }
+  .sheet {
+    display:none; position:absolute; left:0; right:0; bottom:0; z-index:80;
+    background:var(--card-bg); border-radius:20px 20px 0 0;
+    padding:8px 12px calc(10px + env(safe-area-inset-bottom));
+    box-shadow:0 -10px 40px rgba(0,0,0,.2); animation:rise .2s ease-out;
+  }
+  body[data-state=longpress] .sheet { display:block }
+  @keyframes rise { from { transform:translateY(18px); opacity:0 } }
+  .grip { width:34px; height:4px; border-radius:2px; background:var(--line); margin:2px auto 10px }
+  .sheet-preview {
+    padding:10px 12px; border-radius:12px; background:var(--input-bg); margin-bottom:10px;
+  }
+  .sp-label { font-size:11px; color:var(--text-2); font-weight:600 }
+  .sp-text {
+    font-size:13px; line-height:1.55; color:var(--text); margin-top:3px;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .sheet-list { display:flex; flex-direction:column }
+  .sheet-item {
+    display:flex; align-items:center; gap:12px; width:100%; min-height:48px; padding:0 8px;
+    border:0; border-radius:10px; background:none; color:var(--text);
+    font:inherit; font-size:15px; text-align:left; cursor:pointer;
+  }
+  .sheet-item:hover { background:var(--input-bg) }
+  .sheet-item .si-ico { display:flex; color:var(--text-2) }
+  .sheet-item.primary { color:var(--accent); font-weight:600 }
+  .sheet-item.primary .si-ico { color:var(--accent) }
+  .sheet-item .si-tag {
+    margin-left:auto; font-size:10.5px; font-weight:400; color:var(--text-2);
+    border:1px solid var(--line); border-radius:99px; padding:1px 7px;
+  }
+  .sheet-item.dim { color:var(--text-2); cursor:default }
+  .sheet-item.dim:hover { background:none }
+  .sheet-sep { height:1px; background:var(--line); margin:4px 8px }
+  .sheet-cancel {
+    width:100%; min-height:46px; margin-top:8px; border:0; border-radius:12px;
+    background:var(--input-bg); color:var(--text); font:inherit; font-size:15px; font-weight:600; cursor:pointer;
+  }
+
+  /* ── toast ── */
+  .toast {
+    position:absolute; left:50%; bottom:130px; transform:translateX(-50%) translateY(6px);
+    z-index:90; padding:8px 16px; border-radius:99px;
+    background:rgba(30,30,28,.88); color:#fff; font-size:12.5px;
+    opacity:0; pointer-events:none; transition:opacity .18s, transform .18s;
+  }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0) }
+</style>
+</head>
+<body data-state="select">
+
+<div class="topbar">
+  <span class="ico-btn">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+  </span>
+  <div class="title">
+    <div class="t1">首页卡片列表卡顿</div>
+    <div class="t2">工作区 · aide-web</div>
+  </div>
+  <span class="ico-btn ghost">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+  </span>
+</div>
+
+<div class="timeline" id="tl">
+  <div class="day">今天 14:32</div>
+
+  <div class="m-user">
+    <div class="b-user">首页的卡片列表滚动有点卡，帮我看下原因？</div>
+  </div>
+
+  <div class="m-ai" id="aiMsg">
+    <div class="ai-model">Aide · 均衡</div>
+    <div class="ai-body">
+      <p>我看了 <code>HomeList.vue</code>，卡顿主要来自两处：</p>
+      <ul>
+        <li><mark class="sel" id="selMark">每次滚动都在 <code>onScroll</code> 里同步计算可见区间，触发了整个列表重排</mark>；</li>
+        <li>卡片内的缩略图没有固定尺寸，滚动时反复触发布局抖动。</li>
+      </ul>
+      <p>建议把可见区间计算挪到 <code>requestAnimationFrame</code>，并给缩略图固定宽高：</p>
+      <pre><code>const rows = computed(() =&gt; visibleRows(scrollTop, rowH))</code></pre>
+      <p class="ai-tail">要我直接把补丁写进去吗？</p>
+    </div>
+  </div>
+
+  <!-- 发送后追加（state=sent 显示） -->
+  <div class="m-user" id="sentMsg">
+    <div class="b-user b-quote">
+      <div class="bq">每次滚动都在 onScroll 里同步计算可见区间，触发了整个列表重排</div>
+      <div class="bq-body">那这块具体怎么改？给个补丁。</div>
+    </div>
+  </div>
+</div>
+
+<!-- 模拟选区手柄 -->
+<div class="sel-handle" id="handleA"></div>
+<div class="sel-handle" id="handleB"></div>
+
+<!-- 选词浮条：引用 / 复制 / 更多 -->
+<div class="sel-menu" id="selMenu" role="toolbar" aria-label="选中的文字">
+  <button class="sm-btn primary" data-act="quote">
+    <span class="sm-ico">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/></svg>
+    </span>
+    引用
+  </button>
+  <span class="sm-sep"></span>
+  <button class="sm-btn" data-act="copy">
+    <span class="sm-ico">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+    </span>
+    复制
+  </button>
+  <span class="sm-sep"></span>
+  <button class="sm-btn" data-act="more" aria-label="更多操作">
+    <span class="sm-ico">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+    </span>
+  </button>
+</div>
+
+<!-- 输入区 -->
+<div class="composer">
+  <div class="input-row">
+    <button class="plus-btn" aria-label="更多">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <div class="field">
+      <textarea id="ta" rows="1" placeholder="发送消息"></textarea>
+      <button class="send-btn" id="sendBtn" aria-label="发送">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <span class="chip"><b>Aide</b> · 均衡
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </span>
+    <span class="meta-right">上下文 38%</span>
+  </div>
+</div>
+
+<!-- 长按整条消息 · 动作面板 -->
+<div class="sheet-mask" id="sheetMask"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="消息操作">
+  <div class="grip"></div>
+  <div class="sheet-preview">
+    <div class="sp-label">助手消息</div>
+    <div class="sp-text">我看了 HomeList.vue，卡顿主要来自两处：每次滚动都在 onScroll 里同步计算可见区间，触发了整个列表重排……</div>
+  </div>
+  <div class="sheet-list">
+    <button class="sheet-item primary" data-act="quote">
+      <span class="si-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/></svg>
+      </span>
+      引用这段内容
+    </button>
+    <button class="sheet-item" data-act="copy">
+      <span class="si-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+      </span>
+      复制
+    </button>
+    <button class="sheet-item" data-act="select">
+      <span class="si-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+      </span>
+      选择文本
+    </button>
+    <div class="sheet-sep"></div>
+    <button class="sheet-item dim" data-act="none">
+      <span class="si-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
+      </span>
+      派给子会话
+      <span class="si-tag">规划中</span>
+    </button>
+    <button class="sheet-item dim" data-act="none">
+      <span class="si-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      </span>
+      添加到知识库
+      <span class="si-tag">规划中</span>
+    </button>
+  </div>
+  <button class="sheet-cancel" data-act="cancel">取消</button>
+</div>
+
+<div class="toast" id="toast">已复制（原型示意）</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var q = new URLSearchParams(location.search);
+  var ID = q.get('id') || 's1';
+  var INITIAL = q.get('state') || 'select';
+  if (q.get('theme') === 'dark') { document.documentElement.dataset.theme = 'dark'; }
+  if (INITIAL === 'longpress') { INITIAL = 'longpress'; }
+
+  var QUOTE_TEXT = '每次滚动都在 onScroll 里同步计算可见区间，触发了整个列表重排';
+  var DRAFT_TEXT = '那这块具体怎么改？给个补丁。';
+
+  var body = document.body;
+  var tl = document.getElementById('tl');
+  var ta = document.getElementById('ta');
+  var sendBtn = document.getElementById('sendBtn');
+  var selMark = document.getElementById('selMark');
+  var selMenu = document.getElementById('selMenu');
+  var handleA = document.getElementById('handleA');
+  var handleB = document.getElementById('handleB');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  var STATE = INITIAL;
+
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    if (toastTimer) { clearTimeout(toastTimer); }
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1300);
+  }
+
+  /* 文本 → markdown 引用块（每行 `> `，空行保留成 `>`；同桌面 quoteMarkdown） */
+  function quoteMarkdown(text) {
+    return text.trim().split('\n').map(function (l) {
+      return l.trim() !== '' ? '> ' + l : '>';
+    }).join('\n');
+  }
+
+  /* 输入框随内容自动长高（上限 96px，超出内滚） */
+  function autoGrow() {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 96) + 'px';
+  }
+
+  function setState(s) {
+    STATE = s;
+    body.dataset.state = s;
+    if (s === 'quote') {
+      ta.value = quoteMarkdown(QUOTE_TEXT) + '\n\n' + DRAFT_TEXT;
+      setSend(true);
+    } else {
+      ta.value = '';
+      setSend(false);
+    }
+    autoGrow();
+    if (s === 'sent') {
+      requestAnimationFrame(function () { tl.scrollTop = tl.scrollHeight; });
+    }
+    if (s === 'select') {
+      requestAnimationFrame(positionSelection);
+    }
+  }
+
+  function setSend(on) {
+    sendBtn.classList.toggle('on', on);
+  }
+
+  /* ── 选区浮条 / 手柄定位（模拟 bindSelectionMenu 锚点）── */
+  function positionSelection() {
+    if (STATE !== 'select') { return; }
+    var r = selMark.getBoundingClientRect();
+    if (!r.width || !r.height) { return; }
+    var mw = selMenu.offsetWidth || 180;
+    var mh = selMenu.offsetHeight || 38;
+    var left = r.right - mw;
+    left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
+    var top = r.top - mh - 12;
+    if (top < 8) { top = r.bottom + 12; }
+    selMenu.style.left = left + 'px';
+    selMenu.style.top = top + 'px';
+
+    handleA.style.left = (r.left - 1) + 'px';
+    handleA.style.top = (r.top + 2) + 'px';
+    handleB.style.left = (r.right - 1) + 'px';
+    handleB.style.top = (r.bottom - 24) + 'px';
+  }
+
+  /* ── 动作 ── */
+  function act(name) {
+    if (name === 'quote') { setState('quote'); return; }
+    if (name === 'copy') { showToast('已复制（原型示意）'); return; }
+    if (name === 'more') { setState('longpress'); return; }
+    if (name === 'select') { showToast('已进入选词态'); setState('select'); return; }
+    if (name === 'cancel') { setState('idle'); return; }
+  }
+
+  document.getElementById('selMenu').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (b) { act(b.dataset.act); }
+  });
+  document.getElementById('sheet').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (b) { act(b.dataset.act); }
+  });
+  document.getElementById('sheetMask').addEventListener('click', function () { setState('idle'); });
+  sendBtn.addEventListener('click', function () {
+    if (sendBtn.classList.contains('on')) { setState('sent'); }
+  });
+  ta.addEventListener('input', function () {
+    setSend(ta.value.trim() !== '');
+    autoGrow();
+  });
+
+  /* 长按消息 → 打开动作面板（真实交互，不依赖展台胶囊） */
+  var lpTimer = null;
+  function bindLongPress(el) {
+    if (!el) { return; }
+    el.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) { return; }
+      lpTimer = setTimeout(function () { setState('longpress'); }, 550);
+    });
+    function cancel() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }
+    el.addEventListener('pointerup', cancel);
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('pointermove', cancel);
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); setState('longpress'); });
+  }
+  bindLongPress(document.getElementById('aiMsg'));
+  bindLongPress(document.querySelector('.m-user'));
+
+  /* ── 展台遥控：{event:'cmd',cmd:'quote'|'send'|'reset'|'theme'|'longpress'|'select'} ── */
+  function applyCmd(d) {
+    if (!d || !d.cmd) { return; }
+    switch (d.cmd) {
+      case 'reset': setState(INITIAL); break;
+      case 'theme': document.documentElement.dataset.theme =
+        document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; break;
+      case 'quote': setState('quote'); break;
+      case 'send': setState('sent'); break;
+      case 'longpress': setState('longpress'); break;
+      case 'select': setState('select'); break;
+      case 'clear': setState('idle'); break;
+    }
+  }
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (d && d.event === 'cmd') { applyCmd(d); }
+  });
+
+  tl.addEventListener('scroll', positionSelection);
+  window.addEventListener('resize', positionSelection);
+
+  setState(INITIAL);
+  requestAnimationFrame(positionSelection);
+})();
+</script>
+</body>
+</html>

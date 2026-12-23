@@ -8,6 +8,8 @@ import { chatModel } from '../ChatModel';
 export struct DocumentMessageContent {
   @Param message: ChatMessage = new ChatMessage();
   @Param workspaceRoot: string = '';
+  /** 选词「引用」回调（会话正文开启，文件预览等只读场景不传）。 */
+  @Param onQuote: (text: string) => void = (_text: string) => {};
   @BuilderParam renderBlock: (block: ContentBlock, live: boolean) => void = this.emptyBlock;
   /** 一组连续思考段（整组渲染成一张思考卡，见 ThinkingCard）。 */
   @BuilderParam renderThinkingRun: (blocks: ThinkingBlock[], live: boolean) => void = this.emptyRun;
@@ -99,7 +101,12 @@ export struct DocumentMessageContent {
           }
         } else if (b instanceof TextBlock) {
           if (this.textOf(b, index).trim() !== '') {
-            MarkdownText({ raw: this.textOf(b, index), live: this.message.streaming && index === this.message.blocks.length - 1 })
+            MarkdownText({
+              raw: this.textOf(b, index),
+              live: this.message.streaming && index === this.message.blocks.length - 1,
+              quotable: true,
+              onQuote: (text: string) => { this.onQuote(text); }
+            })
           }
         } else {
           this.renderBlock(b, this.message.streaming && index === this.message.blocks.length - 1)

@@ -13,6 +13,7 @@
  * 行内码用 ContainerSpan（API 12）做灰底。
  */
 import { MdBlock, MdBlockKind, MdSpan, MdSpanKind, parseMarkdown, localLinkPath } from './Markdown';
+import { plainTextOfBlock } from './QuoteText';
 import { chatModel } from '../ChatModel';
 import { LocalImage } from './LocalImage';
 import { StreamSplit, WaveStream, WaveTail, splitStreamingText, stripInlineMarks, CARET_BLINK_MS } from './StreamWave';
@@ -23,6 +24,10 @@ const LIVE_THROTTLE_MS: number = 400;
 export struct MarkdownText {
   @Param raw: string = '';
   @Param live: boolean = false;
+  /** 会话消息正文：开启文本选择与「引用」扩展项（文件预览等只读场景保持关闭）。 */
+  @Param quotable: boolean = false;
+  /** 选词「引用」回调：把选中的纯文本交回页面塞进输入框。 */
+  @Param onQuote: (text: string) => void = (_text: string) => {};
   /** 定稿前缀块（流式）或全文块（非流式）。 */
   @Local blocks: MdBlock[] = [];
   /** 流动尾巴的逐块累积器（@ObservedV2：块更新只触发 WaveTail 重渲）。 */
@@ -36,6 +41,35 @@ export struct MarkdownText {
   private lastParseAt: number = 0;
   private timer: number = -1;
   private caretTimer: number = -1;
+  /** 当前选区所属块的纯文本（菜单点击只给 TextRange，全文靠它切片）。 */
+  private selPlain: string = '';
+  private handleCreateMenu = (menuItems: Array<TextMenuItem>): Array<TextMenuItem> => {
+    if (!this.quotable) {
+      return menuItems;
+    }
+    const item: TextMenuItem = { content: '引用', id: TextMenuItemId.of('aide.quote') };
+    menuItems.unshift(item);
+    return menuItems;
+  };
+  private handleMenuClick = (menuItem: TextMenuItem, range: TextRange): boolean => {
+    if (!menuItem.id.equals(TextMenuItemId.of('aide.quote'))) {
+      return false;
+    }
+    const start: number = Math.max(0, range.start !== undefined ? range.start : 0);
+    const end: number = Math.min(this.selPlain.length, range.end !== undefined ? range.end : this.selPlain.length);
+    if (end > start) {
+      const picked: string = this.selPlain.substring(start, end).trim();
+      if (picked !== '') {
+        this.onQuote(picked);
+      }
+    }
+    return true;
+  };
+  /** 文本选择菜单：保留系统项（复制/全选），追加自定义「引用」。 */
+  private quoteMenu: EditMenuOptions = {
+    onCreateMenu: this.handleCreateMenu,
+    onMenuItemClick: this.handleMenuClick
+  };
 
   aboutToAppear(): void {
     if (this.live) {
@@ -229,6 +263,11 @@ export struct MarkdownText {
       .fontWeight(FontWeight.Bold)
       .lineHeight(b.level === 1 ? 28 : 26)
       .fontColor($r('app.color.text_primary'))
+      .copyOption(this.quotable ? CopyOptions.LocalDevice : CopyOptions.None)
+      .editMenuOptions(this.quoteMenu)
+      .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+        this.selPlain = plainTextOfBlock(b);
+      })
       .width('100%')
     } else if (b.kind === MdBlockKind.Code) {
       Column({ space: 4 }) {
@@ -245,6 +284,11 @@ export struct MarkdownText {
         .fontFamily('monospace')
         .fontColor($r('app.color.text_primary'))
         .lineHeight(20)
+        .copyOption(this.quotable ? CopyOptions.LocalDevice : CopyOptions.None)
+        .editMenuOptions(this.quoteMenu)
+        .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+          this.selPlain = plainTextOfBlock(b);
+        })
         .width('100%')
       }
       .width('100%')
@@ -268,6 +312,11 @@ export struct MarkdownText {
         .fontSize(15)
         .lineHeight(24)
         .fontColor($r('app.color.text_primary'))
+        .copyOption(this.quotable ? CopyOptions.LocalDevice : CopyOptions.None)
+        .editMenuOptions(this.quoteMenu)
+        .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+          this.selPlain = plainTextOfBlock(b);
+        })
         .layoutWeight(1)
       }
       .width('100%')
@@ -287,6 +336,11 @@ export struct MarkdownText {
         .fontSize(14)
         .lineHeight(22)
         .fontColor($r('app.color.text_secondary'))
+        .copyOption(this.quotable ? CopyOptions.LocalDevice : CopyOptions.None)
+        .editMenuOptions(this.quoteMenu)
+        .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+          this.selPlain = plainTextOfBlock(b);
+        })
         .layoutWeight(1)
       }
       .width('100%')
@@ -304,6 +358,11 @@ export struct MarkdownText {
       .fontSize(15)
       .lineHeight(24)
       .fontColor($r('app.color.text_primary'))
+      .copyOption(this.quotable ? CopyOptions.LocalDevice : CopyOptions.None)
+      .editMenuOptions(this.quoteMenu)
+      .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+        this.selPlain = plainTextOfBlock(b);
+      })
       .width('100%')
     }
   }

@@ -75,6 +75,9 @@ import { FileViewer } from '../session/chat/FileViewer';
 import { BgTaskDock } from '../session/chat/BgTaskDock';
 import { ThinkingCard } from '../session/chat/ThinkingCard';
 import { ChatMessagesSource } from '../session/chat/ChatMessagesSource';
+import {
+  QuoteSegment, insertQuote, normalizeQuote, quoteMarkdown, splitQuoteSegments
+} from '../session/chat/QuoteText';
 import { VoiceChip } from '../session/chat/VoiceChip';
 import { StopChip } from '../session/chat/StopChip';
 import { readerModel } from '../session/chat/ReaderModel';
@@ -171,6 +174,32 @@ export struct ChatPage {
   /** 会话列表三态徽标（顶栏 ⏻ 结束进程入口的存活闸门）。 */
   @Local sm: SessionsModel = sessionsModel;
   @Local draft: string = '';
+  /** 用户气泡选区的纯文本（编辑菜单「引用」按 TextRange 切片）。 */
+  private userSelPlain: string = '';
+  private handleUserCreateMenu = (menuItems: Array<TextMenuItem>): Array<TextMenuItem> => {
+    const item: TextMenuItem = { content: '引用', id: TextMenuItemId.of('aide.quote') };
+    menuItems.unshift(item);
+    return menuItems;
+  };
+  private handleUserMenuClick = (menuItem: TextMenuItem, range: TextRange): boolean => {
+    if (!menuItem.id.equals(TextMenuItemId.of('aide.quote'))) {
+      return false;
+    }
+    const start: number = Math.max(0, range.start !== undefined ? range.start : 0);
+    const end: number = Math.min(this.userSelPlain.length, range.end !== undefined ? range.end : this.userSelPlain.length);
+    if (end > start) {
+      const picked: string = this.userSelPlain.substring(start, end).trim();
+      if (picked !== '') {
+        this.applyQuote(picked);
+      }
+    }
+    return true;
+  };
+  /** 用户气泡文本选择菜单：保留系统项，追加「引用」。 */
+  private quoteMenu: EditMenuOptions = {
+    onCreateMenu: this.handleUserCreateMenu,
+    onMenuItemClick: this.handleUserMenuClick
+  };
   /** 附件域（单例：选入/编码/移除全在 ChatAttachments；发送后与切会话整体复位）。 */
   @Local att: ChatAttachments = attachmentsModel;
   /** 图片灯箱态（lbUri 空串 = 关闭；count/idx 仅计数文案——单图无滑动切换）。 */
@@ -338,6 +367,17 @@ export struct ChatPage {
     this.model.send(text, this.att);
     // 发送后收起键盘：清除 TextArea 焦点（发送按钮本身不可聚焦，不清则输入法常驻）
     this.getUIContext().getFocusController().clearFocus();
+  }
+
+  /** 会话内容引用：`> ` 引用行直接写进草稿（桌面 insertQuote 同款，纯文本）。 */
+  applyQuote(raw: string): void {
+    const text: string = normalizeQuote(raw);
+    if (text === '') {
+      return;
+    }
+    this.draft = insertQuote(this.draft, quoteMarkdown(text));
+    this.setInputActive(true);
+    toastModel.show('已引用到输入框', 'ok');
   }
 
   /** 输入框占位：有附件提示可只发附件 / 忙碌排队 / 日常空会话轻引导 / 常规。 */
@@ -882,14 +922,7 @@ export struct ChatPage {
       }
       ForEach(m.blocks, (b: ContentBlock) => {
         if (b instanceof TextBlock) {
-          Text(b.text)
-            .fontSize(15)
-            .lineHeight(22)
-            .fontColor(Color.White)
-            .backgroundColor($r('app.color.accent'))
-            .borderRadius({ topLeft: 16, topRight: 16, bottomLeft: 16, bottomRight: 4 })
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-            .constraintSize({ maxWidth: '82%' })
+          this.userTextBubble(b)
         } else if (b instanceof ToolCallBlock) {
           this.readChip(b)
         }
@@ -899,7 +932,62 @@ export struct ChatPage {
     .alignItems(HorizontalAlign.End)
   }
 
-  /** 用户消息里的媒体块（图片/视频单独栅格渲染；下方块循环对它们无分支自动跳过）。 */
+  /**
+   * 用户文本气泡：把 `> ` 引用行与正文分段渲染（引用块半透明白底 + 左条）。
+   * 纯文本消息仍是一颗普通气泡，外观与原先的单 Text 一致。
+   */
+  @Builder
+  userTextBubble(b: TextBlock) {
+    Column({ space: 8 }) {
+      ForEach(splitQuoteSegments(b.text), (seg: QuoteSegment, i: number) => {
+        if (seg.isQuote) {
+          this.userQuoteSeg(seg.text)
+        } else {
+          Text(seg.text)
+            .fontSize(15)
+            .lineHeight(22)
+            .fontColor($r('app.color.accent_foreground'))
+            .copyOption(CopyOptions.LocalDevice)
+            .editMenuOptions(this.quoteMenu)
+            .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+              this.userSelPlain = seg.text;
+            })
+        }
+      }, (seg: QuoteSegment, i: number) => `${i}-${seg.isQuote}-${seg.text.length}`)
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+    .backgroundColor($r('app.color.accent'))
+    .borderRadius({ topLeft: 16, topRight: 16, bottomLeft: 16, bottomRight: 4 })
+    .constraintSize({ maxWidth: '82%' })
+  }
+
+  /** 用户气泡里的引用段（accent 底上的半透明白卡，与原型一致）。 */
+  @Builder
+  userQuoteSeg(text: string) {
+    Row({ space: 8 }) {
+      Column()
+        .width(3)
+        .alignSelf(ItemAlign.Stretch)
+        .backgroundColor('#80FFFFFF')
+        .borderRadius(1.5)
+      Text(text)
+        .fontSize(13)
+        .lineHeight(20)
+        .fontColor($r('app.color.accent_foreground'))
+        .opacity(0.92)
+        .copyOption(CopyOptions.LocalDevice)
+        .editMenuOptions(this.quoteMenu)
+        .onTextSelectionChange((_selectionStart: number, _selectionEnd: number) => {
+          this.userSelPlain = text;
+        })
+    }
+    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+    .backgroundColor('#26FFFFFF')
+    .borderRadius(7)
+    .alignItems(VerticalAlign.Top)
+  }
+
   private userMediaBlocks(m: ChatMessage): ContentBlock[] {
     const out: ContentBlock[] = [];
     for (let i = 0; i < m.blocks.length; i++) {
@@ -1085,6 +1173,7 @@ export struct ChatPage {
       DocumentMessageContent({
         message: m,
         workspaceRoot: workspaceModel.rootOfKey(this.store.spawnWsKey),
+        onQuote: (text: string) => { this.applyQuote(text); },
         renderBlock: (b: ContentBlock, live: boolean) => { this.blockView(b, live) },
         renderThinkingRun: (blocks: ThinkingBlock[], live: boolean) => { this.thinkingRunView(blocks) }
       })
@@ -1118,7 +1207,12 @@ export struct ChatPage {
   @Builder
   blockView(b: ContentBlock, live: boolean) {
     if (b instanceof TextBlock) {
-      MarkdownText({ raw: b.text, live: live })
+      MarkdownText({
+        raw: b.text,
+        live: live,
+        quotable: true,
+        onQuote: (text: string) => { this.applyQuote(text); }
+      })
     } else if (b instanceof ThinkingBlock) {
       this.thinkingRunView([b])
     } else if (b instanceof SubagentBlock) {
