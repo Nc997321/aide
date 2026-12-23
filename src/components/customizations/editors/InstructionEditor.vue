@@ -18,6 +18,7 @@ function initScope(item: CustomizationItem | null) {
   content.value = "";
   loaded.value = false;
   savedMsg.value = "";
+  void load();
 }
 initScope(props.item);
 watch(() => props.item, (n) => initScope(n));
@@ -71,7 +72,6 @@ async function save() {
     <textarea
       class="cm-mock"
       v-model="content"
-      @focus="load()"
       :placeholder="loaded ? '' : '加载中…'"
     ></textarea>
     <div class="ed-actions">

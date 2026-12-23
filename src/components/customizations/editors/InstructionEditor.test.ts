@@ -13,6 +13,13 @@ vi.mock("../../../api/customization", () => ({
 }));
 
 describe("InstructionEditor", () => {
+  it("挂载即加载全局内容，无需聚焦文本框", async () => {
+    const w = mount(InstructionEditor, { props: { item: null } });
+    await flushPromises();
+    const ta = w.find("textarea.cm-mock");
+    expect((ta.element as HTMLTextAreaElement).value).toContain("# 全局指令");
+  });
+
   it("默认全局，切项目加载项目内容", async () => {
     const w = mount(InstructionEditor, { props: { item: null } });
     expect(w.text()).toContain("全局");
