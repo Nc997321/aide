@@ -19,6 +19,8 @@ import { useFileResolver } from "../composables/useFileResolver";
 import { usePaneLayout } from "../composables/usePaneLayout";
 import { useGit } from "../composables/useGit";
 import { findGroup } from "../composables/paneLayout/tree";
+import { useSettings } from "../composables/useSettings";
+import { matchShortcut } from "../utils/shortcut";
 
 const props = defineProps<{
   sessionId?: string;
@@ -29,6 +31,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ "switch-workspace": [wsKey: string] }>();
 const paneLayout = usePaneLayout();
+const settings = useSettings().settings;
 const scopedRoot = computed(() => (props.workspacePath ? props.workspacePath : null));
 const mediaDraftKey = computed(() => {
   if (props.sessionId) return props.sessionId;
@@ -372,11 +375,11 @@ async function onTreeKeydown(e: KeyboardEvent) {
     if (!node) return;
     if (node.is_dir) void toggleDir(node.path);
     else openFile(node.path);
-  } else if (e.key === 'F2') {
+  } else if (matchShortcut(e, settings.keybindings?.fileTreeRename || 'F2')) {
     if (!selectedPath.value) return;
     e.preventDefault();
     void renameNode(selectedPath.value);
-  } else if (e.key === 'Delete') {
+  } else if (matchShortcut(e, settings.keybindings?.fileTreeDelete || 'Delete')) {
     if (!selectedPath.value) return;
     e.preventDefault();
     void deleteNode(selectedPath.value);

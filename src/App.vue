@@ -28,7 +28,8 @@ import { useCallHierarchy } from "./composables/useCallHierarchy";
 import TitleBar from "./components/titlebar/TitleBar.vue";
 import HostConnectionBanner from "./components/HostConnectionBanner.vue";
 import HostLauncherDialog from "./components/HostLauncherDialog.vue";
-import ACommandPalette from "./ui/ACommandPalette.vue";
+import SearchOverlay from "./components/search/SearchOverlay.vue";
+import type { JumpCommand } from "./components/search/types";
 import { useResizable, staticWidthSource } from "./composables/useResizable";
 import { useConversationChanges } from "./composables/useConversationChanges";
 import { TURN_CHANGES_KEY, type TurnChangesFeed } from "./components/ChatPanel/turnChanges";
@@ -38,7 +39,7 @@ import { dailyWorkspaceBind, ensureDailyWorkspace } from "@aide/sdk/utils/dailyW
 import { HOST_OPEN_FOLDER_EVENT, hostApi } from "@aide/sdk";
 import { marketplaceApi } from "./api/marketplace";
 import { useNotifications } from "./composables/useNotifications";
-import { ref, onMounted, onUnmounted, nextTick, watch, computed, provide } from "vue";
+import { ref, onMounted, onUnmounted, watch, computed, provide } from "vue";
 import { useSettings } from "./composables/useSettings";
 import { useOnboarding } from "./composables/useOnboarding";
 import { useWindowFocus } from "./composables/useWindowFocus";
@@ -46,7 +47,6 @@ import { useModal } from "./composables/useModal";
 import { installCloseConfirm } from "./composables/useCloseConfirm";
 import { useNotification } from "./composables/useNotification";
 import { useGit } from "./composables/useGit";
-import { useSearchProviders } from "./composables/useSearchProviders";
 import { useProviders } from "./composables/useProviders";
 import { useGitWatcher } from "./composables/useGitWatcher";
 import { useWorkspaceJdk } from "./composables/useWorkspaceJdk";
@@ -58,8 +58,6 @@ import { useFileViewer } from "./composables/useFileViewer";
 import { useRecent } from "./composables/useRecent";
 import { useWorkspaces } from "./composables/useWorkspaces";
 import { useSessionWorkspaces } from "./composables/useSessionWorkspaces";
-import { timeAgo } from "./utils/time";
-import type { PaletteResult } from "./ui/ACommandPalette.vue";
 import OpenFolderDialog from "./components/OpenFolderDialog.vue";
 import RemoveWorkspaceDialog from "./components/RemoveWorkspaceDialog.vue";
 import type { RunConfig, WorkspaceInfo } from "./types";
@@ -158,8 +156,8 @@ function onToggleLeft() {
 
 const sidebarRef = ref<InstanceType<typeof SidebarLeft> | null>(null);
 const titleBarRef = ref<InstanceType<typeof TitleBar> | null>(null);
-const paletteOpen = ref(false);
-const paletteRef = ref<InstanceType<typeof ACommandPalette> | null>(null);
+const searchOpen = ref(false);
+const jumpCommands = computed<JumpCommand[]>(() => jumpCommandItems());
 // 「当前会话」= 聚焦分屏组激活 tab 的会话——布局层的计算属性。
 const paneLayout = usePaneLayout();
 const automation = useAutomation();
@@ -354,15 +352,6 @@ watch(revealInTreePath, (path) => {
   revealInTreePath.value = null;
 });
 
-/** 把绝对路径转成相对当前工作区的展示路径；不在工作区内则原样返回。 */
-function relPath(p: string): string {
-  const root = workspacePath.value;
-  if (root && p.toLowerCase().startsWith(root.toLowerCase())) {
-    return p.slice(root.length).replace(/^[\\/]+/, "");
-  }
-  return p;
-}
-
 const { load: loadProviders, refreshSystemDefaultModels } = useProviders();
 
 function openSettingsProviders() {
@@ -461,28 +450,26 @@ async function maybePromptMigration(): Promise<void> {
   }
 }
 
-/** 命令面板可打开的工具与应用（中标签 / 窄标签；含已安装的 Aide 应用）。 */
-function paletteCommandItems(): PaletteResult[] {
-  const items: PaletteResult[] = [
-    { id: "cmd-terminal", label: "打开终端", description: "在当前组新开一张终端中标签", group: "命令", icon: "terminal", action: () => { openers.openTerminalForFocused(); } },
-    { id: "cmd-page", label: "打开页面", description: "新开一张页面中标签（内嵌浏览器）", group: "命令", icon: "globe", action: () => { openers.openPageFocused(); } },
-    { id: "cmd-files", label: "打开文件树", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "folder", action: () => openers.openNarrowShortcut("files") },
-    { id: "cmd-changes", label: "打开变更", description: "右侧窄标签 · 当前会话", group: "命令", icon: "changes", action: () => openers.openNarrowShortcut("changes") },
-    { id: "cmd-git", label: "打开 Git", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "git", action: () => openers.openNarrowShortcut("git") },
-    { id: "cmd-search", label: "打开搜索", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "search", action: () => openers.openNarrowShortcut("search") },
-    { id: "cmd-permissions", label: "打开权限", description: "右侧窄标签 · 当前工作区", group: "命令", icon: "permissions", action: () => openers.openNarrowShortcut("permissions") },
-    { id: "cmd-callhierarchy", label: "打开调用层级", description: "右侧窄标签", group: "命令", icon: "callhierarchy", action: () => openers.openNarrowShortcut("callhierarchy") },
-    { id: "cmd-market", label: "打开 Aide 市场", description: "中标签 · 插件 / 语言服务器 / 应用", group: "视图", icon: "market", action: () => openers.openView("marketplace") },
-    { id: "cmd-observatory", label: "打开记忆观测台", description: "中标签", group: "视图", icon: "brain", action: () => openers.openView("observatory") },
-    { id: "cmd-kb", label: "打开资料库", description: "中标签", group: "视图", icon: "kb", action: () => openers.openView("kb") },
-    { id: "cmd-automation", label: "打开自动化", description: "中标签", group: "视图", icon: "automation", action: () => openers.openView("automation") },
+/** 搜索浮层「跳转」档里的命令：打开各工具 / 视图 / 已安装应用（承接原命令面板）。 */
+function jumpCommandItems(): JumpCommand[] {
+  const items: JumpCommand[] = [
+    { id: "cmd-terminal", label: "打开终端", description: "在当前组新开一张终端中标签", icon: "terminal", action: () => { openers.openTerminalForFocused(); } },
+    { id: "cmd-page", label: "打开页面", description: "新开一张页面中标签（内嵌浏览器）", icon: "globe", action: () => { openers.openPageFocused(); } },
+    { id: "cmd-files", label: "打开文件树", description: "右侧窄标签 · 当前工作区", icon: "folder", action: () => openers.openNarrowShortcut("files") },
+    { id: "cmd-changes", label: "打开变更", description: "右侧窄标签 · 当前会话", icon: "changes", action: () => openers.openNarrowShortcut("changes") },
+    { id: "cmd-git", label: "打开 Git", description: "右侧窄标签 · 当前工作区", icon: "git", action: () => openers.openNarrowShortcut("git") },
+    { id: "cmd-permissions", label: "打开权限", description: "右侧窄标签 · 当前工作区", icon: "permissions", action: () => openers.openNarrowShortcut("permissions") },
+    { id: "cmd-callhierarchy", label: "打开调用层级", description: "右侧窄标签", icon: "callhierarchy", action: () => openers.openNarrowShortcut("callhierarchy") },
+    { id: "cmd-market", label: "打开 Aide 市场", description: "中标签 · 插件 / 语言服务器 / 应用", icon: "market", action: () => openers.openView("marketplace") },
+    { id: "cmd-observatory", label: "打开记忆观测台", description: "中标签", icon: "brain", action: () => openers.openView("observatory") },
+    { id: "cmd-kb", label: "打开资料库", description: "中标签", icon: "kb", action: () => openers.openView("kb") },
+    { id: "cmd-automation", label: "打开自动化", description: "中标签", icon: "automation", action: () => openers.openView("automation") },
   ];
   for (const app of sidebarApps.apps.value) {
     items.push({
       id: `cmd-app-${app.id}`,
       label: `打开应用：${app.name}`,
       description: app.placement === "right" ? "Aide 应用 · 窄标签" : "Aide 应用 · 中标签",
-      group: "应用",
       icon: "app",
       action: () => openers.openApp(app.id, { fromSidebar: true }),
     });
@@ -490,34 +477,46 @@ function paletteCommandItems(): PaletteResult[] {
   return items;
 }
 
-/** Ctrl+1/2/3/4/5/7 → 打开/聚焦对应窄标签（文件树/变更/Git/搜索/权限/调用层级）。 */
+/** Ctrl+1/2/3/4/5/7 → 打开/聚焦对应窄标签（Ctrl+4 是全局搜索浮层）。 */
 const NARROW_DIGIT_TABS: Record<string, NarrowTabKind> = {
   Digit1: "files",
   Digit2: "changes",
   Digit3: "git",
-  Digit4: "search",
   Digit5: "permissions",
   Digit7: "callhierarchy",
 };
 
+/** 最近会话：与旧命令面板一致，走侧栏的选择入口。 */
+function onOpenRecentSession(payload: { wsKey: string; sessionId: string }) {
+  sidebarRef.value?.selectSessionFromWorkspace(payload.wsKey, payload.sessionId);
+}
+
 function handleKeydown(e: KeyboardEvent) {
   // ── App-level shortcuts (fire regardless of focus, including inside xterm.js) ──
 
-  // Ctrl+`: 在当前组新开一张终端中标签（每次新开，同名加序号）
-  if (e.ctrlKey && (e.code === "Backquote" || e.key === "`")) {
+  // Ctrl+`（可改键）：在当前组新开一张终端中标签（每次新开，同名加序号）
+  if (matchShortcut(e, settings.keybindings?.terminalNew || "Ctrl+`")) {
     e.preventDefault();
     e.stopPropagation();
     openers.openTerminalForFocused();
     return;
   }
 
+  // Ctrl+F（mac 上 Cmd+F）只管编辑器/终端内的原位查找：其他位置压掉（不弹全局浮层，也挡住原生查找栏）
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === "KeyF" || e.key.toLowerCase() === "f")) {
+    const target = e.target as Element | null;
+    const inLocalFinder = !!target && typeof target.closest === "function" && !!target.closest(".cm-editor, .xterm");
+    if (!inLocalFinder) e.preventDefault();
+    return;
+  }
+
   const searchShortcut = settings.keybindings?.searchOpen || "Ctrl+P";
 
-  // Search open (configurable, default Ctrl+P) — highest priority
+  // 全局搜索浮层（可改键，默认 Ctrl+P）
   if (matchShortcut(e, searchShortcut)) {
     e.preventDefault();
     e.stopPropagation();
-    paletteOpen.value = true;
+    searchOpen.value = true;
     return;
   }
 
@@ -541,8 +540,14 @@ function handleKeydown(e: KeyboardEvent) {
     paneLayout.closeActiveTab();
     return;
   }
-  // Ctrl+1/2/3/4/5/7：打开/聚焦对应窄标签（文件树/变更/Git/搜索/权限/调用层级）
+  // Ctrl+1/2/3/4/5/7：打开/聚焦对应窄标签（Ctrl+4 = 全局搜索浮层）
   if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+    if (e.code === "Digit4") {
+      e.preventDefault();
+      e.stopPropagation();
+      searchOpen.value = true;
+      return;
+    }
     const narrowKind = NARROW_DIGIT_TABS[e.code];
     if (narrowKind) {
       e.preventDefault();
@@ -582,20 +587,6 @@ function handleKeydown(e: KeyboardEvent) {
     e.stopPropagation();
     openers.openPageFocused();
     useUsageTips().markUsed("browser");
-    return;
-  }
-
-  // Ctrl+Shift+F：全局搜索（打开/聚焦搜索窄标签）
-  if (e.ctrlKey && e.shiftKey && (e.code === "KeyF" || e.key === "F")) {
-    e.preventDefault();
-    e.stopPropagation();
-    openers.openSearchNarrow();
-    return;
-  }
-  if (e.ctrlKey && e.shiftKey && (e.code === "KeyR" || e.key === "R")) {
-    e.preventDefault();
-    e.stopPropagation();
-    openers.openSearchNarrow();
     return;
   }
 
@@ -697,68 +688,6 @@ onMounted(async () => {
   // 标题栏分支/状态与默认工作区的 git 实例；布局恢复后再对账浏览器视图
   void useGit().loadAll();
   void restorePromise.then(() => browserViews.reconcile());
-
-  // Initialize search providers for the title bar search box
-  const { initProviders: initSearchProviders, search: searchProviders } = useSearchProviders();
-  initSearchProviders(
-    async () => {
-      try { return await api.listSessions(); } catch { return []; }
-    },
-    (sessionId) => { paneLayout.openSession(sessionId); },
-    () => workspacePath.value,
-  );
-
-  // Wire the search function into the palette
-  nextTick(() => {
-    paletteRef.value?.setSearchFn(async (q: string, limit: number) => {
-      const rawResults = await searchProviders(q, limit);
-      const needle = q.toLowerCase();
-      const commands = paletteCommandItems().filter((c) =>
-        `${c.label} ${c.description ?? ""}`.toLowerCase().includes(needle),
-      );
-      return [
-        ...commands,
-        ...rawResults.map((r) => ({
-          ...r,
-          group: r.icon === "session" ? "会话" : r.icon === "file" ? "文件" : (r.icon === "link" || r.icon === "search") ? "代码定义" : "其他",
-        })),
-      ];
-    });
-  });
-
-  // 空查询时也把可开的工具与应用列出来（命令面板 = 全部入口）
-  nextTick(() => {
-    paletteRef.value?.setRecentFn(async (): Promise<PaletteResult[]> => {
-      const { sessions, files } = useRecent();
-      const { names } = useSessionNames();
-      const out: PaletteResult[] = [...paletteCommandItems()];
-      for (const s of sessions.value) {
-        out.push({
-          id: "rs-" + s.session_id,
-          label: names[s.session_id] || s.name,
-          description: `${s.ws_name} · ${timeAgo(s.ts)}`,
-          icon: "session",
-          group: "最近会话",
-          action: () => {
-            sidebarRef.value?.selectSessionFromWorkspace(s.ws_key, s.session_id);
-          },
-        });
-      }
-      for (const f of files.value) {
-        out.push({
-          id: "rf-" + f.path,
-          label: f.name,
-          description: `${relPath(f.path)} · ${timeAgo(f.ts)}`,
-          icon: "file",
-          group: "最近文件",
-          action: () => {
-            useFileViewer().open(f.path);
-          },
-        });
-      }
-      return out;
-    });
-  });
 
   // ── 「打开方式」预览接线 ──
   // 热启动：single-instance 回调 emit "open-file-preview"
@@ -881,21 +810,20 @@ onUnmounted(() => {
       ref="titleBarRef"
       :left-collapsed="leftCollapsed"
       :workspace-root="workspacePath"
-      @open-palette="paletteOpen = true"
+      @open-search="searchOpen = true"
       @toggle-left="onToggleLeft"
       @open-hosts="hostLauncherVisible = true"
       @open-workbench="openers.openTerminalForFocused()"
       @open-settings-providers="openSettingsProviders"
-    >
-      <template #search>
-        <ACommandPalette
-          ref="paletteRef"
-          :open="paletteOpen"
-          @open="paletteOpen = true"
-          @close="paletteOpen = false"
-        />
-      </template>
-    </TitleBar>
+    />
+
+    <SearchOverlay
+      :open="searchOpen"
+      :workspace-path="workspacePath"
+      :commands="jumpCommands"
+      @close="searchOpen = false"
+      @open-recent-session="onOpenRecentSession"
+    />
 
     <!-- Host 窗口：连接意外断开时如实说明并给「重新连接」；本机窗口不渲染 -->
     <HostConnectionBanner />
@@ -957,7 +885,7 @@ onUnmounted(() => {
         <PaneLayout :workspace-path="workspacePath" class="h-full" />
       </div>
 
-      <!-- 右侧窄标签列（文件树/变更/Git/搜索/权限/调用层级/窄应用）：有标签才出现，全部手动关闭后收起 -->
+      <!-- 右侧窄标签列（文件树/变更/Git/权限/调用层级/窄应用）：有标签才出现，全部手动关闭后收起 -->
       <div v-if="hasNarrowTabs" class="panel-narrow">
         <NarrowDock />
       </div>

@@ -251,11 +251,15 @@ function removeVimBinding(mode: keyof VimBindings, index: number) {
 
 const recordingKey = ref<string | null>(null);
 
-const keybindingDefs: Array<{ key: string; label: string }> = [
-  { key: "searchOpen", label: "打开搜索" },
-  { key: "paneSplitRight", label: "会话 tab 向右拆分" },
-  { key: "paneSplitDown", label: "会话 tab 向下拆分" },
-  { key: "paneCloseTab", label: "关闭会话 tab" },
+const keybindingDefs: Array<{ key: string; label: string; scope: string }> = [
+  { key: "searchOpen", label: "打开搜索", scope: "全局" },
+  { key: "paneSplitRight", label: "会话 tab 向右拆分", scope: "全局" },
+  { key: "paneSplitDown", label: "会话 tab 向下拆分", scope: "全局" },
+  { key: "paneCloseTab", label: "关闭当前 tab", scope: "全局" },
+  { key: "terminalNew", label: "新开终端标签", scope: "终端" },
+  { key: "terminalSearch", label: "终端内查找", scope: "终端" },
+  { key: "fileTreeRename", label: "重命名", scope: "文件树" },
+  { key: "fileTreeDelete", label: "删除", scope: "文件树" },
 ];
 
 const keybindingDefaults: Record<string, string> = {
@@ -263,18 +267,42 @@ const keybindingDefaults: Record<string, string> = {
   paneSplitRight: "Ctrl+\\",
   paneSplitDown: "Ctrl+Shift+\\",
   paneCloseTab: "Ctrl+W",
+  terminalNew: "Ctrl+`",
+  terminalSearch: "Ctrl+F",
+  fileTreeRename: "F2",
+  fileTreeDelete: "Delete",
 };
+
+/** 按作用域分组展示（全局 / 终端 / 文件树）；冲突只在同一作用域内比较——
+ *  终端内 Ctrl+F 与以后全局搜索的 Ctrl+F 可以共存（按焦点分派）。 */
+const keybindingGroups = computed(() => {
+  const order: string[] = [];
+  const map = new Map<string, typeof keybindingDefs>();
+  for (const def of keybindingDefs) {
+    if (!map.has(def.scope)) {
+      map.set(def.scope, []);
+      order.push(def.scope);
+    }
+    map.get(def.scope)!.push(def);
+  }
+  return order.map((scope) => ({ scope, defs: map.get(scope)! }));
+});
 
 function keybindingValue(key: string): string {
   return settings.keybindings[key as keyof typeof settings.keybindings] || "";
 }
 
 const keybindingConflicts = computed(() => {
-  const bindings: Record<string, string> = {};
-  for (const def of keybindingDefs) {
-    bindings[def.key] = settings.keybindings[def.key as keyof typeof settings.keybindings] || "";
+  const pairs: Array<[string, string]> = [];
+  for (const group of keybindingGroups.value) {
+    const bindings: Record<string, string> = {};
+    for (const def of group.defs) {
+      const v = keybindingValue(def.key);
+      if (v) bindings[def.key] = v;
+    }
+    pairs.push(...detectConflicts(bindings));
   }
-  return detectConflicts(bindings);
+  return pairs;
 });
 
 function startRecording(key: string) {
@@ -285,8 +313,16 @@ function onRecordKeydown(e: KeyboardEvent) {
   if (!recordingKey.value) return;
   e.preventDefault();
   e.stopPropagation();
-  // Only record when a modifier key is held (to avoid recording plain letters)
-  if (e.ctrlKey || e.metaKey || (e.altKey && e.key !== "Alt")) {
+  if (e.key === "Escape") {
+    recordingKey.value = null;
+    return;
+  }
+  // 单独按修饰键：继续等组合键，不结束录制
+  if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+  // 带修饰键的组合，或命名键（F2 / Delete / Enter 等，文件树快捷键用）可录制；
+  // 裸字母不录，避免把普通打字当成快捷键。
+  const isNamedKey = e.key.length > 1;
+  if (e.ctrlKey || e.metaKey || e.altKey || isNamedKey) {
     const shortcut = formatShortcut(e);
     // 录制的是任意键（含自定义 key），Keybindings 是固定字段接口——扩成
     // Record<string, string> 写入后再还原类型（单跳断言，字段集不受影响）
@@ -593,45 +629,48 @@ function onOverlayClick(e: MouseEvent) {
               <div class="settings-section">
                 <div class="section-title">快捷键</div>
 
-                <div
-                  v-for="def in keybindingDefs"
-                  :key="def.key"
-                  class="kb-row"
-                >
-                  <span class="kb-label">{{ def.label }}</span>
-                  <div class="kb-control">
-                    <AInput unstyled
-                      class="kb-input"
-                      :class="{ recording: recordingKey === def.key }"
-                      :value="keybindingValue(def.key)"
-                      readonly
-                      :placeholder="recordingKey === def.key ? '按下快捷键...' : ''"
-                      @click="startRecording(def.key)"
-                      @blur="onRecordBlur"
-                    />
-                    <button
-                      v-if="recordingKey === def.key"
-                      class="kb-recording-hint"
-                    >
-                      录制中...
-                    </button>
-                    <button
-                      v-else
-                      class="kb-record-btn"
-                      v-tooltip="'录制新快捷键'"
-                      @click="startRecording(def.key)"
-                    >
-                      <Icon name="cursor" :size="13" />
-                    </button>
-                    <button
-                      class="kb-reset-btn"
-                      v-tooltip="'恢复默认'"
-                      @click="resetKeybinding(def.key)"
-                    >
-                      <Icon name="reset" :size="13" />
-                    </button>
+                <template v-for="group in keybindingGroups" :key="group.scope">
+                  <div class="kb-group-label">{{ group.scope }}</div>
+                  <div
+                    v-for="def in group.defs"
+                    :key="def.key"
+                    class="kb-row"
+                  >
+                    <span class="kb-label">{{ def.label }}</span>
+                    <div class="kb-control">
+                      <AInput unstyled
+                        class="kb-input"
+                        :class="{ recording: recordingKey === def.key }"
+                        :value="keybindingValue(def.key)"
+                        readonly
+                        :placeholder="recordingKey === def.key ? '按下快捷键...' : ''"
+                        @click="startRecording(def.key)"
+                        @blur="onRecordBlur"
+                      />
+                      <button
+                        v-if="recordingKey === def.key"
+                        class="kb-recording-hint"
+                      >
+                        录制中...
+                      </button>
+                      <button
+                        v-else
+                        class="kb-record-btn"
+                        v-tooltip="'录制新快捷键'"
+                        @click="startRecording(def.key)"
+                      >
+                        <Icon name="cursor" :size="13" />
+                      </button>
+                      <button
+                        class="kb-reset-btn"
+                        v-tooltip="'恢复默认'"
+                        @click="resetKeybinding(def.key)"
+                      >
+                        <Icon name="reset" :size="13" />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                </template>
 
                 <div v-if="keybindingConflicts.length > 0" class="kb-conflict-warn">
                   <Icon name="warning" :size="13" /> 快捷键冲突：
@@ -1461,6 +1500,17 @@ function onOverlayClick(e: MouseEvent) {
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: 12px;
+}
+
+.kb-group-label {
+  font-size: 11px;
+  color: var(--aide-text-muted);
+  margin: 4px 0 8px;
+  letter-spacing: 0.3px;
+}
+
+.kb-group-label:not(:first-child) {
+  margin-top: 14px;
 }
 
 .kb-row {

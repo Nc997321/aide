@@ -1,0 +1,1235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aide · Ctrl+P 全局搜索 · 交互原型</title>
+<style>
+  /* ── 主题 token（glass 主题实值，抄自 src/themes/glass.ts） ── */
+  :root {
+    color-scheme: dark;
+    --aide-bg-deep: rgba(8,10,16,.82);
+    --aide-bg-base: rgba(17,19,29,.52);
+    --aide-bg-raised: rgba(24,26,38,.48);
+    --aide-surface-default: rgba(255,255,255,.06);
+    --aide-surface-hover: rgba(255,255,255,.1);
+    --aide-surface-active: rgba(255,255,255,.14);
+    --aide-text-primary: #eef0f8;
+    --aide-text-secondary: #b9bdd0;
+    --aide-text-muted: #7c8296;
+    --aide-accent: #a5b8ff;
+    --aide-accent-subtle: rgba(150,170,255,.16);
+    --aide-warning: #fcd34d;
+    --aide-danger: #f87171;
+    --aide-success: #6ee7a8;
+    --aide-border: rgba(255,255,255,.1);
+    --aide-border-subtle: rgba(255,255,255,.06);
+    --aide-border-strong: rgba(255,255,255,.17);
+    --aide-focus-border: color-mix(in srgb, var(--aide-text-secondary) 55%, transparent);
+    --aide-highlight-inset: inset 0 1px 0 rgba(255,255,255,.12);
+    --aide-radius-sm: 8px;
+    --aide-radius-md: 10px;
+    --aide-radius-lg: 14px;
+    --aide-shadow-lg: 0 20px 60px rgba(0,0,0,.55);
+    --aide-surface-blur: blur(20px) saturate(150%);
+    --aide-ease-t: .16s cubic-bezier(.2,.8,.2,1);
+    --aide-font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    --aide-font-mono: "Maple Mono NF CN", "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 30px 20px 90px;
+    background: #0a0b11;
+    background-image:
+      radial-gradient(700px 420px at 8% -8%, rgba(124,108,255,.22), transparent 65%),
+      radial-gradient(640px 460px at 96% 4%, rgba(64,190,220,.14), transparent 65%);
+    color: var(--aide-text-primary);
+    font-family: var(--aide-font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 8px; letter-spacing: .2px; }
+  .lede { color: var(--aide-text-muted); font-size: 12.5px; line-height: 1.8; margin: 0 0 26px; max-width: 780px; }
+  .lede b { color: var(--aide-text-secondary); font-weight: 600; }
+  h2.sec { font-size: 13px; font-weight: 600; color: var(--aide-text-secondary); margin: 34px 0 6px; letter-spacing: .3px; }
+  .sec-note { font-size: 12px; color: var(--aide-text-muted); line-height: 1.8; margin: 0 0 14px; max-width: 860px; }
+  .sec-note b { color: var(--aide-text-secondary); font-weight: 600; }
+
+  /* ════════════════════════════════════════════════════════════
+     模拟主窗口（只作背景语境，不是这次要改的对象）
+     ════════════════════════════════════════════════════════════ */
+  .stage {
+    position: relative;
+    height: 720px;
+    border-radius: var(--aide-radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--aide-border);
+    box-shadow: var(--aide-shadow-lg);
+    background:
+      radial-gradient(560px 380px at 10% -8%, rgba(124,108,255,.32), transparent 65%),
+      radial-gradient(520px 420px at 96% 4%, rgba(64,190,220,.2), transparent 65%),
+      #0a0b11;
+  }
+  .win { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .tb {
+    flex: none; height: 46px; display: flex; align-items: center; gap: 12px;
+    padding: 0 14px; border-bottom: 1px solid var(--aide-border-subtle);
+    background: rgba(8,10,16,.55);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--aide-text-secondary); }
+  .brand-dot { width: 18px; height: 18px; border-radius: 6px; background: var(--aide-accent); opacity: .85; }
+  .tb-search {
+    flex: 1; max-width: 360px; margin: 0 auto; display: flex; align-items: center; gap: 8px;
+    padding: 5px 12px; border-radius: var(--aide-radius-md);
+    background: var(--aide-surface-default); border: 1px solid var(--aide-border);
+    color: var(--aide-text-muted); font-size: 12px; font-family: inherit; cursor: pointer;
+    transition: background var(--aide-ease-t), color var(--aide-ease-t);
+  }
+  .tb-search:hover { background: var(--aide-surface-hover); color: var(--aide-text-secondary); }
+  .tb-search kbd { margin-left: auto; font-size: 10px; padding: 1px 6px; border-radius: 3px; background: var(--aide-bg-deep); border: 1px solid var(--aide-border); font-family: inherit; }
+  .tb-dots { display: flex; gap: 6px; }
+  .tb-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--aide-surface-active); display: block; }
+  .win-body { flex: 1; min-height: 0; display: flex; }
+  .side {
+    flex: none; width: 210px; padding: 12px 10px;
+    border-right: 1px solid var(--aide-border-subtle);
+    background: rgba(8,10,16,.35); display: flex; flex-direction: column; gap: 6px;
+  }
+  .side-title { font-size: 10.5px; color: var(--aide-text-muted); letter-spacing: .06em; padding: 2px 8px 6px; }
+  .session { padding: 7px 9px; border-radius: var(--aide-radius-sm); font-size: 12px; color: var(--aide-text-secondary); }
+  .session.active { background: var(--aide-surface-active); color: var(--aide-text-primary); }
+  .session small { display: block; color: var(--aide-text-muted); font-size: 10.5px; margin-top: 2px; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: rgba(17,19,29,.28); }
+  .main-tab { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid var(--aide-border-subtle); font-size: 12px; color: var(--aide-text-secondary); }
+  .main-tab .dot { width: 7px; height: 7px; border-radius: 2px; background: var(--aide-accent); opacity: .7; }
+  .editor { flex: 1; overflow: auto; padding: 12px 0; font-family: var(--aide-font-mono); font-size: 12px; line-height: 1.85; }
+  .ed-line { display: flex; gap: 14px; padding: 0 16px; white-space: pre; color: var(--aide-text-secondary); }
+  .ed-line .n { width: 34px; text-align: right; color: var(--aide-text-muted); opacity: .65; flex: none; user-select: none; }
+  .ed-line.flash { background: var(--aide-accent-subtle); }
+  .narrow {
+    flex: none; width: 268px; border-left: 1px solid var(--aide-border);
+    background: var(--aide-bg-base); display: flex; flex-direction: column;
+  }
+  .narrow-tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--aide-border-subtle); background: var(--aide-bg-deep); }
+  .ntab { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: var(--aide-radius-sm); font-size: 11.5px; color: var(--aide-text-secondary); border: 1px solid transparent; }
+  .ntab.active { background: var(--aide-surface-active); border-color: var(--aide-border); color: var(--aide-text-primary); }
+  .ntree { padding: 8px 6px; font-size: 12px; color: var(--aide-text-secondary); line-height: 2; }
+  .ntree div { padding: 0 8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ntree .dir { color: var(--aide-text-muted); }
+
+  /* ════════════════════════════════════════════════════════════
+     搜索浮层（Ctrl+F）—— 本次设计对象
+     ════════════════════════════════════════════════════════════ */
+  .scrim {
+    position: absolute; inset: 0; z-index: 5;
+    background: rgba(4,5,9,.38);
+    transition: opacity var(--aide-ease-t);
+  }
+  .stage.closed .scrim { opacity: 0; pointer-events: none; }
+  .sf-wrap {
+    position: absolute; z-index: 6; top: 58px; left: 50%; transform: translateX(-50%);
+    width: min(760px, calc(100% - 40px));
+    transition: opacity var(--aide-ease-t), transform var(--aide-ease-t);
+  }
+  .stage.closed .sf-wrap { opacity: 0; transform: translateX(-50%) translateY(-6px); pointer-events: none; }
+
+  .sf {
+    display: flex; flex-direction: column;
+    max-height: 600px;
+    background: color-mix(in srgb, var(--aide-bg-raised) 82%, #0d0f16);
+    border: 1px solid var(--aide-border-strong);
+    border-radius: var(--aide-radius-lg);
+    box-shadow: var(--aide-shadow-lg), var(--aide-highlight-inset);
+    backdrop-filter: var(--aide-surface-blur);
+    -webkit-backdrop-filter: var(--aide-surface-blur);
+    overflow: hidden;
+    color: var(--aide-text-primary);
+  }
+
+  /* 第一行：范围 + 输入 + 选项开关 */
+  .sf-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
+  .scope-wrap { position: relative; flex: none; }
+  .scope-chip {
+    flex: none; display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 8px 0 10px; border-radius: var(--aide-radius-sm);
+    background: var(--aide-surface-default); border: 1px solid var(--aide-border);
+    color: var(--aide-text-secondary); font-size: 11.5px; cursor: pointer; user-select: none;
+    transition: background var(--aide-ease-t), color var(--aide-ease-t);
+    font-family: inherit;
+  }
+  .scope-chip:hover { background: var(--aide-surface-hover); color: var(--aide-text-primary); }
+  .scope-chip svg { color: var(--aide-text-muted); }
+  .scope-chip .scope-chev { transition: transform var(--aide-ease-t); }
+  .scope-wrap.open .scope-chev { transform: rotate(180deg); }
+  .scope-menu {
+    position: absolute; top: calc(100% + 6px); left: 0; width: 236px; z-index: 30;
+    padding: 4px; border-radius: var(--aide-radius-md);
+    background: rgba(20, 22, 32, .97);
+    border: 1px solid var(--aide-border-strong);
+    box-shadow: var(--aide-shadow-lg), var(--aide-highlight-inset);
+    backdrop-filter: var(--aide-surface-blur);
+    display: none;
+  }
+  .scope-wrap.open .scope-menu { display: block; }
+  .scope-opt {
+    display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left;
+    padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
+    cursor: pointer; font-family: inherit;
+  }
+  .scope-opt:hover { background: var(--aide-surface-hover); }
+  .scope-opt.active { background: var(--aide-accent-subtle); }
+  .scope-opt b { font-size: 12px; font-weight: 600; color: var(--aide-text-primary); display: flex; align-items: center; gap: 6px; }
+  .scope-opt b .check { margin-left: auto; color: var(--aide-accent); font-size: 11px; visibility: hidden; }
+  .scope-opt.active b .check { visibility: visible; }
+  .scope-opt span { font-size: 10.5px; color: var(--aide-text-muted); }
+  .sf-icon { flex: none; display: inline-flex; color: var(--aide-text-muted); }
+  .sf-input {
+    flex: 1; min-width: 0; background: none; border: none; outline: none;
+    color: var(--aide-text-primary); font-size: 14px; font-family: inherit; padding: 4px 0;
+  }
+  .sf-input::placeholder { color: var(--aide-text-muted); }
+  .sf-clear {
+    flex: none; width: 22px; height: 22px; border: none; border-radius: 5px;
+    background: transparent; color: var(--aide-text-muted); cursor: pointer; font-size: 15px; line-height: 1;
+  }
+  .sf-clear:hover { background: var(--aide-surface-hover); color: var(--aide-text-primary); }
+  .sf-clear.hidden { visibility: hidden; }
+  .tog-row { flex: none; display: flex; align-items: center; gap: 3px; padding-left: 6px; border-left: 1px solid var(--aide-border-subtle); }
+  .tog-row.hidden { display: none; }
+  .tog {
+    height: 24px; min-width: 26px; padding: 0 6px; border-radius: 6px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--aide-text-muted); font-size: 11px; font-family: var(--aide-font-mono);
+    cursor: pointer; line-height: 1; transition: background var(--aide-ease-t), color var(--aide-ease-t);
+  }
+  .tog:hover { background: var(--aide-surface-hover); color: var(--aide-text-primary); }
+  .tog.on {
+    background: var(--aide-accent-subtle); border-color: color-mix(in srgb, var(--aide-accent) 35%, transparent);
+    color: var(--aide-accent);
+  }
+  .mode-btn {
+    height: 24px; padding: 0 10px; margin-left: 4px; border-radius: 6px;
+    border: 1px solid var(--aide-border); background: var(--aide-surface-default);
+    color: var(--aide-text-secondary); font-size: 11.5px; cursor: pointer; font-family: inherit;
+    transition: background var(--aide-ease-t), color var(--aide-ease-t);
+  }
+  .mode-btn:hover { background: var(--aide-surface-hover); color: var(--aide-text-primary); }
+  .mode-btn.on { background: var(--aide-accent-subtle); border-color: color-mix(in srgb, var(--aide-accent) 38%, transparent); color: var(--aide-accent); }
+
+  /* 第二行：替换输入（替换模式才出现） */
+  .sf-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 9px 46px; }
+  .sf-row.hidden { display: none; }
+  .sf-row .rep-tag { flex: none; font-size: 11px; color: var(--aide-text-muted); width: 46px; margin-left: -40px; text-align: right; }
+  .sf-row input[type="text"] {
+    flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--aide-radius-sm);
+    background: rgba(8,10,16,.45); border: 1px solid var(--aide-border); outline: none;
+    color: var(--aide-text-primary); font-size: 12.5px; font-family: var(--aide-font-mono);
+  }
+  .sf-row input[type="text"]:focus { border-color: var(--aide-focus-border); }
+  .sf-row input[type="text"]::placeholder { color: var(--aide-text-muted); font-family: var(--aide-font-ui); }
+  .sf-row .ghost-btn {
+    flex: none; height: 30px; padding: 0 12px; border-radius: var(--aide-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--aide-accent) 34%, transparent);
+    background: var(--aide-accent-subtle); color: var(--aide-accent);
+    font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  .sf-row .ghost-btn:hover { border-color: var(--aide-accent); }
+  .sf-row .ghost-btn:disabled { opacity: .45; cursor: default; }
+
+  .sf-sep { flex: none; height: 1px; background: var(--aide-border-subtle); }
+
+  /* 结果区 */
+  .sf-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 6px 8px; }
+  .sf-status { padding: 7px 10px 4px; font-size: 11px; color: var(--aide-text-muted); display: flex; align-items: center; gap: 8px; }
+  .sf-status.err { color: var(--aide-danger); }
+  .spinner {
+    width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--aide-border-strong);
+    border-top-color: var(--aide-accent); animation: spin .7s linear infinite; flex: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 跳转范围的结果行（原 Ctrl+P 命令面板的能力，收进同一个浮层） */
+  .jump-section { padding: 9px 10px 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; color: var(--aide-text-muted); }
+  .jump-row {
+    display: flex; align-items: center; gap: 10px; margin: 0 3px; padding: 7px 10px;
+    border-radius: 7px; cursor: pointer; border-left: 2px solid transparent;
+  }
+  .jump-row:hover { background: var(--aide-surface-hover); }
+  .jump-row.selected { background: var(--aide-accent-subtle); border-left-color: var(--aide-accent); }
+  .jump-ico {
+    flex: none; width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center;
+    background: var(--aide-surface-default); border: 1px solid var(--aide-border-subtle); color: var(--aide-accent);
+  }
+  .jump-text { min-width: 0; flex: 1; }
+  .jump-label { font-size: 12.5px; color: var(--aide-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jump-desc { font-size: 11px; color: var(--aide-text-muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jump-kind {
+    flex: none; font-size: 10px; color: var(--aide-text-muted);
+    border: 1px solid var(--aide-border-subtle); background: var(--aide-surface-default);
+    border-radius: 999px; padding: 1px 7px;
+  }
+
+  .file-group { margin-top: 4px; }
+  .file-head {
+    display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 6px;
+    font-size: 12px; color: var(--aide-text-secondary); cursor: pointer; user-select: none;
+  }
+  .file-head:hover { background: var(--aide-surface-hover); }
+  .chev { width: 10px; color: var(--aide-text-muted); font-size: 9px; flex: none; }
+  .file-head .fico { flex: none; color: var(--aide-accent); display: inline-flex; }
+  .file-head .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-head .dir { color: var(--aide-text-muted); }
+  .file-head .fname { color: var(--aide-text-primary); font-weight: 500; }
+  .file-head .fcount {
+    margin-left: auto; flex: none; font-size: 10.5px; color: var(--aide-text-muted);
+    background: var(--aide-surface-default); border: 1px solid var(--aide-border-subtle);
+    border-radius: 10px; padding: 1px 7px; font-variant-numeric: tabular-nums;
+  }
+
+  .match-row {
+    display: flex; align-items: baseline; gap: 12px; padding: 4px 10px 4px 28px;
+    border-radius: 6px; cursor: pointer; font-family: var(--aide-font-mono); font-size: 12px; line-height: 1.75;
+    border-left: 2px solid transparent; color: var(--aide-text-secondary);
+  }
+  .match-row:hover { background: var(--aide-surface-hover); }
+  .match-row.selected {
+    background: var(--aide-accent-subtle);
+    border-left-color: var(--aide-accent);
+    color: var(--aide-text-primary);
+  }
+  .match-row .ln {
+    flex: none; width: 36px; text-align: right; color: var(--aide-text-muted);
+    font-size: 11px; font-variant-numeric: tabular-nums; user-select: none;
+  }
+  .match-row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .match-row mark {
+    background: color-mix(in srgb, var(--aide-warning) 26%, transparent);
+    color: var(--aide-text-primary); border-radius: 3px; padding: 0 2px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--aide-warning) 30%, transparent);
+  }
+  .match-row.selected mark {
+    background: color-mix(in srgb, var(--aide-warning) 42%, transparent);
+  }
+
+  /* 空态 / 错误态 */
+  .sf-empty {
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 46px 20px 50px; text-align: center; color: var(--aide-text-muted);
+  }
+  .sf-empty .orb {
+    width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+    background: var(--aide-accent-subtle); border: 1px solid color-mix(in srgb, var(--aide-accent) 22%, transparent);
+    color: var(--aide-accent);
+  }
+  .sf-empty .t1 { font-size: 13px; color: var(--aide-text-secondary); }
+  .sf-empty .t2 { font-size: 11.5px; line-height: 1.8; }
+  .sf-empty kbd, .sf-foot kbd {
+    font-family: var(--aide-font-mono); font-size: 10px; padding: 1px 5px; border-radius: 4px;
+    background: var(--aide-surface-default); border: 1px solid var(--aide-border);
+    color: var(--aide-text-secondary);
+  }
+
+  /* 替换预览 */
+  .pv { display: flex; height: 100%; min-height: 280px; }
+  .pv-files { flex: none; width: 220px; border-right: 1px solid var(--aide-border-subtle); overflow: auto; padding: 4px; }
+  .pv-file {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px;
+    font-size: 11.5px; color: var(--aide-text-secondary); cursor: pointer;
+  }
+  .pv-file:hover { background: var(--aide-surface-hover); }
+  .pv-file.active { background: var(--aide-accent-subtle); color: var(--aide-text-primary); }
+  .pv-file .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .pv-file .pc { flex: none; color: var(--aide-text-muted); font-size: 10.5px; }
+  .pv-diff { flex: 1; min-width: 0; overflow: auto; padding: 8px 0; font-family: var(--aide-font-mono); font-size: 11.5px; line-height: 1.85; }
+  .pv-diff-head { padding: 0 12px 6px; font-size: 10.5px; color: var(--aide-text-muted); font-family: var(--aide-font-ui); }
+  .dl { display: flex; gap: 8px; padding: 0 12px; white-space: pre; }
+  .dl .sign { flex: none; width: 10px; text-align: center; }
+  .dl.del { background: color-mix(in srgb, var(--aide-danger) 10%, transparent); color: color-mix(in srgb, var(--aide-danger) 72%, var(--aide-text-secondary)); }
+  .dl.add { background: color-mix(in srgb, var(--aide-success) 10%, transparent); color: color-mix(in srgb, var(--aide-success) 72%, var(--aide-text-secondary)); }
+  .pv-actions { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--aide-border-subtle); }
+  .pv-actions .grow { flex: 1; font-size: 11px; color: var(--aide-text-muted); }
+  .apply-btn {
+    height: 30px; padding: 0 14px; border-radius: var(--aide-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--aide-accent) 40%, transparent);
+    background: var(--aide-accent-subtle); color: var(--aide-accent);
+    font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  .apply-btn:hover { border-color: var(--aide-accent); }
+  .apply-btn:disabled { opacity: .45; cursor: default; }
+
+  /* 底栏 */
+  .sf-foot {
+    flex: none; display: flex; align-items: center; gap: 12px;
+    padding: 7px 12px; border-top: 1px solid var(--aide-border-subtle);
+    background: rgba(8,10,16,.35); font-size: 11px; color: var(--aide-text-muted);
+  }
+  .sf-foot .count { flex: 1; min-width: 0; }
+  .sf-foot .hints { display: flex; align-items: center; gap: 6px; flex: none; }
+  .sf-foot .hints span { display: inline-flex; align-items: center; gap: 3px; }
+
+  /* 重开提示（浮层关闭后） */
+  .reopen {
+    position: absolute; z-index: 4; left: 50%; bottom: 26px; transform: translateX(-50%);
+    display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+    border-radius: 999px; background: var(--aide-bg-raised); border: 1px solid var(--aide-border-strong);
+    color: var(--aide-text-secondary); font-size: 12px; cursor: pointer;
+    backdrop-filter: var(--aide-surface-blur);
+    opacity: 0; pointer-events: none; transition: opacity var(--aide-ease-t);
+  }
+  .stage.closed .reopen { opacity: 1; pointer-events: auto; }
+  .reopen kbd { font-family: var(--aide-font-mono); font-size: 10px; padding: 1px 6px; border-radius: 4px; background: var(--aide-surface-default); border: 1px solid var(--aide-border); }
+
+  .toast {
+    position: absolute; z-index: 8; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(6px);
+    padding: 7px 14px; border-radius: 999px; font-size: 12px;
+    background: var(--aide-bg-raised); border: 1px solid var(--aide-border-strong);
+    color: var(--aide-text-primary); box-shadow: var(--aide-shadow-lg);
+    backdrop-filter: var(--aide-surface-blur);
+    opacity: 0; pointer-events: none; transition: opacity var(--aide-ease-t), transform var(--aide-ease-t);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── 原型页下方的设计说明 ── */
+  .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+  .note {
+    background: rgba(255,255,255,.03); border: 1px solid var(--aide-border);
+    border-radius: var(--aide-radius-md); padding: 12px 14px;
+  }
+  .note h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--aide-text-primary); display: flex; align-items: center; gap: 7px; }
+  .note h3 .k { font-family: var(--aide-font-mono); font-size: 10.5px; color: var(--aide-accent); background: var(--aide-accent-subtle); padding: 1px 6px; border-radius: 5px; }
+  .note p, .note li { margin: 0; font-size: 11.5px; line-height: 1.85; color: var(--aide-text-muted); }
+  .note ul { margin: 0; padding-left: 16px; }
+  .note b { color: var(--aide-text-secondary); font-weight: 600; }
+  .pending {
+    margin-top: 14px; padding: 11px 14px; border-radius: var(--aide-radius-md);
+    border: 1px dashed color-mix(in srgb, var(--aide-warning) 40%, transparent);
+    background: color-mix(in srgb, var(--aide-warning) 5%, transparent);
+    font-size: 11.5px; line-height: 1.85; color: var(--aide-text-muted);
+  }
+  .pending b { color: var(--aide-warning); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Aide · Ctrl+P 全局搜索 · 交互原型</h1>
+  <p class="lede">
+    全局搜索统一收成一个浮层：<b>Ctrl+P</b> 打开居中浮层（复用原命令面板键位），左上角范围分两档——<b>工作区 / 跳转</b>。
+    右侧「搜索」窄标签、原命令面板退役；<b>Ctrl+F 只管就地查找</b>——编辑器里的 Ctrl+F（文件内查找）、终端里的 Ctrl+F 全部保持原样。
+    下面的演示可以真的打字、按 ↑↓ / Enter / Esc，也能点左上角切换范围。
+  </p>
+
+  <div class="stage" id="stage">
+    <!-- ── 模拟主窗口 ── -->
+    <div class="win">
+      <header class="tb">
+        <div class="brand"><span class="brand-dot"></span>Aide</div>
+        <button class="tb-search" id="tbSearchBtn" title="打开搜索 (Ctrl+P)">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.2"/><path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          搜索代码、文件、会话或命令...
+          <kbd>Ctrl+P</kbd>
+        </button>
+        <div class="tb-dots"><i></i><i></i><i></i></div>
+      </header>
+      <div class="win-body">
+        <aside class="side">
+          <div class="side-title">会话</div>
+          <div class="session active">快捷键配置与搜索<small>刚刚 · 本机</small></div>
+          <div class="session">修复终端标题跟随<small>10 分钟前</small></div>
+          <div class="session">长会话切换卡顿排查<small>昨天</small></div>
+          <div class="session">LSP 语言包升级<small>昨天</small></div>
+        </aside>
+        <main class="main">
+          <div class="main-tab"><span class="dot"></span><span id="editorTitle">src/App.vue</span></div>
+          <div class="editor" id="editor"></div>
+        </main>
+        <aside class="narrow">
+          <div class="narrow-tabs">
+            <div class="ntab active">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M2.4 4.4A1.4 1.4 0 0 1 3.8 3h2.5l1.3 1.5h4.6a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V4.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+              文件树
+            </div>
+          </div>
+          <div class="ntree">
+            <div class="dir">▾ src</div>
+            <div style="padding-left:22px">▾ components</div>
+            <div style="padding-left:38px">FileTree.vue</div>
+            <div style="padding-left:38px">SettingsPanel.vue</div>
+            <div style="padding-left:22px">composables</div>
+            <div style="padding-left:38px">useSettings.ts</div>
+            <div style="padding-left:22px">App.vue</div>
+            <div class="dir" style="padding-left:22px">utils</div>
+            <div style="padding-left:38px">shortcut.ts</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="scrim" id="scrim"></div>
+
+    <!-- ── 搜索浮层 ── -->
+    <div class="sf-wrap" id="sfWrap">
+      <div class="sf" role="dialog" aria-label="搜索工作区">
+        <div class="sf-head">
+          <div class="scope-wrap" id="scopeWrap">
+            <button class="scope-chip" id="scopeBtn" title="切换搜索范围">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M2.5 4.5h7.5M2.5 8h5M2.5 11.5h7.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="11.5" cy="10" r="2.4" stroke="currentColor" stroke-width="1.1"/><path d="m13.3 11.8 1.5 1.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+              <span id="scopeLabel">工作区</span>
+              <svg class="scope-chev" width="10" height="10" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="scope-menu" id="scopeMenu">
+              <button class="scope-opt" data-scope="workspace">
+                <b>工作区 <span class="check">✓</span></b>
+                <span>搜索整个工作区的代码内容（查找与替换）</span>
+              </button>
+              <button class="scope-opt" data-scope="jump">
+                <b>跳转 <span class="check">✓</span></b>
+                <span>文件、会话、命令与最近访问</span>
+              </button>
+            </div>
+          </div>
+          <span class="sf-icon">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.3"/><path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </span>
+          <input id="q" class="sf-input" type="text" value="matchShortcut" placeholder="搜索工作区内容…（支持正则、文件掩码）" spellcheck="false" autocomplete="off">
+          <button class="sf-clear" id="clearBtn" title="清空">×</button>
+          <div class="tog-row" id="togRow">
+            <button class="tog" data-opt="case" title="区分大小写 (Aa)">Aa</button>
+            <button class="tog" data-opt="word" title="全词匹配 (ab)">ab</button>
+            <button class="tog" data-opt="regex" title="正则表达式 (.*)">.*</button>
+            <button class="tog" data-opt="mask" title="文件掩码">≋</button>
+            <button class="mode-btn" id="replaceToggle" title="替换模式">替换</button>
+          </div>
+        </div>
+
+        <div class="sf-row hidden" id="maskRow">
+          <span class="rep-tag">掩码</span>
+          <input id="maskInput" type="text" placeholder="如 *.ts,*.vue" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="sf-row hidden" id="replaceRow">
+          <span class="rep-tag">替换为</span>
+          <input id="repInput" type="text" value="isShortcut" placeholder="输入替换内容…（支持 $1 捕获组）" spellcheck="false" autocomplete="off">
+          <button class="ghost-btn" id="previewBtn">预览替换</button>
+        </div>
+
+        <div class="sf-sep"></div>
+
+        <div class="sf-body" id="body"></div>
+
+        <div class="sf-foot">
+          <span class="count" id="footCount"></span>
+          <span class="hints">
+            <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+            <span><kbd>Enter</kbd> 打开</span>
+            <span><kbd>Esc</kbd> 关闭</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <button class="reopen" id="reopenBtn">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.2"/><path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+      打开搜索 <kbd>Ctrl+F</kbd>
+    </button>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <!-- ── 设计说明 ── -->
+  <h2 class="sec">这个设计怎么工作</h2>
+  <div class="notes">
+    <div class="note">
+      <h3>两个键各管一件事 <span class="k">Ctrl+P / Ctrl+F</span></h3>
+      <ul>
+        <li><b>Ctrl+P = 全局浮层</b>：复用原命令面板键位；标题栏中间的输入框变成可点击的「搜索… Ctrl+P」触发钮。</li>
+        <li><b>Ctrl+F = 就地查找</b>：编辑器里还是原来的文件内查找、终端里还是终端内查找，完全不动。</li>
+        <li>编辑器/终端之外按 Ctrl+F <b>不做任何事</b>（不弹浮层、不弹系统查找栏）——上下文不在编辑器里时，Ctrl+F 没有目标。</li>
+        <li><b>退役</b>：右侧「搜索」窄标签、原 Ctrl+P 命令面板（能力并入浮层的「跳转」档）。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>两档范围 <span class="k">工作区 / 跳转</span></h3>
+      <ul>
+        <li><b>工作区</b>：默认；搜整个工作区的代码内容（尊重 .gitignore、跳过二进制与大文件）。</li>
+        <li><b>跳转</b>：承接原命令面板——文件、会话、命令、最近访问（空查询时展示最近访问）。</li>
+        <li>左上角范围 chip 下拉切换；两档共用同一个输入框和键盘操作。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>输入与选项 <span class="k">一行搞定</span></h3>
+      <ul>
+        <li>工作区范围输入框右侧四个小开关：<b>Aa</b> 区分大小写、<b>ab</b> 全词、<b>.*</b> 正则、<b>≋</b> 文件掩码。</li>
+        <li>输入停顿约 250ms 自动搜索；竞态保护，旧结果不会覆盖新结果；非法正则顶部红字给出原因。</li>
+        <li>跳转范围不显示这些选项，输入即过滤会话 / 文件 / 命令。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>结果与键盘 <span class="k">↑↓ Enter Esc</span></h3>
+      <ul>
+        <li>内容结果按文件分组：路径 + 命中数，默认全展开；命中片段用主题 warning 色标出。</li>
+        <li>跳转结果按「会话 / 文件 / 命令」分段，每条带类型与说明。</li>
+        <li><b>↑↓</b> 移动（自动滚入视野），<b>Enter</b> 打开/执行；内容结果打开后<b>浮层不关</b>，可连续跳下一个；<b>Esc</b> 关闭。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>替换 <span class="k">先看 diff 再落盘</span></h3>
+      <ul>
+        <li>工作区范围点「替换」展开替换输入行，输入后点「预览替换」。</li>
+        <li>左文件列表 + 右统一 diff（红色删除行 / 绿色新增行）；底部「全部应用（N 个文件）」写盘。</li>
+        <li>成功/失败逐项汇总成 toast，并通知文件树刷新。</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>可发现性 <span class="k">不再藏起来</span></h3>
+      <ul>
+        <li>空态直接教用法；标题栏有可见触发钮；设置 → 通用 → 快捷键里搜索相关条目清清楚楚。</li>
+        <li>快捷键按<b>全局 / 终端 / 文件树</b>分组显示；Ctrl+P（全局浮层）、编辑器内 Ctrl+F、终端 Ctrl+F 各归其位，不报冲突。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="pending">
+    <b>已定：</b>① 全局浮层用 <b>Ctrl+P</b>（复用原命令面板键位）；② Ctrl+F 只管编辑器/终端内查找，保持原样，其他地方按了没反应；③ 右侧「搜索」窄标签退役；④ 浮层范围 = 工作区 / 跳转（跳转承接原命令面板能力）。
+    <br>实现时注意：原命令面板组件退役换成新浮层；Ctrl+F 在编辑器/终端内不拦截；其他地方拦截 Ctrl+F 并压掉 WebView2 原生查找栏，保持「没反应」。
+  </div>
+</div>
+
+<script>
+(function () {
+  // ── 模拟工作区内容 ──
+  const FILES = [
+    { path: "src/App.vue", lines: [
+      { n: 503, text: "function handleKeydown(e: KeyboardEvent) {" },
+      { n: 504, text: "  // ── App-level shortcuts (fire regardless of focus, including inside xterm.js) ──" },
+      { n: 514, text: "  const searchShortcut = settings.keybindings?.searchOpen || \"Ctrl+P\";" },
+      { n: 517, text: "  if (matchShortcut(e, searchShortcut)) {" },
+      { n: 525, text: "  const kb = settings.keybindings;" },
+      { n: 526, text: "  if (matchShortcut(e, kb?.paneSplitRight || \"Ctrl+\\\\\")) {" },
+      { n: 532, text: "  if (matchShortcut(e, kb?.paneSplitDown || \"Ctrl+Shift+\\\\\")) {" },
+      { n: 538, text: "  if (matchShortcut(e, kb?.paneCloseTab || \"Ctrl+W\")) {" },
+      { n: 545, text: "  if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {" },
+      { n: 628, text: "  window.addEventListener(\"keydown\", handleKeydown, { capture: true });" },
+    ]},
+    { path: "src/components/FileTree.vue", lines: [
+      { n: 344, text: "async function onTreeKeydown(e: KeyboardEvent) {" },
+      { n: 375, text: "  } else if (matchShortcut(e, settings.keybindings?.fileTreeRename || 'F2')) {" },
+      { n: 379, text: "  } else if (matchShortcut(e, settings.keybindings?.fileTreeDelete || 'Delete')) {" },
+      { n: 383, text: "  }" },
+    ]},
+    { path: "src/components/SettingsPanel.vue", lines: [
+      { n: 254, text: "const keybindingDefs: Array<{ key: string; label: string; scope: string }> = [" },
+      { n: 255, text: "  { key: \"searchOpen\", label: \"打开命令面板\", scope: \"全局\" }," },
+      { n: 256, text: "  { key: \"paneSplitRight\", label: \"会话 tab 向右拆分\", scope: \"全局\" }," },
+      { n: 260, text: "  { key: \"terminalSearch\", label: \"终端内查找\", scope: \"终端\" }," },
+    ]},
+    { path: "src/utils/shortcut.ts", lines: [
+      { n: 28, text: "export function matchShortcut(e: KeyboardEvent, shortcut: string): boolean {" },
+      { n: 29, text: "  const def = parseShortcut(shortcut);" },
+      { n: 38, text: "  return (" },
+      { n: 39, text: "    keyMatch &&" },
+    ]},
+    { path: "src/components/term/TerminalPane.vue", lines: [
+      { n: 103, text: "function onKeydown(e: KeyboardEvent) {" },
+      { n: 104, text: "  if (matchShortcut(e, settings.keybindings?.terminalSearch || \"Ctrl+F\")) {" },
+      { n: 105, text: "    e.preventDefault();" },
+      { n: 106, text: "    e.stopPropagation();" },
+    ]},
+    { path: "src/composables/useSettings.ts", lines: [
+      { n: 32, text: "  keybindings: {" },
+      { n: 33, text: "    searchOpen: \"Ctrl+P\"," },
+      { n: 37, text: "    terminalNew: \"Ctrl+`\"," },
+      { n: 38, text: "    terminalSearch: \"Ctrl+F\"," },
+    ]},
+  ];
+
+  const CURRENT_FILE = "src/App.vue";
+
+  // ── 跳转范围（原 Ctrl+P 命令面板的能力，收进同一个浮层）──
+  const JUMP_DATA = {
+    recent: [
+      { kind: "file", label: "App.vue", desc: "src/App.vue", path: "src/App.vue" },
+      { kind: "session", label: "快捷键配置与搜索", desc: "本机 · 刚刚" },
+      { kind: "command", label: "打开终端", desc: "在当前组新开一张终端中标签" },
+      { kind: "file", label: "SettingsPanel.vue", desc: "src/components/SettingsPanel.vue", path: "src/components/SettingsPanel.vue" },
+    ],
+    sessions: [
+      { kind: "session", label: "快捷键配置与搜索", desc: "本机 · 刚刚" },
+      { kind: "session", label: "修复终端标题跟随", desc: "本机 · 10 分钟前" },
+      { kind: "session", label: "长会话切换卡顿排查", desc: "昨天" },
+      { kind: "session", label: "LSP 语言包升级", desc: "昨天" },
+    ],
+    files: [
+      { kind: "file", label: "App.vue", desc: "src/App.vue", path: "src/App.vue" },
+      { kind: "file", label: "FileTree.vue", desc: "src/components/FileTree.vue", path: "src/components/FileTree.vue" },
+      { kind: "file", label: "SettingsPanel.vue", desc: "src/components/SettingsPanel.vue", path: "src/components/SettingsPanel.vue" },
+      { kind: "file", label: "TerminalPane.vue", desc: "src/components/term/TerminalPane.vue", path: "src/components/term/TerminalPane.vue" },
+      { kind: "file", label: "useSettings.ts", desc: "src/composables/useSettings.ts", path: "src/composables/useSettings.ts" },
+      { kind: "file", label: "shortcut.ts", desc: "src/utils/shortcut.ts", path: "src/utils/shortcut.ts" },
+    ],
+    commands: [
+      { kind: "command", label: "打开终端", desc: "在当前组新开一张终端中标签" },
+      { kind: "command", label: "打开页面", desc: "新开一张页面中标签（内嵌浏览器）" },
+      { kind: "command", label: "打开文件树", desc: "右侧窄标签 · 当前工作区" },
+      { kind: "command", label: "打开 Git", desc: "右侧窄标签 · 当前工作区" },
+      { kind: "command", label: "打开资料库", desc: "中标签" },
+      { kind: "command", label: "打开自动化", desc: "中标签" },
+    ],
+  };
+  const KIND_LABEL = { file: "文件", session: "会话", command: "命令" };
+  const KIND_ICON = {
+    file: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M4 2.2h5l3 3v8.6H4V2.2Z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M9 2.2v3h3" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+    session: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M2.6 3.4h10.8v7.2H7.4l-2.8 2.4v-2.4H2.6V3.4Z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
+    command: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="m5 4.5 3.5 3.5L5 11.5M9 11.5h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+
+  const $ = (s) => document.querySelector(s);
+  const stage = $("#stage");
+  const qInput = $("#q");
+  const bodyEl = $("#body");
+  const footCount = $("#footCount");
+  const toastEl = $("#toast");
+
+  const state = {
+    scope: "workspace",          // workspace | jump
+    mode: "search",              // search | replace
+    opts: { case: false, word: false, regex: false, mask: false },
+    mask: "",
+    selected: 0,
+    files: [],
+    total: 0,
+    jumpSections: [],
+    jumpItems: [],
+    error: "",
+    searching: false,
+    preview: null,               // { files: [{path, lines: [{n, old, neu}]}], active }
+    openPath: CURRENT_FILE,
+    openLine: 0,
+  };
+  const SCOPE_LABEL = { workspace: "工作区", jump: "跳转" };
+  const SCOPE_PLACEHOLDER = {
+    workspace: "搜索工作区内容…（支持正则、文件掩码）",
+    jump: "跳转到文件、会话或命令…",
+  };
+
+  let searchTimer = null;
+  let toastTimer = null;
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function escapeReg(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  function buildRegex() {
+    const q = qInput.value;
+    if (!q.trim()) return null;
+    let pat = state.opts.regex ? q : escapeReg(q);
+    if (state.opts.word) pat = "\\b(?:" + pat + ")\\b";
+    const flags = state.opts.case ? "g" : "gi";
+    return new RegExp(pat, flags);
+  }
+  function maskMatches(path) {
+    const mask = state.mask.trim();
+    if (!mask) return true;
+    return mask.split(",").some((m) => {
+      const p = m.trim();
+      if (!p) return false;
+      if (p.startsWith("*.")) return path.endsWith(p.slice(1));
+      return path.includes(p);
+    });
+  }
+  function highlight(text, re) {
+    re.lastIndex = 0;
+    let out = "";
+    let last = 0;
+    let m;
+    let guard = 0;
+    while ((m = re.exec(text)) !== null && guard++ < 50) {
+      out += escapeHtml(text.slice(last, m.index));
+      out += "<mark>" + escapeHtml(m[0] || "") + "</mark>";
+      last = m.index + (m[0].length || 1);
+      if (m[0].length === 0) re.lastIndex++;
+    }
+    out += escapeHtml(text.slice(last));
+    return out;
+  }
+
+  function runSearch() {
+    clearTimeout(searchTimer);
+    if (state.scope === "jump") { runJump(); return; }
+    state.error = "";
+    state.preview = null;
+    const q = qInput.value;
+    if (!q.trim()) {
+      state.files = [];
+      state.total = 0;
+      state.searching = false;
+      render();
+      return;
+    }
+    let re;
+    try {
+      re = buildRegex();
+    } catch (e) {
+      state.files = [];
+      state.total = 0;
+      state.error = "正则无效：" + e.message;
+      render();
+      return;
+    }
+    state.searching = true;
+    render();
+    searchTimer = setTimeout(() => {
+      const files = [];
+      let total = 0;
+      for (const f of FILES) {
+        if (state.opts.mask && !maskMatches(f.path)) continue;
+        const matches = [];
+        for (const l of f.lines) {
+          re.lastIndex = 0;
+          if (re.test(l.text)) {
+            matches.push({ n: l.n, text: l.text, html: highlight(l.text, re) });
+            total++;
+          }
+        }
+        if (matches.length) files.push({ path: f.path, matches });
+      }
+      state.files = files;
+      state.total = total;
+      state.searching = false;
+      state.selected = 0;
+      render();
+      scrollSelectedIntoView();
+    }, 160);
+  }
+
+  function runJump() {
+    state.error = "";
+    state.searching = false;
+    state.preview = null;
+    const q = qInput.value.trim().toLowerCase();
+    const hit = (it) => (it.label + " " + it.desc).toLowerCase().includes(q);
+    const sections = q
+      ? [
+          { title: "会话", items: JUMP_DATA.sessions.filter(hit) },
+          { title: "文件", items: JUMP_DATA.files.filter(hit) },
+          { title: "命令", items: JUMP_DATA.commands.filter(hit) },
+        ].filter((s) => s.items.length)
+      : [{ title: "最近访问", items: JUMP_DATA.recent }];
+    state.jumpSections = sections;
+    state.jumpItems = sections.flatMap((s) => s.items);
+    state.selected = 0;
+    render();
+  }
+
+  function flatMatches() {
+    const out = [];
+    state.files.forEach((f) => f.matches.forEach((m) => out.push({ file: f.path, n: m.n, text: m.text })));
+    return out;
+  }
+
+  function navCount() {
+    return state.scope === "jump" ? state.jumpItems.length : flatMatches().length;
+  }
+
+  function selectMatch(idx) {
+    const n = navCount();
+    if (!n) return;
+    state.selected = (idx + n) % n;
+    render();
+    scrollSelectedIntoView();
+  }
+  function scrollSelectedIntoView() {
+    const el = bodyEl.querySelector(".match-row.selected, .jump-row.selected");
+    if (el) el.scrollIntoView({ block: "nearest" });
+  }
+
+  function runJumpAction(item) {
+    if (!item) return;
+    if (item.kind === "file") {
+      state.openPath = item.path;
+      state.openLine = 0;
+      renderEditor();
+      showToast("已打开 " + item.desc);
+    } else if (item.kind === "session") {
+      showToast("已切换到会话：" + item.label);
+    } else {
+      showToast("执行命令：" + item.label);
+    }
+    const foot = $("#footCount");
+    if (foot) foot.textContent = item.kind === "file" ? "已打开 " + item.desc : (item.kind === "session" ? "已切换到 " + item.label : "已执行 " + item.label);
+    setTimeout(() => { if (state.scope === "jump" && !state.preview) renderFooter(); }, 1600);
+  }
+
+  function openSelected() {
+    if (state.scope === "jump") {
+      runJumpAction(state.jumpItems[state.selected]);
+      return;
+    }
+    const hit = flatMatches()[state.selected];
+    if (hit) openMatch(hit.file, hit.n);
+  }
+
+  function openMatch(file, line) {
+    state.openPath = file;
+    state.openLine = line;
+    renderEditor();
+    showToast("已打开 " + file + " · 第 " + line + " 行");
+    // 在浮层底栏也同步提示已打开位置
+    const foot = $("#footCount");
+    if (foot) foot.textContent = "已打开 " + file + " : " + line;
+    setTimeout(() => { if (state.mode === "search" && !state.preview) renderFooter(); }, 1600);
+  }
+
+  function renderEditor() {
+    const f = FILES.find((x) => x.path === state.openPath) || FILES[0];
+    $("#editorTitle").textContent = f.path;
+    $("#editor").innerHTML = f.lines.map((l) =>
+      `<div class="ed-line${l.n === state.openLine ? " flash" : ""}"><span class="n">${l.n}</span><span>${escapeHtml(l.text)}</span></div>`
+    ).join("");
+  }
+
+  function renderFooter() {
+    if (state.error) { footCount.textContent = ""; return; }
+    if (state.scope === "jump") {
+      if (!qInput.value.trim()) { footCount.textContent = state.jumpItems.length ? "最近访问" : ""; return; }
+      footCount.textContent = state.jumpItems.length ? state.jumpItems.length + " 条结果" : "没有匹配项";
+      return;
+    }
+    if (state.searching) { footCount.textContent = "搜索中…"; return; }
+    if (!qInput.value.trim()) { footCount.textContent = ""; return; }
+    if (!state.total) { footCount.textContent = "没有匹配项"; return; }
+    footCount.textContent = state.files.length + " 个文件 · " + state.total + " 处匹配";
+  }
+
+  function render() {
+    const staleActions = bodyEl.parentElement.querySelector(".pv-actions");
+    if (staleActions && !state.preview) staleActions.remove();
+    if (!state.preview) document.querySelector(".sf-foot .hints").style.display = "";
+    const isJump = state.scope === "jump";
+    $("#clearBtn").classList.toggle("hidden", !qInput.value);
+    $("#scopeLabel").textContent = SCOPE_LABEL[state.scope];
+    qInput.placeholder = SCOPE_PLACEHOLDER[state.scope];
+    document.querySelectorAll(".scope-opt").forEach((b) => {
+      b.classList.toggle("active", b.dataset.scope === state.scope);
+    });
+    $("#togRow").classList.toggle("hidden", isJump);
+    $("#maskRow").classList.toggle("hidden", isJump || !state.opts.mask);
+    $("#replaceRow").classList.toggle("hidden", isJump || state.mode !== "replace");
+    $("#replaceToggle").classList.toggle("on", state.mode === "replace");
+    document.querySelectorAll(".tog").forEach((b) => {
+      const opt = b.dataset.opt;
+      b.classList.toggle("on", !!state.opts[opt]);
+    });
+    renderFooter();
+    renderBody();
+  }
+
+  function renderJump() {
+    if (!state.jumpSections.length) {
+      bodyEl.innerHTML = `<div class="sf-status">没有匹配的文件、会话或命令 · 换个关键词试试</div>`;
+      return;
+    }
+    let idx = 0;
+    let html = "";
+    for (const sec of state.jumpSections) {
+      html += `<div class="jump-section">${escapeHtml(sec.title)}</div>`;
+      for (const it of sec.items) {
+        html += `<div class="jump-row${idx === state.selected ? " selected" : ""}" data-idx="${idx}">
+          <span class="jump-ico">${KIND_ICON[it.kind]}</span>
+          <div class="jump-text">
+            <div class="jump-label">${escapeHtml(it.label)}</div>
+            <div class="jump-desc">${escapeHtml(it.desc)}</div>
+          </div>
+          <span class="jump-kind">${KIND_LABEL[it.kind]}</span>
+        </div>`;
+        idx++;
+      }
+    }
+    bodyEl.innerHTML = html;
+    bodyEl.querySelectorAll(".jump-row").forEach((row) => {
+      row.addEventListener("click", () => {
+        state.selected = Number(row.dataset.idx);
+        runJumpAction(state.jumpItems[state.selected]);
+        render();
+      });
+    });
+  }
+
+  function renderBody() {
+    if (state.scope === "jump") { renderJump(); return; }
+    if (state.preview) { renderPreview(); return; }
+    if (state.error) {
+      bodyEl.innerHTML = `<div class="sf-status err">${escapeHtml(state.error)}</div>`;
+      return;
+    }
+    if (!qInput.value.trim()) {
+      bodyEl.innerHTML = `
+        <div class="sf-empty">
+          <div class="orb">
+            <svg width="20" height="20" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.2"/><path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          </div>
+          <div class="t1">输入关键词，搜索工作区里的代码内容</div>
+          <div class="t2">支持 <kbd>Aa</kbd> 区分大小写 · <kbd>ab</kbd> 全词 · <kbd>.*</kbd> 正则 · <kbd>≋</kbd> 文件掩码<br>左上角可切换范围：工作区 / 跳转（文件·会话·命令）；文件内查找请直接在编辑器里按 Ctrl+F</div>
+        </div>`;
+      return;
+    }
+    if (state.searching) {
+      bodyEl.innerHTML = `<div class="sf-status"><span class="spinner"></span>搜索中…</div>`;
+      return;
+    }
+    if (!state.files.length) {
+      bodyEl.innerHTML = `<div class="sf-status">没有找到匹配项 · 试试关闭区分大小写或调整关键词</div>`;
+      return;
+    }
+    let idx = 0;
+    let html = "";
+    for (const f of state.files) {
+      const seg = f.path.split("/");
+      const name = seg.pop();
+      const dir = seg.length ? seg.join("/") + "/" : "";
+      html += `<div class="file-group">
+        <div class="file-head">
+          <span class="chev">▾</span>
+          <span class="fico"><svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M4 2.2h5l3 3v8.6H4V2.2Z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M9 2.2v3h3" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg></span>
+          <span class="path" title="${escapeHtml(f.path)}"><span class="dir">${escapeHtml(dir)}</span><span class="fname">${escapeHtml(name)}</span></span>
+          <span class="fcount">${f.matches.length}</span>
+        </div>`;
+      for (const m of f.matches) {
+        html += `<div class="match-row${idx === state.selected ? " selected" : ""}" data-idx="${idx}">
+          <span class="ln">${m.n}</span><code>${m.html}</code>
+        </div>`;
+        idx++;
+      }
+      html += `</div>`;
+    }
+    bodyEl.innerHTML = html;
+    bodyEl.querySelectorAll(".match-row").forEach((row) => {
+      row.addEventListener("click", () => {
+        state.selected = Number(row.dataset.idx);
+        const all = flatMatches();
+        const hit = all[state.selected];
+        if (hit) openMatch(hit.file, hit.n);
+        render();
+      });
+    });
+  }
+
+  function renderPreview() {
+    const pv = state.preview;
+    if (!pv || !pv.files.length) {
+      bodyEl.innerHTML = `<div class="sf-status">没有可替换的命中，先输入要搜索的内容</div>`;
+      return;
+    }
+    const active = pv.files[pv.active];
+    let filesHtml = "";
+    pv.files.forEach((f, i) => {
+      filesHtml += `<div class="pv-file${i === pv.active ? " active" : ""}" data-idx="${i}">
+        <span class="pn" title="${escapeHtml(f.path)}">${escapeHtml(f.path.split("/").pop())}</span>
+        <span class="pc">${f.lines.length} 处</span>
+      </div>`;
+    });
+    let diffHtml = "";
+    for (const l of active.lines) {
+      diffHtml += `<div class="dl del"><span class="sign">−</span><span>${escapeHtml(l.old)}</span></div>`;
+      diffHtml += `<div class="dl add"><span class="sign">+</span><span>${escapeHtml(l.new)}</span></div>`;
+    }
+    bodyEl.innerHTML = `
+      <div class="pv">
+        <div class="pv-files">${filesHtml}</div>
+        <div class="pv-diff">
+          <div class="pv-diff-head">${escapeHtml(active.path)} · 替换预览（统一 diff）</div>
+          ${diffHtml}
+        </div>
+      </div>`;
+    bodyEl.querySelectorAll(".pv-file").forEach((el) => {
+      el.addEventListener("click", () => {
+        pv.active = Number(el.dataset.idx);
+        renderPreview();
+      });
+    });
+    // 预览时底栏换成应用按钮
+    bodyEl.insertAdjacentHTML("afterend", "");
+    const foot = document.querySelector(".sf-foot .hints");
+    foot.style.display = "none";
+    footCount.innerHTML = "";
+    const actions = document.createElement("div");
+    actions.className = "pv-actions";
+    actions.innerHTML = `<span class="grow">共 ${pv.files.length} 个文件将被修改，应用前请核对 diff</span>
+      <button class="apply-btn" id="applyBtn">全部应用（${pv.files.length} 个文件）</button>`;
+    const oldActions = bodyEl.parentElement.querySelector(".pv-actions");
+    if (oldActions) oldActions.remove();
+    bodyEl.insertAdjacentElement("afterend", actions);
+    actions.querySelector("#applyBtn").addEventListener("click", () => {
+      showToast("已替换 " + pv.files.length + " 个文件");
+      state.preview = null;
+      state.mode = "search";
+      foot.style.display = "";
+      render();
+      // 重新触发一次搜索以刷新结果
+      runSearch();
+    });
+  }
+
+  function buildPreview() {
+    if (state.scope === "jump") return;
+    const q = qInput.value;
+    const rep = $("#repInput").value;
+    if (!q.trim()) {
+      state.preview = { files: [], active: 0 };
+      render();
+      return;
+    }
+    let re;
+    try {
+      re = buildRegex();
+    } catch (e) {
+      state.error = "正则无效：" + e.message;
+      render();
+      return;
+    }
+    const files = [];
+    for (const f of FILES) {
+      if (state.opts.mask && !maskMatches(f.path)) continue;
+      const lines = [];
+      for (const l of f.lines) {
+        re.lastIndex = 0;
+        if (re.test(l.text)) {
+          re.lastIndex = 0;
+          const neu = l.text.replace(re, rep);
+          lines.push({ n: l.n, old: l.text, new: neu });
+        }
+      }
+      if (lines.length) files.push({ path: f.path, lines });
+    }
+    state.preview = { files, active: 0 };
+    state.error = "";
+    render();
+  }
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
+  }
+
+  function openOverlay() {
+    stage.classList.remove("closed");
+    qInput.focus();
+    qInput.select();
+  }
+  function closeOverlay() {
+    stage.classList.add("closed");
+    const oldActions = bodyEl.parentElement.querySelector(".pv-actions");
+    if (oldActions) oldActions.remove();
+    document.querySelector(".sf-foot .hints").style.display = "";
+    state.preview = null;
+    renderFooter();
+  }
+
+  // ── 事件接线 ──
+  qInput.addEventListener("input", () => {
+    state.preview = null;
+    const oldActions = bodyEl.parentElement.querySelector(".pv-actions");
+    if (oldActions) oldActions.remove();
+    document.querySelector(".sf-foot .hints").style.display = "";
+    runSearch();
+  });
+  qInput.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); selectMatch(state.selected + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); selectMatch(state.selected - 1); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      openSelected();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      if ($("#scopeWrap").classList.contains("open")) closeScopeMenu();
+      else closeOverlay();
+    }
+  });
+  $("#clearBtn").addEventListener("click", () => { qInput.value = ""; qInput.focus(); runSearch(); });
+  document.querySelectorAll(".tog").forEach((b) => {
+    b.addEventListener("click", () => {
+      const opt = b.dataset.opt;
+      state.opts[opt] = !state.opts[opt];
+      if (opt === "mask" && state.opts.mask) {
+        setTimeout(() => $("#maskInput").focus(), 0);
+      }
+      state.preview = null;
+      runSearch();
+    });
+  });
+  $("#maskInput").addEventListener("input", (e) => { state.mask = e.target.value; runSearch(); });
+  function openScopeMenu() { $("#scopeWrap").classList.add("open"); }
+  function closeScopeMenu() { $("#scopeWrap").classList.remove("open"); }
+  $("#scopeBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const wrap = $("#scopeWrap");
+    if (wrap.classList.contains("open")) closeScopeMenu();
+    else openScopeMenu();
+  });
+  document.querySelectorAll(".scope-opt").forEach((b) => {
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.scope = b.dataset.scope;
+      state.preview = null;
+      state.error = "";
+      closeScopeMenu();
+      qInput.focus();
+      runSearch();
+    });
+  });
+  document.addEventListener("click", (e) => {
+    if (!$("#scopeWrap").contains(e.target)) closeScopeMenu();
+  });
+  $("#tbSearchBtn").addEventListener("click", openOverlay);
+  $("#replaceToggle").addEventListener("click", () => {
+    if (state.scope === "jump") return;
+    state.mode = state.mode === "replace" ? "search" : "replace";
+    state.preview = null;
+    const oldActions = bodyEl.parentElement.querySelector(".pv-actions");
+    if (oldActions) oldActions.remove();
+    render();
+    if (state.mode === "replace") setTimeout(() => $("#repInput").focus(), 0);
+    else qInput.focus();
+  });
+  $("#repInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); buildPreview(); }
+  });
+  $("#previewBtn").addEventListener("click", buildPreview);
+  $("#scrim").addEventListener("click", closeOverlay);
+  $("#reopenBtn").addEventListener("click", openOverlay);
+
+  window.addEventListener("keydown", (e) => {
+    const mod = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+    if (mod && e.code === "KeyP") {
+      e.preventDefault();
+      openOverlay();
+      return;
+    }
+    // Ctrl+F 只管编辑器/终端内查找；编辑器之外不做事（演示里压掉浏览器原生查找栏）
+    if (mod && e.code === "KeyF") {
+      e.preventDefault();
+    }
+  });
+
+  renderEditor();
+  render();
+  qInput.focus();
+  qInput.select();
+  // 演示深链接：#jump 看跳转档；#replace 看替换预览
+  const initHash = location.hash.replace(/^#/, "");
+  if (initHash === "jump") {
+    state.scope = "jump";
+    qInput.value = "";
+    runSearch();
+  } else if (initHash === "replace") {
+    state.mode = "replace";
+    render();
+    buildPreview();
+  } else {
+    runSearch();
+  }
+})();
+</script>
+</body>
+</html>

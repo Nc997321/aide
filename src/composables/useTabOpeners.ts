@@ -23,7 +23,7 @@ import { useCallHierarchy } from "./useCallHierarchy";
 import { useFileTreeReveal } from "./useFileTreeReveal";
 import { useProjectTasksDialog } from "./useProjectTasksDialog";
 
-export type SessionOpenAction = "terminal" | "page" | "files" | "changes" | "git" | "tasks" | "search" | "permissions";
+export type SessionOpenAction = "terminal" | "page" | "files" | "changes" | "git" | "tasks" | "permissions";
 export type NewSessionOpenAction = "terminal" | "page" | "files";
 
 const WORKSPACE_PERMISSIONS = ["workspace:read", "workspace:write", "process"];
@@ -178,7 +178,7 @@ function openFromSession(ownerTabId: string, action: SessionOpenAction): string 
   if (!owner.sessionId) {
     // 还没开始的空白会话没有归属：按新会话页语义走（正常入口不会显示「打开」分组）
     if (action === "tasks") return null;
-    return openFromNewSession(ownerTabId, action === "git" || action === "changes" || action === "search" || action === "permissions" ? "files" : action);
+    return openFromNewSession(ownerTabId, action === "git" || action === "changes" || action === "permissions" ? "files" : action);
   }
   const ws = tabWorkspaceOf(owner);
   const groupId = hit.group.id;
@@ -189,7 +189,6 @@ function openFromSession(ownerTabId: string, action: SessionOpenAction): string 
       return openPageInGroup(groupId, ownerTabId, ws);
     case "files":
     case "git":
-    case "search":
     case "permissions": {
       if (!ws) return null;
       openNarrowWorkspace(action, ws);
@@ -231,13 +230,6 @@ function openPageUrl(url: string, opts: { ownerTabId?: string | null } = {}): st
   const hit = opts.ownerTabId ? pl.findTab(opts.ownerTabId) : null;
   const ws = hit ? tabWorkspaceOf(hit.tab) : contextWorkspaceOfTab(null);
   return openPageInGroup(hit?.group.id, opts.ownerTabId ?? null, ws, url);
-}
-
-function openSearchNarrow(): string | null {
-  const ws = contextWorkspaceOfTab(null);
-  if (!ws) return null;
-  openNarrowWorkspace("search", ws);
-  return null;
 }
 
 function openPermissionsNarrow(): string | null {
@@ -331,7 +323,7 @@ function openNarrowShortcut(kind: NarrowTabKind) {
   }
   const ws = contextWorkspaceOfTab(null) ?? usePaneLayout().recentWorkspace.value ?? activeWorkspaceFallback();
   if (!ws) return;
-  if (kind === "files" || kind === "git" || kind === "search" || kind === "permissions" || kind === "callhierarchy") {
+  if (kind === "files" || kind === "git" || kind === "permissions" || kind === "callhierarchy") {
     openNarrowWorkspace(kind, ws);
   }
 }
@@ -395,7 +387,6 @@ export function useTabOpeners() {
     openPageUrl,
     openApp,
     openView,
-    openSearchNarrow,
     openPermissionsNarrow,
     openCallHierarchyNarrow,
     openChangesForSession,

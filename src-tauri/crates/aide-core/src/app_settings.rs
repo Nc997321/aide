@@ -36,6 +36,18 @@ pub struct Keybindings {
     /// 聊天区：关闭当前 tab
     #[serde(default = "default_pane_close_tab")]
     pub pane_close_tab: String,
+    /// 终端：在当前分屏组新开一张终端中标签
+    #[serde(default = "default_terminal_new")]
+    pub terminal_new: String,
+    /// 终端：终端内查找
+    #[serde(default = "default_terminal_search")]
+    pub terminal_search: String,
+    /// 文件树：重命名选中项
+    #[serde(default = "default_file_tree_rename")]
+    pub file_tree_rename: String,
+    /// 文件树：删除选中项
+    #[serde(default = "default_file_tree_delete")]
+    pub file_tree_delete: String,
 }
 
 impl Default for Keybindings {
@@ -45,6 +57,10 @@ impl Default for Keybindings {
             pane_split_right: default_pane_split_right(),
             pane_split_down: default_pane_split_down(),
             pane_close_tab: default_pane_close_tab(),
+            terminal_new: default_terminal_new(),
+            terminal_search: default_terminal_search(),
+            file_tree_rename: default_file_tree_rename(),
+            file_tree_delete: default_file_tree_delete(),
         }
     }
 }
@@ -60,6 +76,18 @@ fn default_pane_split_down() -> String {
 }
 fn default_pane_close_tab() -> String {
     "Ctrl+W".to_string()
+}
+fn default_terminal_new() -> String {
+    "Ctrl+`".to_string()
+}
+fn default_terminal_search() -> String {
+    "Ctrl+F".to_string()
+}
+fn default_file_tree_rename() -> String {
+    "F2".to_string()
+}
+fn default_file_tree_delete() -> String {
+    "Delete".to_string()
 }
 
 

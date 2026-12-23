@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 右侧窄标签列（spec 2026-12-16）：文件树/变更/Git/搜索/权限/调用层级/窄应用。
+ * 右侧窄标签列（spec 2026-12-16）：文件树/变更/Git/权限/调用层级/窄应用。
  * 只有存在窄标签时才渲染；固定宽度由 App 的网格轨道给（268px，窄屏 210px）。
  * 没有竖向图标 rail、没有折叠开关——全部手动关闭后整列收起。
  */
@@ -41,7 +41,6 @@ const ICONS: Record<Kind, string> = {
   files: '<path d="M2.4 4.4A1.4 1.4 0 0 1 3.8 3h2.5l1.3 1.5h4.6a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V4.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
   changes: '<rect x="3" y="2.2" width="10" height="11.6" rx="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 5.6h5M5.5 8h5M5.5 10.4h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
   git: '<circle cx="5" cy="3.6" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="5" cy="12.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="6.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5 5.2v5.6M11 8v.6c0 1.6-2 1.8-3.4 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
-  search: '<circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.2"/><path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
   permissions: '<path d="M8 2.2 12.6 4v3.8c0 2.8-1.9 4.8-4.6 5.9-2.7-1.1-4.6-3.1-4.6-5.9V4L8 2.2Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
   callhierarchy: '<path d="M11.3 2.5v4h-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.7 13.5v-4h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.3 6.5c0 3.2-2 5-6.6 5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
   app: '<rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.2" stroke="currentColor" stroke-width="1.2"/>',

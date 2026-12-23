@@ -14,7 +14,6 @@ import { useTabOpeners } from "../../composables/useTabOpeners";
 import FileTree from "../FileTree.vue";
 import ChangeLogPanel from "../ChangeLogPanel.vue";
 import GitPanel from "../GitPanel.vue";
-import SearchPanel from "../SearchPanel.vue";
 import PermissionsPanel from "../permissions/PermissionsPanel.vue";
 import CallHierarchyPanel from "../callhierarchy-panel/CallHierarchyPanel.vue";
 import AppPanel from "../apps/AppPanel.vue";
@@ -101,12 +100,6 @@ function onSwitchWorkspace(wsKey: string) {
     <template v-else-if="tab.kind === 'git'">
       <GitPanel v-if="wsPath" class="narrow-panel" :workspace-path="wsPath" :workspace-key="wsKey" />
       <div v-else class="narrow-empty">这个 Git 标签没有归属的工作区了。</div>
-    </template>
-
-    <!-- 搜索（工作区级） -->
-    <template v-else-if="tab.kind === 'search'">
-      <SearchPanel v-if="wsPath" class="narrow-panel" :workspace-path="wsPath" />
-      <div v-else class="narrow-empty">这个搜索标签没有归属的工作区了。</div>
     </template>
 
     <!-- 权限（工作区级） -->

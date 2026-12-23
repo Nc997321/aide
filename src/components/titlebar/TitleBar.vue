@@ -31,7 +31,7 @@ onMounted(async () => {
 });
 
 defineEmits<{
-  "open-palette": [];
+  "open-search": [];
   "toggle-left": [];
   "open-workbench": [];
   "open-hosts": [];
@@ -84,12 +84,11 @@ defineExpose({ openLspPanel });
 
     </div>
 
-    <!-- Center: 搜索框。App 经 #search 插槽放入 ACommandPalette（输入框 + 下拉面板，VS Code 式）；
-         没有插槽内容时退回点击即触发 open-palette 的占位按钮 -->
+    <!-- Center: 全局搜索触发钮。点击打开搜索浮层（默认 Ctrl+P；浮层本体由 App 挂载） -->
     <slot name="search">
-      <button class="titlebar-search-trigger" @click="$emit('open-palette')">
+      <button class="titlebar-search-trigger" @click="$emit('open-search')">
         <Icon class="titlebar-search-icon" name="search" :size="13" />
-        <span class="titlebar-search-text">搜索...</span>
+        <span class="titlebar-search-text">搜索代码、文件、会话或命令...</span>
         <kbd class="titlebar-search-kbd">Ctrl+P</kbd>
       </button>
     </slot>
@@ -184,6 +183,10 @@ defineExpose({ openLspPanel });
 
 .titlebar-search-text {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: left;
 }
 

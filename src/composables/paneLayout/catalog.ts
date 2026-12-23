@@ -23,7 +23,6 @@ export type NarrowTabKind =
   | "files"
   | "changes"
   | "git"
-  | "search"
   | "permissions"
   | "callhierarchy"
   | "app";
@@ -59,7 +58,6 @@ export const NARROW_KIND_SPECS: Record<NarrowTabKind, NarrowKindSpec> = {
   files: { label: "文件树", scope: "workspace" },
   changes: { label: "变更", scope: "session" },
   git: { label: "Git", scope: "workspace" },
-  search: { label: "搜索", scope: "workspace" },
   permissions: { label: "权限", scope: "workspace" },
   callhierarchy: { label: "调用层级", scope: "workspace" },
   app: { label: "应用", scope: "app" },

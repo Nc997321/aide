@@ -130,7 +130,7 @@ const sections = computed<BreakdownSection[]>(() => {
   return out;
 });
 
-/** 展开态：section 键集合 + 组行键集合。不可变替换（沿用 ChangeLogPanel/SearchPanel
+/** 展开态：section 键集合 + 组行键集合。不可变替换（沿用 ChangeLogPanel/SearchOverlay
  *  的 Set 折叠范式），组件自持——父面板重开即重置。 */
 const openSections = ref<ReadonlySet<string>>(new Set());
 const openGroups = ref<ReadonlySet<string>>(new Set());

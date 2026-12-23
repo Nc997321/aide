@@ -129,6 +129,14 @@ export interface Keybindings {
   paneSplitDown: string;
   /** 聊天区：关闭当前 tab */
   paneCloseTab: string;
+  /** 终端：在当前分屏组新开一张终端中标签 */
+  terminalNew: string;
+  /** 终端：终端内查找 */
+  terminalSearch: string;
+  /** 文件树：重命名选中项 */
+  fileTreeRename: string;
+  /** 文件树：删除选中项 */
+  fileTreeDelete: string;
 }
 
 /** 侧栏会话列表样式："card" = 渐变卡片（raised 底 + 描边 + 选中 135° accent 渐变）；

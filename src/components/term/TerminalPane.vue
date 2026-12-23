@@ -7,6 +7,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { hostApi } from "@aide/sdk";
 import { useWorkbenchTerminal } from "../../composables/useWorkbenchTerminal";
+import { useSettings } from "../../composables/useSettings";
+import { matchShortcut } from "../../utils/shortcut";
 import { useTerminalSearch } from "../../composables/useTerminalSearch";
 import { usePaneLayout } from "../../composables/usePaneLayout";
 import TerminalSearchBar from "../workbenchterminal/SearchBar.vue";
@@ -99,8 +101,10 @@ watch(terminalTitle, (title) => {
   pl.setMediumTabTitle(props.tab.id, title);
 });
 
+const settings = useSettings().settings;
+
 function onKeydown(e: KeyboardEvent) {
-  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyF") {
+  if (matchShortcut(e, settings.keybindings?.terminalSearch || "Ctrl+F")) {
     e.preventDefault();
     e.stopPropagation();
     search.open();

@@ -3,7 +3,7 @@ import { api } from "../api";
 import { parseMentionPath, normalizeMentionPath, joinPath, isAbsoluteishPath, scanMentionTokens } from "../utils/fileMentions";
 
 // 路径语法（拼接/绝对性判定）已迁到 SDK 的 fileMentions（mention 路径的唯一真相源）；
-// 这里 re-export 给既有调用点（SearchPanel、本模块单测），新代码请直接引包。
+// 这里 re-export 给既有调用点（本模块单测），新代码请直接引包。
 export { joinPath, isAbsoluteishPath };
 
 /**
