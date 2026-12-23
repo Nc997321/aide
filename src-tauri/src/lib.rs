@@ -94,14 +94,16 @@ pub fn run() {
     // **改这里必须同时看那里**，只改一边就会把互踢放回来。
     #[cfg(not(debug_assertions))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        // 资源管理器「打开方式 → Aide」以 `aide.exe <path>` 唤起：文件在 GUI 本机，只归
+        // 本机 Host 窗口（路由到已有本机窗口 / 没有就新开一扇；不广播给 WSL/SSH 窗口）。
+        if let Some(p) = argv.get(1).filter(|p| std::path::Path::new(p).is_file()) {
+            host_window::open_local_file(app, p);
+            return;
+        }
         // 唤出当前窗口：二次启动的最小预期反馈（用户再点图标不该毫无反应）。
         // 窗口可能已被「点 X」隐藏到托盘：必须先 show 再 focus——set_focus
         // 对隐藏窗口无效。
         host_window::show_current_window(app);
-        // 资源管理器「打开方式 → Aide」以 `aide.exe <path>` 唤起：转发给首个实例。
-        if let Some(p) = argv.get(1) {
-            let _ = app.emit("open-file-preview", p.clone());
-        }
     }));
 
     builder
@@ -245,14 +247,14 @@ pub fn run() {
 
             // 冷启动带参：首次即被 `aide.exe <path>` 唤起时，single-instance 回调
             // 不会触发（首个实例），这里把路径暂存到 PendingOpenFile，前端 mount
-            // 时通过 consume_pending_open_file 取走兜底；同时 emit 一份，若前端
-            // 已就绪也能直接收到。
+            // 时通过 consume_pending_open_file 取走兜底；同时只投给本机窗口一份
+            // （路径是本机文件，远程窗口读不到），若前端已就绪也能直接收到。
             if let Some(p) = std::env::args().nth(1) {
                 if PathBuf::from(&p).is_file() {
                     if let Ok(mut g) = app.state::<PendingOpenFile>().0.lock() {
                         *g = Some(p.clone());
                     }
-                    let _ = app.emit("open-file-preview", p);
+                    host_window::open_local_file(app.handle(), &p);
                 }
             }
 

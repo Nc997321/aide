@@ -234,20 +234,35 @@ fn fresh_label(app: &AppHandle, base: &str) -> String {
     format!("{base}-{ms}")
 }
 
-/// 窗口启动 URL；`folder`（Host 原生路径）= 起来后直接打开这个目录。
-fn window_query(folder: Option<&str>) -> String {
-    match folder {
-        Some(f) => format!(
-            "?openFolder={}",
-            percent_encoding::utf8_percent_encode(f, percent_encoding::NON_ALPHANUMERIC)
-        ),
-        None => String::new(),
+/// 窗口启动 URL；`folder`（Host 原生路径）= 起来后直接打开这个目录；
+/// `file`（本机路径）= 起来后直接预览这个文件（只用于本机窗口）。
+fn window_query(folder: Option<&str>, file: Option<&str>) -> String {
+    let enc = |s: &str| {
+        percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+    };
+    let mut parts = Vec::new();
+    if let Some(f) = folder {
+        parts.push(format!("openFolder={}", enc(f)));
+    }
+    if let Some(p) = file {
+        parts.push(format!("openFile={}", enc(p)));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", parts.join("&"))
     }
 }
 
 /// 建一扇 Aide 窗口（Host 窗口与额外的本机窗口共用外观）。
-fn build_window(app: &AppHandle, label: &str, folder: Option<&str>, title: &str) -> Result<(), String> {
-    let url = format!("index.html{}", window_query(folder));
+fn build_window(
+    app: &AppHandle,
+    label: &str,
+    folder: Option<&str>,
+    file: Option<&str>,
+    title: &str,
+) -> Result<(), String> {
+    let url = format!("index.html{}", window_query(folder, file));
     let w = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(url.into()))
         .title(title)
         .inner_size(1400.0, 900.0)
@@ -260,6 +275,27 @@ fn build_window(app: &AppHandle, label: &str, folder: Option<&str>, title: &str)
         .map_err(|e| e.to_string())?;
     crate::style_window(&w);
     Ok(())
+}
+
+/// 桌面收到「用 Aide 打开文件」（资源管理器双击 / 打开方式 / 启动参数）：路径永远在 **GUI 本机**
+/// 的文件系统上，归本机 Host，不能交给 WSL / SSH 窗口去读（远程 Host 摸不到桌面的 `C:\…`）。
+/// 有本机窗口就聚焦并只投给它；没有（主窗口被换绑到远程 Host 了）就新开一扇本机窗口，经
+/// `?openFile=` 在首屏打开——不广播、不动当前的远程窗口。
+pub fn open_local_file(app: &AppHandle, path: &str) {
+    if let Some(label) = local_window(app) {
+        focus(app, &label);
+        let payload = serde_json::Value::String(path.to_string());
+        if let Err(e) =
+            app.emit_to(EventTarget::webview_window(&label), "open-file-preview", payload)
+        {
+            tracing::warn!(window = %label, "open-file-preview emit failed: {e}");
+        }
+        return;
+    }
+    let label = fresh_label(app, "local-window");
+    if let Err(e) = build_window(app, &label, None, Some(path), "Aide") {
+        tracing::warn!("open local file window failed: {e}");
+    }
 }
 
 /// 后台建立到某台 Host 的连接（首次会安装）。窗口里的第一批命令会等它就绪；进度经
@@ -293,7 +329,7 @@ pub async fn open_host_window(
             return Ok(label);
         }
         let label = fresh_label(&app, "local-window");
-        build_window(&app, &label, folder.as_deref(), "Aide")?;
+        build_window(&app, &label, folder.as_deref(), None, "Aide")?;
         return Ok(label);
     }
     let id = HostId::parse_key(&host).ok_or_else(|| format!("非法主机标识：{host}"))?;
@@ -308,7 +344,7 @@ pub async fn open_host_window(
     // 先绑定再建窗：窗口一加载就可能发命令，那时绑定必须已在。
     app.state::<HostWindows>().bind(&label, &id);
     connect_in_background(&app, &id);
-    if let Err(e) = build_window(&app, &label, folder.as_deref(), &format!("Aide — {}", id.label())) {
+    if let Err(e) = build_window(&app, &label, folder.as_deref(), None, &format!("Aide — {}", id.label())) {
         app.state::<HostWindows>().unbind(&label);
         return Err(format!("无法打开 {} 窗口：{e}", id.label()));
     }
@@ -348,7 +384,7 @@ pub async fn switch_window_host(window: Window, host: String, folder: Option<Str
         None => "Aide".to_string(),
     };
     let _ = window.set_title(&title);
-    let search = serde_json::to_string(&window_query(folder.as_deref())).map_err(|e| e.to_string())?;
+    let search = serde_json::to_string(&window_query(folder.as_deref(), None)).map_err(|e| e.to_string())?;
     // 窗口自己的 webview（与窗口同标签）；内嵌浏览器的子 webview 不是它
     let w = window.webviews().into_iter().find(|w| w.label() == label).ok_or("窗口不存在")?;
     w.eval(format!("location.replace(location.pathname + {search})")).map_err(|e| e.to_string())

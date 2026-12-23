@@ -730,6 +730,11 @@ onMounted(async () => {
     const folder = new URLSearchParams(window.location.search).get("openFolder");
     if (folder) void onOpenFolderConfirm(folder);
   }
+  // 本机文件经「在新开的本机窗口里打开」送来：`?openFile=<本机路径>`（远程 Host 窗口不会收到）。
+  {
+    const file = new URLSearchParams(window.location.search).get("openFile");
+    if (file) void openFileViewer(file);
+  }
 
   // 注册「查看」动作：市场更新通知点击 → 打开主区插件市场面板
   registerActionHandler("marketplace", () => openMarketplacePanel());
