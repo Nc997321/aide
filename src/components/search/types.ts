@@ -1,5 +1,5 @@
-/** 搜索浮层的两档范围：工作区代码内容 / 跳转（文件·会话·命令）。 */
-export type SearchScope = "workspace" | "jump";
+/** 搜索浮层顶部的分类标签：所有 / 会话 / 操作 / 文本（文件名 + 工作区代码内容）。 */
+export type SearchTab = "all" | "sessions" | "commands" | "text";
 
 /** 跳转档里的命令条目：由 App 组装（打开视图 / 应用等），浮层只负责展示与执行。 */
 export interface JumpCommand {

@@ -19,7 +19,7 @@ const emit = defineEmits<{
 const KIND_LABEL: Record<JumpItem["kind"], string> = {
   file: "文件",
   session: "会话",
-  command: "命令",
+  command: "操作",
 };
 
 const flat = computed(() => props.sections.flatMap((s) => s.items));

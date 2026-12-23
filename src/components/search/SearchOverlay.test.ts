@@ -2,17 +2,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 
-const { searchInFiles, replaceInFilesPreview, applyReplacements, listSessions, findFilesByName } =
-  vi.hoisted(() => ({
-    searchInFiles: vi.fn(),
-    replaceInFilesPreview: vi.fn(),
-    applyReplacements: vi.fn(),
-    listSessions: vi.fn(),
-    findFilesByName: vi.fn(),
-  }));
+const {
+  searchInFiles,
+  replaceInFilesPreview,
+  applyReplacements,
+  listSessions,
+  findFilesByName,
+  listWorkspaces,
+} = vi.hoisted(() => ({
+  searchInFiles: vi.fn(),
+  replaceInFilesPreview: vi.fn(),
+  applyReplacements: vi.fn(),
+  listSessions: vi.fn(),
+  findFilesByName: vi.fn(),
+  listWorkspaces: vi.fn(),
+}));
 
 vi.mock("../../api", () => ({
-  api: { searchInFiles, replaceInFilesPreview, applyReplacements, listSessions, findFilesByName },
+  api: {
+    searchInFiles,
+    replaceInFilesPreview,
+    applyReplacements,
+    listSessions,
+    findFilesByName,
+    listWorkspaces,
+  },
 }));
 
 const { openFile, openAndScrollTo, openSession } = vi.hoisted(() => ({
@@ -34,7 +48,7 @@ vi.mock("../fileviewer/DiffViewer.vue", () => ({
 }));
 
 import SearchOverlay from "./SearchOverlay.vue";
-import type { JumpCommand } from "./types";
+import type { JumpCommand, SearchTab } from "./types";
 
 const EMPTY = { files: [], total: 0, truncated: false };
 
@@ -61,9 +75,8 @@ async function typeQuery(w: VueWrapper, value: string) {
   await w.find("input.so-input").setValue(value);
 }
 
-async function pickScope(w: VueWrapper, scope: "workspace" | "jump") {
-  await w.find(".so-scope-chip").trigger("click");
-  await w.find(`.so-scope-opt[data-scope="${scope}"]`).trigger("click");
+async function pickTab(w: VueWrapper, tab: SearchTab) {
+  await w.find(`.so-tab[data-tab="${tab}"]`).trigger("click");
   await flushPromises();
 }
 
@@ -73,6 +86,7 @@ beforeEach(() => {
   searchInFiles.mockResolvedValue(EMPTY);
   listSessions.mockResolvedValue([]);
   findFilesByName.mockResolvedValue([]);
+  listWorkspaces.mockResolvedValue([]);
   replaceInFilesPreview.mockResolvedValue({ files: [], totalMatches: 0, truncated: false });
   applyReplacements.mockResolvedValue({ succeeded: [], failed: [] });
 });
@@ -83,13 +97,13 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("SearchOverlay · 文件树档", () => {
+describe("SearchOverlay · 文本标签", () => {
   it("打开时输入框聚焦；输入防抖 300ms 后搜文件树，结果组头沿用 FileTypeIcon", async () => {
     vi.useFakeTimers();
     searchInFiles.mockResolvedValue({ files: [group("src/a.ts"), group("src/b.vue", 3, "foo bar")], total: 2, truncated: false });
     const w = await mountOverlay();
     expect(document.activeElement).toBe(w.find("input.so-input").element);
-    await pickScope(w, "workspace");
+    await pickTab(w, "text");
 
     await typeQuery(w, "foo");
     expect(searchInFiles).not.toHaveBeenCalled();
@@ -115,7 +129,7 @@ describe("SearchOverlay · 文件树档", () => {
       .mockImplementationOnce(() => first)
       .mockResolvedValueOnce({ files: [group("new.ts")], total: 1, truncated: false });
     const w = await mountOverlay();
-    await pickScope(w, "workspace");
+    await pickTab(w, "text");
 
     await typeQuery(w, "foo");
     vi.advanceTimersByTime(300);
@@ -134,7 +148,7 @@ describe("SearchOverlay · 文件树档", () => {
     vi.useFakeTimers();
     searchInFiles.mockResolvedValue({ files: [group("src/a.ts")], total: 1, truncated: false });
     const w = await mountOverlay();
-    await pickScope(w, "workspace");
+    await pickTab(w, "text");
     await typeQuery(w, "foo");
     vi.advanceTimersByTime(300);
     await flushPromises();
@@ -155,7 +169,7 @@ describe("SearchOverlay · 文件树档", () => {
     vi.useFakeTimers();
     searchInFiles.mockRejectedValue("正则无效: ...");
     const w = await mountOverlay();
-    await pickScope(w, "workspace");
+    await pickTab(w, "text");
     await typeQuery(w, "(");
     vi.advanceTimersByTime(300);
     await flushPromises();
@@ -171,7 +185,7 @@ describe("SearchOverlay · 文件树档", () => {
     });
     applyReplacements.mockResolvedValue({ succeeded: ["/ws/src/a.ts"], failed: [] });
     const w = await mountOverlay();
-    await pickScope(w, "workspace");
+    await pickTab(w, "text");
     await typeQuery(w, "foo");
     vi.advanceTimersByTime(300);
     await flushPromises();
@@ -192,16 +206,16 @@ describe("SearchOverlay · 文件树档", () => {
     expect(w.text()).toContain("已替换 1 个文件");
   });
 
-  it("默认第一档是「快速打开」；无工作区时「文件树」选项禁用", async () => {
+  it("顶部标签顺序为 所有/会话/操作/文件；默认选中「所有」；无工作区时「文件」禁用", async () => {
     const w = await mountOverlay({ workspacePath: "" });
-    expect(w.find(".so-scope-chip").text()).toContain("快速打开");
-    await w.find(".so-scope-chip").trigger("click");
-    const wsOpt = w.find('.so-scope-opt[data-scope="workspace"]');
-    expect(wsOpt.attributes("disabled")).toBeDefined();
+    const tabs = w.findAll(".so-tab");
+    expect(tabs.map((t) => t.text())).toEqual(["所有", "会话", "操作", "文件"]);
+    expect(tabs[0].classes()).toContain("active");
+    expect(w.find('.so-tab[data-tab="text"]').attributes("disabled")).toBeDefined();
   });
 });
 
-describe("SearchOverlay · 快速打开档", () => {
+describe("SearchOverlay · 分类标签与快速结果", () => {
   const command = (action: () => void): JumpCommand => ({
     id: "cmd-terminal",
     label: "打开终端",
@@ -210,20 +224,112 @@ describe("SearchOverlay · 快速打开档", () => {
     action,
   });
 
-  it("默认打开即快速打开档：菜单顺序快速打开在前，空查询展示最近访问（含命令）；Esc 先关菜单再关浮层", async () => {
+  it("默认打开即「所有」标签：空查询展示最近访问（含操作）；Esc 直接关闭浮层", async () => {
     const w = await mountOverlay({ commands: [command(vi.fn())] });
-    expect(w.find(".so-scope-chip").text()).toContain("快速打开");
+    expect(w.find(".so-tab.active").text()).toBe("所有");
     expect(w.find(".jr-label").text()).toBe("打开终端");
-
-    await w.find(".so-scope-chip").trigger("click");
-    expect(w.find(".so-scope-menu").exists()).toBe(true);
-    const opts = w.findAll(".so-scope-opt");
-    expect(opts[0].text()).toContain("快速打开");
-    expect(opts[1].text()).toContain("文件树");
+    // 「所有」标签下不显示文本搜索选项，切到「文本」才出现
+    expect(w.find(".so-toggles").exists()).toBe(false);
 
     await w.find("input.so-input").trigger("keydown", { key: "Escape" });
-    expect(w.find(".so-scope-menu").exists()).toBe(false);
+    expect(w.emitted("close")).toHaveLength(1);
+  });
+
+  it("「所有」合并快速结果与文本匹配；「文本」同时搜文件名与内容，且只保留文件项", async () => {
+    vi.useFakeTimers();
+    findFilesByName.mockResolvedValue(["/ws/src/Foo.ts"]);
+    searchInFiles.mockResolvedValue({ files: [group("src/a.ts")], total: 1, truncated: false });
+    listSessions.mockResolvedValue([{ id: "s-1", name: "Foo 会话", timestamp: Date.now() }]);
+    const w = await mountOverlay({ commands: [command(vi.fn())] });
+
+    await typeQuery(w, "Foo");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(w.find(".jr-row .file-type-icon").exists()).toBe(true);
+    expect(w.find(".sr-match-row").exists()).toBe(true);
+    expect(w.find(".so-subhead").text()).toBe("文本匹配");
+    expect(w.find(".so-foot-count").text()).toContain("文本匹配");
+
+    await pickTab(w, "text");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    // 文件名段在前、文本匹配段在后；会话不进「文本」标签
+    expect(w.find(".jr-section").text()).toBe("文件名");
+    expect(w.find(".jr-row").exists()).toBe(true);
+    expect(w.find(".sr-match-row").exists()).toBe(true);
+    expect(w.text()).not.toContain("Foo 会话");
+    expect(w.find(".so-foot-count").text()).toContain("文件名匹配");
+    expect(w.find(".so-foot-count").text()).toContain("处匹配");
+  });
+
+  it("「会话」标签只保留会话项", async () => {
+    vi.useFakeTimers();
+    findFilesByName.mockResolvedValue(["/ws/src/Foo.ts"]);
+    listSessions.mockResolvedValue([{ id: "s-1", name: "Foo 会话", timestamp: Date.now() }]);
+    const w = await mountOverlay({ commands: [command(vi.fn())] });
+
+    await pickTab(w, "sessions");
+    await typeQuery(w, "Foo");
+    vi.advanceTimersByTime(150);
+    await flushPromises();
+    expect(w.find(".jr-row").exists()).toBe(true);
+    expect(w.text()).toContain("Foo 会话");
+    expect(w.find(".jr-row .file-type-icon").exists()).toBe(false);
+  });
+
+  it("「文本」标签才显示 Aa/ab/.*/掩码/替换选项，且切换后沿用当前查询", async () => {
+    vi.useFakeTimers();
+    searchInFiles.mockResolvedValue({ files: [group("src/a.ts")], total: 1, truncated: false });
+    const w = await mountOverlay();
+    await pickTab(w, "text");
+    expect(w.find(".so-toggles").exists()).toBe(true);
+    await typeQuery(w, "foo");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(searchInFiles).toHaveBeenCalled();
+  });
+
+  it("「文本」标签可切换搜索的工作区：默认当前工作区，下拉列已登记工作区，切换后按目标根目录搜索并打开文件", async () => {
+    vi.useFakeTimers();
+    listWorkspaces.mockResolvedValue([
+      { key: "k1", name: "/ws", missing: false },
+      { key: "k2", name: "/other", missing: false },
+    ]);
+    searchInFiles.mockResolvedValue({ files: [group("src/a.ts")], total: 1, truncated: false });
+    const w = await mountOverlay();
+    await pickTab(w, "text");
+    await flushPromises();
+    expect(w.find(".so-ws-chip").text()).toContain("ws");
+
+    await w.find(".so-ws-chip").trigger("click");
+    const opts = w.findAll(".so-ws-opt");
+    expect(opts.map((o) => o.text())).toEqual([expect.stringContaining("/ws"), expect.stringContaining("/other")]);
+    expect(opts[0].text()).toContain("当前");
+    await opts[1].trigger("click");
+
+    expect(w.find(".so-ws-menu").exists()).toBe(false);
+    expect(w.find(".so-ws-chip").text()).toContain("other");
+
+    await typeQuery(w, "foo");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(searchInFiles).toHaveBeenCalledWith("foo", "/other", expect.objectContaining({ limit: 500 }));
+    expect(findFilesByName).toHaveBeenCalledWith("foo", "/other", 50);
+
+    await w.find(".sr-match-row").trigger("click");
+    expect(openAndScrollTo).toHaveBeenCalledWith("/other/src/a.ts", 1);
+  });
+
+  it("工作区下拉在 Esc 时先收起菜单，再按 Esc 才关浮层", async () => {
+    const w = await mountOverlay();
+    await pickTab(w, "text");
+    await w.find(".so-ws-chip").trigger("click");
+    expect(w.find(".so-ws-menu").exists()).toBe(true);
+    await w.find("input.so-input").trigger("keydown", { key: "Escape" });
+    expect(w.find(".so-ws-menu").exists()).toBe(false);
     expect(w.emitted("close")).toBeUndefined();
+    await w.find("input.so-input").trigger("keydown", { key: "Escape" });
+    expect(w.emitted("close")).toHaveLength(1);
   });
 
   it("输入过滤命令，Enter 执行并关闭浮层", async () => {

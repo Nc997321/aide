@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * 全局搜索浮层（Ctrl+P）：一个浮层、两档范围——
- *   · 快速打开（默认第一档）：文件 / 会话 / 命令 / 最近访问（承接原命令面板）
- *   · 文件树：搜索/替换整个工作区的代码内容（替换走 diff 预览 → 全部应用）
+ * 全局搜索浮层（Ctrl+P）：顶部标签栏分类——
+ *   所有（文件·会话·操作·文本合并）/ 文件 / 会话 / 操作 / 文本（搜索替换整个工作区内容）
  * 编辑器与终端里的 Ctrl+F 不经过这里（各自的原位查找保持原样）。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -14,6 +13,7 @@ import { vOverlayLayer } from "../../directives/overlayLayer";
 import { useToast } from "../../composables/useToast";
 import { useFileViewer } from "../../composables/useFileViewer";
 import { usePaneLayout } from "../../composables/usePaneLayout";
+import { useWorkspaces } from "../../composables/useWorkspaces";
 import { joinPath } from "@aide/sdk/utils/fileMentions";
 import type { SearchMatch } from "@aide/sdk/types";
 import SearchResults from "./SearchResults.vue";
@@ -22,14 +22,14 @@ import ReplacePreview from "./ReplacePreview.vue";
 import { useWorkspaceSearch } from "./useWorkspaceSearch";
 import { useJumpSearch } from "./useJumpSearch";
 import { flattenExpandedMatches } from "./searchModel";
-import type { JumpCommand, JumpItem, SearchScope } from "./types";
+import type { JumpCommand, JumpItem, JumpSection, SearchTab } from "./types";
 
 const props = withDefaults(
   defineProps<{
     open: boolean;
-    /** 当前工作区根；空（日常模式）时「文件树」档不可用 */
+    /** 当前工作区根；空（日常模式）时「文本」标签不可用 */
     workspacePath?: string;
-    /** 快速打开档的命令条目（App 组装） */
+    /** 快速打开的命令条目（App 组装） */
     commands?: JumpCommand[];
   }>(),
   { workspacePath: "", commands: () => [] },
@@ -40,19 +40,25 @@ const emit = defineEmits<{
   "open-recent-session": [payload: { wsKey: string; sessionId: string }];
 }>();
 
-const SCOPE_LABEL: Record<SearchScope, string> = { workspace: "文件树", jump: "快速打开" };
-const SCOPE_OPTIONS: Array<{ value: SearchScope; label: string; hint: string }> = [
-  { value: "jump", label: "快速打开", hint: "文件、会话、命令与最近访问" },
-  { value: "workspace", label: "文件树", hint: "搜索整个工作区的代码内容（查找与替换）" },
+const TABS: Array<{ value: SearchTab; label: string }> = [
+  { value: "all", label: "所有" },
+  { value: "sessions", label: "会话" },
+  { value: "commands", label: "操作" },
+  { value: "text", label: "文件" },
 ];
-const PLACEHOLDER: Record<SearchScope, string> = {
-  workspace: "搜索文件树内容…（支持正则、文件掩码）",
-  jump: "快速打开文件、会话或命令…",
+const PLACEHOLDER: Record<SearchTab, string> = {
+  all: "搜索文件、会话、操作或文本内容…",
+  sessions: "按名称搜索会话…",
+  commands: "搜索操作…",
+  text: "搜索文件名或文件内容…（支持正则、文件掩码）",
+};
+const KIND_TAB_LABEL: Record<"file" | "session" | "command", string> = {
+  file: "文件",
+  session: "会话",
+  command: "操作",
 };
 
-const scope = ref<SearchScope>("jump");
-const scopeMenuOpen = ref(false);
-const scopeWrapRef = ref<HTMLElement | null>(null);
+const tab = ref<SearchTab>("all");
 const query = ref("");
 const mode = ref<"search" | "replace">("search");
 const showMask = ref(false);
@@ -62,8 +68,41 @@ const openedHint = ref("");
 const inputRef = ref<AInputHandle | null>(null);
 const replaceInputRef = ref<AInputHandle | null>(null);
 const bodyRef = ref<HTMLElement | null>(null);
+const wsMenuOpen = ref(false);
+const wsWrapRef = ref<HTMLElement | null>(null);
+/** 文本搜索的目标工作区根；默认当前工作区，可在下拉里换成其他已登记工作区 */
+const targetRoot = ref("");
+const { workspaces, refresh: refreshWorkspaces } = useWorkspaces();
 const { toastState, showToast } = useToast();
 let hintTimer: ReturnType<typeof setTimeout> | null = null;
+
+const isTextTab = computed(() => tab.value === "text");
+const usesContent = computed(() => tab.value === "text" || tab.value === "all");
+/** 文本标签用选中的目标工作区；「所有」按当前工作区搜文本 */
+const activeRoot = computed(() => (isTextTab.value ? targetRoot.value : props.workspacePath));
+
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
+  return norm(a) === norm(b);
+}
+
+function baseName(p: string): string {
+  return p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+}
+
+const targetOptions = computed<Array<{ path: string; missing: boolean; active: boolean }>>(() => {
+  const list = workspaces.value.map((w) => ({
+    path: w.name,
+    missing: w.missing,
+    active: !!props.workspacePath && samePath(w.name, props.workspacePath),
+  }));
+  if (props.workspacePath && !list.some((o) => samePath(o.path, props.workspacePath))) {
+    list.unshift({ path: props.workspacePath, missing: false, active: true });
+  }
+  return list;
+});
+
+const textAvailable = computed(() => !!props.workspacePath || targetOptions.value.length > 0);
 
 const {
   useRegex,
@@ -84,7 +123,7 @@ const {
   applyAll,
   clearPreview,
   reset: resetWsSearch,
-} = useWorkspaceSearch(() => props.workspacePath);
+} = useWorkspaceSearch(() => activeRoot.value);
 
 const {
   sections: jumpSections,
@@ -92,7 +131,7 @@ const {
   schedule: scheduleJump,
   reset: resetJump,
 } = useJumpSearch({
-  getWorkspacePath: () => props.workspacePath,
+  getWorkspacePath: () => activeRoot.value,
   getCommands: () => props.commands,
   openSession: (sessionId) => usePaneLayout().openSession(sessionId),
   openRecentSession: (wsKey, sessionId) => emit("open-recent-session", { wsKey, sessionId }),
@@ -101,34 +140,83 @@ const {
   },
 });
 
-const placeholder = computed(() => PLACEHOLDER[scope.value]);
+const kindFilter = computed<"file" | "session" | "command" | null>(() => {
+  if (tab.value === "text") return "file";
+  if (tab.value === "sessions") return "session";
+  if (tab.value === "commands") return "command";
+  return null;
+});
+
+const visibleJumpSections = computed<JumpSection[]>(() => {
+  const filter = kindFilter.value;
+  if (!filter) return jumpSections.value;
+  return jumpSections.value
+    .map((section) => {
+      const items = section.items.filter((item) => item.kind === filter);
+      let title = section.title;
+      if (filter === "file") title = "文件名";
+      else if (title === "最近访问") title = KIND_TAB_LABEL[filter];
+      return { title, items };
+    })
+    .filter((section) => section.items.length > 0);
+});
+
+const placeholder = computed(() => PLACEHOLDER[tab.value]);
+const navJump = computed(() => visibleJumpSections.value.flatMap((s) => s.items));
 const navMatches = computed(() =>
-  scope.value === "workspace" ? flattenExpandedMatches(result.value, expanded.value) : [],
+  usesContent.value ? flattenExpandedMatches(result.value, expanded.value) : [],
 );
-const navJump = computed(() =>
-  scope.value === "jump" ? jumpSections.value.flatMap((s) => s.items) : [],
+const hasJumpOrText = computed(
+  () =>
+    visibleJumpSections.value.length > 0 ||
+    (tab.value === "all" && !!result.value && result.value.total > 0),
 );
-const jumpCount = computed(() => jumpSections.value.reduce((n, s) => n + s.items.length, 0));
+const showTextSection = computed(
+  () => tab.value === "all" && !!result.value && result.value.total > 0,
+);
+
+const emptyJumpText = computed(() => {
+  if (query.value.trim()) {
+    if (tab.value === "sessions") return "没有匹配的会话 · 换个关键词试试";
+    if (tab.value === "commands") return "没有匹配的操作 · 换个关键词试试";
+    return "没有匹配的文件、会话、操作或文本 · 换个关键词试试";
+  }
+  if (tab.value === "commands") return "暂无可用操作";
+  return "暂无最近访问";
+});
 
 const footerText = computed(() => {
   if (openedHint.value) return openedHint.value;
-  if (scope.value === "workspace") {
+  if (tab.value === "text") {
     if (preview.value) {
       if (preview.value.files.length === 0) return "没有可替换的命中";
       return `共 ${preview.value.files.length} 个文件将被修改，应用前请核对 diff`;
     }
     if (error.value) return "";
-    if (searching.value) return "搜索中…";
     if (!query.value.trim()) return "";
-    if (!result.value || result.value.total === 0) return "没有匹配项";
-    return (
-      `${result.value.files.length} 个文件 · ${result.value.total} 处匹配` +
-      (result.value.truncated ? " · 结果已截断" : "")
-    );
+    if (searching.value || jumpLoading.value) return "搜索中…";
+    const j = navJump.value.length;
+    const t = result.value?.total ?? 0;
+    if (!j && !t) return "没有匹配项";
+    const parts: string[] = [];
+    if (j) parts.push(`${j} 个文件名匹配`);
+    if (t) parts.push(`${result.value!.files.length} 个文件 · ${t} 处匹配`);
+    return parts.join(" · ") + (result.value?.truncated ? " · 结果已截断" : "");
+  }
+  if (tab.value === "all") {
+    if (!query.value.trim()) return jumpSections.value.length ? "最近访问" : "";
+    if (jumpLoading.value || searching.value) return "搜索中…";
+    const j = navJump.value.length;
+    const t = result.value?.total ?? 0;
+    if (!j && !t) return "没有匹配项";
+    const parts: string[] = [];
+    if (j) parts.push(`${j} 条快速结果`);
+    if (t) parts.push(`${t} 处文本匹配`);
+    return parts.join(" · ") + (result.value?.truncated ? " · 结果已截断" : "");
   }
   if (jumpLoading.value) return "搜索中…";
-  if (!query.value.trim()) return jumpSections.value.length ? "最近访问" : "";
-  return jumpSections.value.length ? `${jumpCount.value} 条结果` : "没有匹配项";
+  if (!query.value.trim()) return visibleJumpSections.value.length ? "最近访问" : "";
+  return navJump.value.length ? `${navJump.value.length} 条结果` : "没有匹配项";
 });
 
 watch([result, jumpSections], () => {
@@ -142,12 +230,19 @@ watch(query, () => {
 });
 
 function runActive() {
-  if (scope.value === "workspace") {
+  if (tab.value === "text") {
     clearPreview();
-    scheduleWsSearch(query.value);
-  } else {
+    if (!query.value.trim()) {
+      resetJump();
+      scheduleWsSearch(query.value);
+      return;
+    }
     scheduleJump(query.value);
+    scheduleWsSearch(query.value);
+    return;
   }
+  scheduleJump(query.value);
+  if (tab.value === "all") scheduleWsSearch(query.value);
 }
 
 function setOpenedHint(text: string) {
@@ -160,7 +255,7 @@ function setOpenedHint(text: string) {
 
 function openMatch(m: SearchMatch) {
   const viewer = useFileViewer();
-  void viewer.openAndScrollTo(joinPath(props.workspacePath, m.file), m.line);
+  void viewer.openAndScrollTo(joinPath(activeRoot.value, m.file), m.line);
   setOpenedHint(`已打开 ${m.file} : ${m.line}`);
   inputRef.value?.focus();
 }
@@ -168,6 +263,10 @@ function openMatch(m: SearchMatch) {
 function onToggleGroup(file: string) {
   toggleGroup(file);
   inputRef.value?.focus();
+}
+
+function onTextSelect(index: number) {
+  selected.value = navJump.value.length + index;
 }
 
 function runJumpItem(item: JumpItem) {
@@ -181,28 +280,29 @@ function scrollSelectedIntoView() {
 }
 
 function moveSelection(delta: number) {
-  const n = scope.value === "workspace" ? navMatches.value.length : navJump.value.length;
+  const n = navJump.value.length + navMatches.value.length;
   if (!n) return;
   selected.value = (selected.value + delta + n) % n;
   void nextTick(scrollSelectedIntoView);
 }
 
 function activateSelected() {
-  if (scope.value === "jump") {
-    const item = navJump.value[selected.value];
-    if (item) runJumpItem(item);
+  const jumpCount = navJump.value.length;
+  if (selected.value >= jumpCount) {
+    const match = navMatches.value[selected.value - jumpCount];
+    if (match) openMatch(match);
     return;
   }
-  const match = navMatches.value[selected.value];
-  if (match) openMatch(match);
+  const item = navJump.value[selected.value];
+  if (item) runJumpItem(item);
 }
 
 function onQueryKeydown(e: KeyboardEvent) {
   if (e.isComposing) return;
   if (e.key === "Escape") {
     e.preventDefault();
-    if (scopeMenuOpen.value) {
-      scopeMenuOpen.value = false;
+    if (wsMenuOpen.value) {
+      wsMenuOpen.value = false;
       return;
     }
     emit("close");
@@ -224,14 +324,32 @@ function onQueryKeydown(e: KeyboardEvent) {
   }
 }
 
-function toggleScopeMenu() {
-  scopeMenuOpen.value = !scopeMenuOpen.value;
+function pickTab(next: SearchTab) {
+  if (next === "text" && !textAvailable.value) return;
+  if (next === tab.value) return;
+  tab.value = next;
+  wsMenuOpen.value = false;
+  if (next === "text" && !targetRoot.value) {
+    targetRoot.value = targetOptions.value.find((o) => !o.missing)?.path ?? "";
+  }
+  selected.value = 0;
+  openedHint.value = "";
+  clearPreview();
+  runActive();
+  void nextTick(() => inputRef.value?.focus());
 }
 
-function pickScope(next: SearchScope) {
-  if (next === "workspace" && !props.workspacePath) return;
-  scope.value = next;
-  scopeMenuOpen.value = false;
+function toggleWsMenu() {
+  wsMenuOpen.value = !wsMenuOpen.value;
+}
+
+function pickTarget(path: string) {
+  wsMenuOpen.value = false;
+  if (samePath(path, targetRoot.value)) {
+    inputRef.value?.focus();
+    return;
+  }
+  targetRoot.value = path;
   selected.value = 0;
   openedHint.value = "";
   clearPreview();
@@ -293,36 +411,45 @@ async function onApplyAll() {
 }
 
 function onDocMouseDown(e: MouseEvent) {
-  if (!scopeMenuOpen.value) return;
-  const wrap = scopeWrapRef.value;
-  if (wrap && !wrap.contains(e.target as Node)) scopeMenuOpen.value = false;
+  if (!wsMenuOpen.value) return;
+  const wrap = wsWrapRef.value;
+  if (wrap && !wrap.contains(e.target as Node)) wsMenuOpen.value = false;
 }
 
 function onDocKeydown(e: KeyboardEvent) {
   if (!props.open || e.defaultPrevented || e.key !== "Escape") return;
   e.preventDefault();
-  if (scopeMenuOpen.value) {
-    scopeMenuOpen.value = false;
+  if (wsMenuOpen.value) {
+    wsMenuOpen.value = false;
     return;
   }
   emit("close");
 }
 
 watch(
+  () => props.workspacePath,
+  (p) => {
+    targetRoot.value = p;
+  },
+);
+
+watch(
   () => props.open,
   async (open) => {
     if (!open) {
-      scopeMenuOpen.value = false;
+      wsMenuOpen.value = false;
       inputRef.value?.blur();
       return;
     }
-    scope.value = "jump";
+    tab.value = "all";
     mode.value = "search";
     showMask.value = false;
     replaceWith.value = "";
     selected.value = 0;
     openedHint.value = "";
-    scopeMenuOpen.value = false;
+    wsMenuOpen.value = false;
+    targetRoot.value = props.workspacePath;
+    void refreshWorkspaces();
     resetWsSearch();
     resetJump();
     query.value = "";
@@ -350,97 +477,118 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div v-if="open" class="so-scrim" v-overlay-layer @mousedown.self="emit('close')">
       <div class="so-panel" role="dialog" aria-label="搜索">
-        <div class="so-head">
-          <div ref="scopeWrapRef" class="so-scope-wrap">
-            <button
-              type="button"
-              class="so-scope-chip"
-              :class="{ open: scopeMenuOpen }"
-              title="切换搜索范围"
-              @click="toggleScopeMenu"
-            >
-              <span>{{ SCOPE_LABEL[scope] }}</span>
-              <svg class="so-chev" width="10" height="10" viewBox="0 0 16 16" fill="none">
-                <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <div v-if="scopeMenuOpen" class="so-scope-menu" role="menu">
+        <div class="so-tabs" role="tablist" aria-label="搜索分类">
+          <button
+            v-for="t in TABS"
+            :key="t.value"
+            type="button"
+            class="so-tab"
+            :class="{ active: tab === t.value }"
+            :data-tab="t.value"
+            :disabled="t.value === 'text' && !textAvailable"
+            role="tab"
+            :aria-selected="tab === t.value"
+            @click="pickTab(t.value)"
+          >{{ t.label }}</button>
+        </div>
+
+        <div class="so-search-row">
+          <div class="so-searchbox">
+            <span class="so-search-ico"><Icon name="search" :size="15" /></span>
+            <div v-if="isTextTab" ref="wsWrapRef" class="so-ws-wrap">
               <button
-                v-for="opt in SCOPE_OPTIONS"
-                :key="opt.value"
                 type="button"
-                class="so-scope-opt"
-                :data-scope="opt.value"
-                :class="{ active: scope === opt.value }"
-                :disabled="opt.value === 'workspace' && !workspacePath"
-                role="menuitemradio"
-                :aria-checked="scope === opt.value"
-                @click="pickScope(opt.value)"
+                class="so-ws-chip"
+                :class="{ open: wsMenuOpen }"
+                :title="`搜索的工作区：${targetRoot || '未选择'}`"
+                @click="toggleWsMenu"
               >
-                <b>{{ opt.label }}<span class="so-check">✓</span></b>
-                <span>{{ opt.hint }}</span>
+                <span class="so-ws-name">{{ targetRoot ? baseName(targetRoot) : "选择工作区" }}</span>
+                <svg class="so-chev" width="10" height="10" viewBox="0 0 16 16" fill="none">
+                  <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </button>
+              <div v-if="wsMenuOpen" class="so-ws-menu" role="menu">
+                <button
+                  v-for="opt in targetOptions"
+                  :key="opt.path"
+                  type="button"
+                  class="so-ws-opt"
+                  :class="{ active: targetRoot && samePath(opt.path, targetRoot) }"
+                  :disabled="opt.missing"
+                  role="menuitemradio"
+                  :aria-checked="!!targetRoot && samePath(opt.path, targetRoot)"
+                  @click="pickTarget(opt.path)"
+                >
+                  <b>
+                    {{ baseName(opt.path) }}
+                    <span v-if="opt.active" class="so-ws-badge">当前</span>
+                    <span class="so-check">✓</span>
+                  </b>
+                  <span>{{ opt.path }}{{ opt.missing ? "（目录不存在）" : "" }}</span>
+                </button>
+                <div v-if="targetOptions.length === 0" class="so-ws-empty">暂无已登记的工作区</div>
+              </div>
             </div>
-          </div>
-          <span class="so-search-ico"><Icon name="search" :size="15" /></span>
-          <AInput
-            unstyled
-            ref="inputRef"
-            v-model="query"
-            class="so-input"
-            :placeholder="placeholder"
-            spellcheck="false"
-            @keydown="onQueryKeydown"
-          />
-          <button v-if="query" type="button" class="so-clear" title="清空" @click="clearQuery">×</button>
-          <div v-if="scope === 'workspace'" class="so-toggles">
-            <button
-              type="button"
-              class="so-tog"
-              :class="{ on: caseSensitive }"
-              title="区分大小写 (Aa)"
-              :aria-pressed="caseSensitive"
-              @click="toggleOpt('caseSensitive')"
-            >Aa</button>
-            <button
-              type="button"
-              class="so-tog"
-              :class="{ on: wholeWord }"
-              title="全词匹配 (ab)"
-              :aria-pressed="wholeWord"
-              @click="toggleOpt('wholeWord')"
-            >ab</button>
-            <button
-              type="button"
-              class="so-tog"
-              :class="{ on: useRegex }"
-              title="正则表达式 (.*)"
-              :aria-pressed="useRegex"
-              @click="toggleOpt('useRegex')"
-            >.*</button>
-            <button
-              type="button"
-              class="so-tog"
-              :class="{ on: showMask }"
-              title="文件掩码"
-              :aria-pressed="showMask"
-              @click="toggleMask"
-            >≋</button>
-            <button
-              type="button"
-              class="so-mode-btn"
-              :class="{ on: mode === 'replace' }"
-              title="替换模式"
-              @click="toggleReplace"
-            >替换</button>
+            <AInput
+              unstyled
+              ref="inputRef"
+              v-model="query"
+              class="so-input"
+              :placeholder="placeholder"
+              spellcheck="false"
+              @keydown="onQueryKeydown"
+            />
+            <button v-if="query" type="button" class="so-clear" title="清空" @click="clearQuery">×</button>
+            <div v-if="isTextTab" class="so-toggles">
+              <button
+                type="button"
+                class="so-tog"
+                :class="{ on: caseSensitive }"
+                title="区分大小写 (Aa)"
+                :aria-pressed="caseSensitive"
+                @click="toggleOpt('caseSensitive')"
+              >Aa</button>
+              <button
+                type="button"
+                class="so-tog"
+                :class="{ on: wholeWord }"
+                title="全词匹配 (ab)"
+                :aria-pressed="wholeWord"
+                @click="toggleOpt('wholeWord')"
+              >ab</button>
+              <button
+                type="button"
+                class="so-tog"
+                :class="{ on: useRegex }"
+                title="正则表达式 (.*)"
+                :aria-pressed="useRegex"
+                @click="toggleOpt('useRegex')"
+              >.*</button>
+              <button
+                type="button"
+                class="so-tog"
+                :class="{ on: showMask }"
+                title="文件掩码"
+                :aria-pressed="showMask"
+                @click="toggleMask"
+              >≋</button>
+              <button
+                type="button"
+                class="so-mode-btn"
+                :class="{ on: mode === 'replace' }"
+                title="替换模式"
+                @click="toggleReplace"
+              >替换</button>
+            </div>
           </div>
         </div>
 
-        <div v-if="scope === 'workspace' && showMask" class="so-row">
+        <div v-if="isTextTab && showMask" class="so-row">
           <span class="so-row-label">掩码</span>
           <AInput unstyled v-model="fileMask" class="so-row-input" placeholder="如 *.ts,*.vue" spellcheck="false" />
         </div>
-        <div v-if="scope === 'workspace' && mode === 'replace'" class="so-row">
+        <div v-if="isTextTab && mode === 'replace'" class="so-row">
           <span class="so-row-label">替换为</span>
           <AInput
             unstyled
@@ -462,51 +610,75 @@ onBeforeUnmount(() => {
         <div class="so-sep" />
 
         <div ref="bodyRef" class="so-body">
-          <template v-if="scope === 'workspace'">
+          <template v-if="isTextTab">
             <div v-if="previewError" class="so-status error">{{ previewError }}</div>
             <ReplacePreview v-if="preview" :preview="preview" />
-            <div v-else-if="error" class="so-status error">{{ error }}</div>
             <div v-else-if="!query.trim()" class="so-empty">
               <div class="so-empty-orb"><Icon name="search" :size="20" /></div>
-              <div class="so-empty-title">输入关键词，搜索文件树里的代码内容</div>
+              <div class="so-empty-title">搜索文件名或文件内容</div>
               <div class="so-empty-hint">
-                支持 Aa 区分大小写 · ab 全词 · .* 正则 · ≋ 文件掩码<br>
-                左上角可切换范围：快速打开（文件·会话·命令）/ 文件树；文件内查找请直接在编辑器里按 Ctrl+F
+                支持 Aa 区分大小写 · ab 全词 · .* 正则 · ≋ 文件掩码（作用于内容搜索）<br>
+                左侧可切换要搜索的工作区；文件内查找请直接在编辑器里按 Ctrl+F
               </div>
             </div>
-            <div v-else-if="searching" class="so-status"><span class="so-spinner" />搜索中…</div>
-            <div v-else-if="result && result.total === 0" class="so-status">
-              没有找到匹配项 · 试试调整关键词或关闭选项
-            </div>
-            <SearchResults
-              v-else-if="result"
-              :result="result"
-              :expanded="expanded"
-              :selected="selected"
-              @toggle="onToggleGroup"
-              @select="selected = $event"
-              @open="openMatch"
-            />
+            <template v-else>
+              <div v-if="error" class="so-status error">{{ error }}</div>
+              <JumpResults
+                v-if="visibleJumpSections.length"
+                :sections="visibleJumpSections"
+                :selected="selected < navJump.length ? selected : -1"
+                @select="selected = $event"
+                @run="runJumpItem"
+              />
+              <template v-if="result && result.total > 0">
+                <div class="so-subhead">文本匹配</div>
+                <SearchResults
+                  :result="result"
+                  :expanded="expanded"
+                  :selected="selected >= navJump.length ? selected - navJump.length : -1"
+                  @toggle="onToggleGroup"
+                  @select="onTextSelect"
+                  @open="openMatch"
+                />
+              </template>
+              <div v-if="jumpLoading || searching" class="so-status"><span class="so-spinner" />搜索中…</div>
+              <div
+                v-else-if="!error && !visibleJumpSections.length && (!result || result.total === 0)"
+                class="so-status"
+              >没有匹配项 · 试试调整关键词或关闭选项</div>
+            </template>
           </template>
           <template v-else>
+            <div v-if="tab === 'all' && error" class="so-status error">{{ error }}</div>
             <JumpResults
-              v-if="jumpSections.length"
-              :sections="jumpSections"
-              :selected="selected"
+              v-if="visibleJumpSections.length"
+              :sections="visibleJumpSections"
+              :selected="selected < navJump.length ? selected : -1"
               @select="selected = $event"
               @run="runJumpItem"
             />
-            <div v-else-if="jumpLoading" class="so-status"><span class="so-spinner" />搜索中…</div>
-            <div v-else class="so-status">
-              {{ query.trim() ? "没有匹配的文件、会话或命令 · 换个关键词试试" : "暂无最近访问" }}
+            <template v-if="showTextSection && result">
+              <div class="so-subhead">文本匹配</div>
+              <SearchResults
+                :result="result"
+                :expanded="expanded"
+                :selected="selected >= navJump.length ? selected - navJump.length : -1"
+                @toggle="onToggleGroup"
+                @select="onTextSelect"
+                @open="openMatch"
+              />
+            </template>
+            <div v-if="jumpLoading || (tab === 'all' && searching)" class="so-status">
+              <span class="so-spinner" />搜索中…
             </div>
+            <div v-else-if="!hasJumpOrText" class="so-status">{{ emptyJumpText }}</div>
           </template>
         </div>
 
         <div class="so-foot">
           <span class="so-foot-count">{{ footerText }}</span>
           <button
-            v-if="scope === 'workspace' && preview"
+            v-if="isTextTab && preview"
             type="button"
             class="so-apply-btn"
             :disabled="applying || preview.files.length === 0"
@@ -554,28 +726,93 @@ onBeforeUnmount(() => {
   font-family: var(--aide-font-ui);
 }
 
-.so-head {
+.so-tabs {
   flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--aide-border-subtle);
+}
+
+.so-tab {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--aide-text-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--aide-ease-t), color var(--aide-ease-t);
+}
+
+.so-tab:hover:not(:disabled) {
+  background: var(--aide-surface-hover);
+  color: var(--aide-text-primary);
+}
+
+.so-tab.active {
+  color: var(--aide-text-primary);
+  font-weight: 600;
+}
+
+.so-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--aide-accent);
+}
+
+.so-tab:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.so-search-row {
+  flex: none;
+  padding: 10px 12px;
+}
+
+.so-searchbox {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--aide-border);
+  border-radius: var(--aide-radius-sm);
+  background: var(--aide-bg-deep);
+  transition: border-color var(--aide-ease-t), box-shadow var(--aide-ease-t);
 }
 
-.so-scope-wrap {
+.so-searchbox:focus-within {
+  border-color: var(--aide-focus-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aide-accent) 16%, transparent);
+}
+
+.so-ws-wrap {
   position: relative;
   flex: none;
 }
 
-.so-scope-chip {
+.so-ws-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--aide-border);
-  border-radius: var(--aide-radius-sm);
-  background: var(--aide-surface-default);
+  gap: 4px;
+  height: 26px;
+  max-width: 180px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--aide-text-secondary);
   font-family: inherit;
   font-size: 11.5px;
@@ -584,26 +821,41 @@ onBeforeUnmount(() => {
   transition: background var(--aide-ease-t), color var(--aide-ease-t);
 }
 
-.so-scope-chip:hover {
-  background: var(--aide-surface-hover);
+.so-ws-chip:hover,
+.so-ws-chip.open {
+  background: transparent;
   color: var(--aide-text-primary);
 }
 
+.so-ws-chip:hover .so-chev,
+.so-ws-chip.open .so-chev {
+  color: var(--aide-text-secondary);
+}
+
+.so-ws-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .so-chev {
+  flex: none;
   color: var(--aide-text-muted);
   transition: transform var(--aide-ease-t);
 }
 
-.so-scope-chip.open .so-chev {
+.so-ws-chip.open .so-chev {
   transform: rotate(180deg);
 }
 
-.so-scope-menu {
+.so-ws-menu {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   left: 0;
   z-index: 30;
-  width: 246px;
+  width: 290px;
+  max-height: 300px;
+  overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--aide-border-strong);
   border-radius: var(--aide-radius-md);
@@ -612,7 +864,7 @@ onBeforeUnmount(() => {
   backdrop-filter: var(--aide-surface-blur);
 }
 
-.so-scope-opt {
+.so-ws-opt {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -627,26 +879,43 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.so-scope-opt:hover:not(:disabled) {
+.so-ws-opt:hover:not(:disabled) {
   background: var(--aide-surface-hover);
 }
 
-.so-scope-opt.active {
+.so-ws-opt.active {
   background: var(--aide-accent-subtle);
 }
 
-.so-scope-opt:disabled {
+.so-ws-opt:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.so-scope-opt b {
+.so-ws-opt b {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--aide-text-primary);
   font-size: 12px;
   font-weight: 600;
+}
+
+.so-ws-opt > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+}
+
+.so-ws-badge {
+  padding: 0 5px;
+  border: 1px solid var(--aide-border-subtle);
+  border-radius: 999px;
+  background: var(--aide-surface-default);
+  color: var(--aide-text-muted);
+  font-size: 9.5px;
+  font-weight: 400;
 }
 
 .so-check {
@@ -656,12 +925,15 @@ onBeforeUnmount(() => {
   visibility: hidden;
 }
 
-.so-scope-opt.active .so-check {
+.so-ws-opt.active .so-check {
   visibility: visible;
 }
 
-.so-scope-opt > span {
-  font-size: 10.5px;
+.so-ws-empty {
+  padding: 10px;
+  color: var(--aide-text-muted);
+  font-size: 11px;
+  text-align: center;
 }
 
 .so-search-ico {
@@ -673,7 +945,7 @@ onBeforeUnmount(() => {
 .so-input {
   flex: 1;
   min-width: 0;
-  padding: 4px 0;
+  padding: 6px 0;
   background: none;
   border: none;
   outline: none;
@@ -765,13 +1037,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px 9px 46px;
+  padding: 0 12px 10px;
 }
 
 .so-row-label {
   flex: none;
   width: 46px;
-  margin-left: -40px;
   color: var(--aide-text-muted);
   font-size: 11px;
   text-align: right;
@@ -836,6 +1107,15 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   padding: 6px 6px 8px;
+}
+
+.so-subhead {
+  padding: 9px 10px 4px;
+  color: var(--aide-text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .so-status {

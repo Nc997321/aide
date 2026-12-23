@@ -156,7 +156,7 @@ export function useJumpSearch(deps: JumpSearchDeps) {
     const next: JumpSection[] = [];
     if (sessions.length) next.push({ title: "会话", items: sessions });
     if (files.length) next.push({ title: "文件", items: files });
-    if (commands.length) next.push({ title: "命令", items: commands });
+    if (commands.length) next.push({ title: "操作", items: commands });
     sections.value = next;
   }
 
