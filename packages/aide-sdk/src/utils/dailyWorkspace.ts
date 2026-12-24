@@ -60,13 +60,24 @@ export function dailyWorkspaceBind(): { wsKey: string; wsPath: string } | null {
 }
 
 /**
+ * 自动化任务的任务目录（`~/.aide/automations/<task-id>`）——无工作区任务的运行 cwd，
+ * 也是这类会话档案里记的 wsPath。它是实现细节，展示时不该露出 `aut_xxx`。
+ */
+export function isAutomationTaskDir(path: string): boolean {
+  const norm = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  return /(?:^|\/)\.aide\/automations\/aut_[^/]+$/i.test(norm);
+}
+
+/**
  * 工作区根路径给人看的名字：日常目录叫「日常」（它的文件夹名 `workspace` 是实现细节），
- * 其余取末段。日常目录被切成活动工作区时，标题栏 / 文件树切换器都经这里取名。
+ * 自动化任务目录叫「自动化」（`aut_xxx` 是实现细节），其余取末段。
+ * 日常目录被切成活动工作区时，标题栏 / 文件树切换器都经这里取名。
  * 未装载时退化为末段。
  */
 export function workspaceDisplayName(path: string): string {
   if (!path) return "";
   if (dailyPath && path === dailyPath) return "日常";
+  if (isAutomationTaskDir(path)) return "自动化";
   return path.split(/[\\/]/).filter(Boolean).pop() || path;
 }
 

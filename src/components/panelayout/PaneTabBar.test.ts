@@ -5,13 +5,14 @@ import PaneTabBar from "./PaneTabBar.vue";
 import { __resetPaneLayoutForTest, usePaneLayout } from "../../composables/usePaneLayout";
 import { useSessionWorkspaces } from "../../composables/useSessionWorkspaces";
 import { useSessionNames } from "../../composables/useSessionNames";
+import { useSessionState } from "../../composables/useSessionState";
 import { listGroups } from "../../composables/paneLayout/tree";
 
 function mountBar() {
   const group = listGroups(usePaneLayout().layout.root)[0];
   return mount(PaneTabBar, {
     props: { group, focused: true },
-    global: { directives: { tooltip: () => {} }, stubs: { AStatusDot: true } },
+    global: { directives: { tooltip: () => {} } },
   });
 }
 
@@ -19,6 +20,8 @@ beforeEach(() => {
   __resetPaneLayoutForTest();
   useSessionWorkspaces().clearAll();
   for (const k of Object.keys(useSessionNames().names)) useSessionNames().removeName(k);
+  useSessionState().removeSessionState("s-a");
+  useSessionState().removeSessionState("s-b");
 });
 
 describe("PaneTabBar 标签标题与归属", () => {
@@ -53,5 +56,18 @@ describe("PaneTabBar 标签标题与归属", () => {
     pl.setActiveTab(listGroups(pl.layout.root)[0].id, listGroups(pl.layout.root)[0].tabs[0].id);
     expect(w2.findAll(".pane-tab__ws").map((n) => n.text())).toEqual(["· aide", "· knowledge-server"]);
     w2.unmount();
+  });
+
+  it("会话 tab 用与会话行一致的状态流光（status-glow + tone-*），不再用状态点", () => {
+    const pl = usePaneLayout();
+    useSessionNames().setName("s-a", "跑着的会话");
+    pl.openSessionInNewTab("s-a");
+    useSessionState().setSessionState("s-a", "running");
+    const w = mountBar();
+    const tab = w.find(".pane-tab");
+    expect(tab.classes()).toContain("status-glow");
+    expect(tab.classes()).toContain("tone-running");
+    expect(w.find(".a-status-dot").exists()).toBe(false);
+    w.unmount();
   });
 });

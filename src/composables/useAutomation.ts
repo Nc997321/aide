@@ -200,6 +200,12 @@ export function shortTime(iso: string | null): string {
   return iso ? iso.replace("T", " ").slice(5, 16) : "";
 }
 
+/** 运行转录会话的展示名（tab / 会话头部）：与 Rust 侧写进 `<sid>.json` 的
+ *  `name`（scheduler.rs `task.name · startedAt[5..16]`）同一口径，别各写一种。 */
+export function automationRunLabel(taskName: string, startedAt: string): string {
+  return `${taskName} · ${shortTime(startedAt)}`;
+}
+
 export function formatDurationMs(ms: number | null): string {
   if (ms === null) return "";
   const s = Math.round(ms / 1000);

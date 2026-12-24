@@ -3,7 +3,6 @@ import { computed, ref } from "vue";
 import { useSessionState } from "../../composables/useSessionState";
 import { useSessionNames } from "../../composables/useSessionNames";
 import { usePaneLayout, tabWorkspaceOf } from "../../composables/usePaneLayout";
-import { AStatusDot } from "../../ui";
 import { isSessionTab, tabKind, type GroupNode, type TabItem } from "../../composables/paneLayout/tree";
 import type { MediumTabKind } from "../../composables/paneLayout/catalog";
 import { startTabDrag, endTabDrag } from "../../composables/paneDrag";
@@ -82,6 +81,11 @@ function tabLive(tab: TabItem): boolean {
   return !!tab.sessionId && (sessionState[tab.sessionId] ?? "stopped") !== "stopped";
 }
 
+/** 与会话行同一套状态流光（global.css 的 .status-glow + tone-*），不再另画状态点。 */
+function tabGlowClass(tab: TabItem): string {
+  return tab.sessionId ? `status-glow tone-${dotTone(tab.sessionId)}` : "";
+}
+
 function onContextMenu(e: MouseEvent, tab: TabItem) {
   e.preventDefault();
   emit("context", tab.id, e.clientX, e.clientY);
@@ -142,11 +146,14 @@ function onDragEndLocal() {
         v-for="tab in props.group.tabs"
         :key="tab.id"
         class="pane-tab"
-        :class="{
-          'pane-tab--active': tab.id === props.group.activeTabId,
-          'pane-tab--preview': tab.id === props.group.previewTabId,
-          'pane-tab--dragging': dragTabId === tab.id,
-        }"
+        :class="[
+          {
+            'pane-tab--active': tab.id === props.group.activeTabId,
+            'pane-tab--preview': tab.id === props.group.previewTabId,
+            'pane-tab--dragging': dragTabId === tab.id,
+          },
+          tabGlowClass(tab),
+        ]"
         draggable="true"
         @click="emit('select', tab.id)"
         @dblclick="emit('promote', tab.id)"
@@ -155,8 +162,7 @@ function onDragEndLocal() {
         @dragstart="onDragStartLocal($event, tab)"
         @dragend="onDragEndLocal"
       >
-        <AStatusDot v-if="tab.sessionId" :tone="dotTone(tab.sessionId)" />
-        <span v-else class="pane-tab__ico" aria-hidden="true" v-html="iconFor(tab)" />
+        <span v-if="!tab.sessionId" class="pane-tab__ico" aria-hidden="true" v-html="iconFor(tab)" />
         <span class="pane-tab__label" v-tooltip="label(tab)">{{ label(tab) }}</span>
         <span
           v-if="wsSuffix(tab)"
@@ -203,6 +209,7 @@ function onDragEndLocal() {
 .pane-tabs::-webkit-scrollbar { display: none; }
 
 .pane-tab {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;

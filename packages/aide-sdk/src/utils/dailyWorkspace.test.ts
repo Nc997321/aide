@@ -36,6 +36,14 @@ describe("dailyWorkspace", () => {
     expect(workspaceDisplayName("")).toBe("");
   });
 
+  it("workspaceDisplayName：自动化任务目录叫「自动化」，不露 aut_xxx", () => {
+    expect(workspaceDisplayName("C:\\Users\\<user>\\.aide\\automations\\aut_mxmr2abc")).toBe("自动化");
+    expect(workspaceDisplayName("/home/u/.aide/automations/aut_mxmr2abc/")).toBe("自动化");
+    // 只有任务目录这一个形态命中；普通项目路径不受影响
+    expect(workspaceDisplayName("C:/code/aut_thing")).toBe("aut_thing");
+    expect(workspaceDisplayName("C:/code/.aide/automations/notes")).toBe("notes");
+  });
+
   it("dailyWorkspaceBind 给出会话归属绑定（空白 tab / hero 落点用）", () => {
     expect(dailyWorkspaceBind()).toBeNull();
     setDailyWorkspace("C--cfg-workspace", "C:/cfg/workspace");

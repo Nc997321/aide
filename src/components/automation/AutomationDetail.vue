@@ -7,8 +7,10 @@ import {
   scheduleText,
   shortTime,
   formatDurationMs,
+  automationRunLabel,
 } from "../../composables/useAutomation";
 import { usePaneLayout } from "../../composables/usePaneLayout";
+import { useSessionNames } from "../../composables/useSessionNames";
 import { useModal } from "../../composables/useModal";
 import { useToast } from "../../composables/useToast";
 import { useTabOpeners } from "../../composables/useTabOpeners";
@@ -85,6 +87,10 @@ async function onDelete() {
 /** 打开某次运行的完整转录：关面板 → ChatPanel 开该 sessionId。 */
 function openTranscript(run: RunRecord) {
   if (!run.sessionId) return; // skipped 记录没有会话
+  // 自动化会话被 list_sessions 隐藏（tags=automation），名字注册表里没有它，
+  // tab 会退化成裸 id 前 8 位——按档案同一口径（任务名 · MM-DD HH:MM）补种。
+  const t = task.value;
+  if (t) useSessionNames().setName(run.sessionId, automationRunLabel(t.name, run.startedAt));
   openers.closeView("automation");
   paneLayout.openSessionInNewTab(run.sessionId);
 }

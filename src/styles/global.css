@@ -180,6 +180,54 @@ html, body, #app {
   .aide-wave-chunk { animation: none; }
 }
 
+/* ── 状态流光：会话行与会话 tab 共用的左缘 2px 竖条灯条 ──
+   原状态点（AStatusDot）的颜色/动效一比一搬来——绿 running / 蓝 waiting（回复
+   完成待输入，常亮）/ 黄 attention（权限等待，脉动）/ 红 warning（可恢复错误，
+   脉动）；stopped（dead）无流光。running 恒绿——旧「90s 无事件判 stalled 橙」
+   已撤（长工具调用误报，2026-09-11 用户定案）。优先级坍缩沿用 dotTone
+   （dead > warning > attention/running/waiting）。
+   容器需 position: relative；竖条上下缩进可用 --status-glow-inset 调（默认 6px）。 */
+.status-glow.tone-running::after,
+.status-glow.tone-waiting::after,
+.status-glow.tone-attention::after,
+.status-glow.tone-warning::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: var(--status-glow-inset, 6px);
+  bottom: var(--status-glow-inset, 6px);
+  width: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+}
+.status-glow.tone-running::after {
+  background: linear-gradient(180deg, transparent, var(--aide-success), transparent);
+  animation: status-glow-pulse 2s ease-in-out infinite;
+}
+.status-glow.tone-waiting::after {
+  background: linear-gradient(180deg, transparent, var(--aide-info), transparent);
+}
+.status-glow.tone-attention::after {
+  background: linear-gradient(180deg, transparent, var(--aide-warning), transparent);
+  animation: status-glow-pulse 2s ease-in-out infinite;
+}
+.status-glow.tone-warning::after {
+  background: linear-gradient(180deg, transparent, var(--aide-danger), transparent);
+  animation: status-glow-pulse 2s ease-in-out infinite;
+}
+@keyframes status-glow-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-glow.tone-running::after,
+  .status-glow.tone-attention::after,
+  .status-glow.tone-warning::after {
+    animation: none;
+    opacity: 0.85;
+  }
+}
+
 /* ── 旁白进行中的流光（「正在读 x.ts…」，见 components/narration） ──
    文字本身做渐变底 + background-clip:text，一道亮带从右往左扫。 */
 .aide-narr-live {

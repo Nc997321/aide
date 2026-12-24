@@ -78,7 +78,7 @@ const hiddenCount = computed(() => topSessions.value.length - visibleSessions.va
         v-for="s in nesting.rows(visibleSessions)"
         :key="s.id"
         class="session-row"
-        :class="[{ on: activeSessionId === s.id, 'session-row--child': s.child }, `tone-${s.child ? dotTone(s.id) : nesting.rowTone(s.id)}`]"
+        :class="[{ on: activeSessionId === s.id, 'session-row--child': s.child }, 'status-glow', `tone-${s.child ? dotTone(s.id) : nesting.rowTone(s.id)}`]"
         @click="emit('select', s.id)"
         @contextmenu.prevent="emit('contextmenu', { event: $event, sid: s.id })"
       >

@@ -792,7 +792,7 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
                 v-for="s in nesting.rows(visibleSessions(ws.key), !!searchQuery.trim())"
                 :key="s.id"
                 class="session-row"
-                :class="[{ on: props.activeSessionId === s.id, 'session-row--child': s.child }, `tone-${s.child ? dotTone(s.id) : nesting.rowTone(s.id)}`]"
+                :class="[{ on: props.activeSessionId === s.id, 'session-row--child': s.child }, 'status-glow', `tone-${s.child ? dotTone(s.id) : nesting.rowTone(s.id)}`]"
                 @click="selectSessionFromWorkspace(ws.key, s.id)"
                 @contextmenu.prevent="onSessionContextMenu($event, ws.key, s.id)"
               >
@@ -1023,42 +1023,8 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
   color: var(--aide-control-selected-text);
 }
 
-/* ── 状态流光：会话条目左缘 2px 竖条，原状态点（AStatusDot）的颜色/动效一比一搬来——
-   绿 running / 蓝 waiting（回复完成待输入，常亮）/ 黄 attention（权限等待，脉动）/
-   红 warning（可恢复错误，脉动）；stopped（dead）无流光。running 恒绿——旧「90s
-   无事件判 stalled 橙」已撤（长工具调用误报，2026-09-11 用户定案）。
-   优先级坍缩沿用 dotTone（dead > warning > attention/running/waiting）。 ── */
-.session-row.tone-running::after,
-.session-row.tone-waiting::after,
-.session-row.tone-attention::after,
-.session-row.tone-warning::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  border-radius: 1px;
-}
-.session-row.tone-running::after {
-  background: linear-gradient(180deg, transparent, var(--aide-success), transparent);
-  animation: session-glow-pulse 2s ease-in-out infinite;
-}
-.session-row.tone-waiting::after {
-  background: linear-gradient(180deg, transparent, var(--aide-info), transparent);
-}
-.session-row.tone-attention::after {
-  background: linear-gradient(180deg, transparent, var(--aide-warning), transparent);
-  animation: session-glow-pulse 2s ease-in-out infinite;
-}
-.session-row.tone-warning::after {
-  background: linear-gradient(180deg, transparent, var(--aide-danger), transparent);
-  animation: session-glow-pulse 2s ease-in-out infinite;
-}
-@keyframes session-glow-pulse {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 1; }
-}
+/* ── 状态流光（左缘 2px 竖条）：规则已提到 global.css 的 .status-glow，
+   会话行与会话 tab 共用同一套颜色/动效（原 AStatusDot 的语义一比一保留）── */
 
 /* ── 会话行进出场 / 补位动画（TransitionGroup session-anim）──
    删除 = 乐观本地移除：行淡出+左滑+高度收拢，兄弟行平滑上移补位，
