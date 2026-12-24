@@ -3,7 +3,7 @@
  * 新会话页下方「打开」卡片（spec 2026-12-16 §3.1）：
  *   - 终端 = 用户目录；页面 = 当前标签组；文件树 = 最近打开的工作区（写明目标）；
  *   - 不放「变更」卡片（没有会话就没有变更）；
- *   - 没有最近会话 / 日常模式：文件树卡片直接不显示（用户拍板：结构简单优先）。
+ *   - 没有最近会话 / 纯聊天模式：文件树卡片直接不显示（纯聊天无工作区；日常有日常目录）。
  */
 import { computed } from "vue";
 import type { ChatMode } from "../modes";
@@ -14,7 +14,7 @@ const emit = defineEmits<{ open: [kind: "terminal" | "page" | "files"] }>();
 
 const pl = usePaneLayout();
 const recent = computed(() => pl.recentWorkspace.value);
-const showFiles = computed(() => props.mode !== "daily" && !!recent.value);
+const showFiles = computed(() => props.mode !== "chat" && !!recent.value);
 </script>
 
 <template>

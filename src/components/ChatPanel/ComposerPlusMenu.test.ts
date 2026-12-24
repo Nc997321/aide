@@ -107,7 +107,7 @@ describe("ComposerPlusMenu · 打开分组（标签与浏览器融合）", () =>
     w.unmount();
   });
 
-  it("无工作区（日常）时隐藏文件树、Git 与需要工作区的应用入口，终端/页面/变更仍在", async () => {
+  it("无工作区（纯聊天）时隐藏文件树、Git 与需要工作区的应用入口，终端/页面/变更仍在", async () => {
     useApps().apps.value = [tasksApp];
     const w = open({ canOpen: true, workspaceAvailable: false });
     await w.find(".cplus").trigger("click");

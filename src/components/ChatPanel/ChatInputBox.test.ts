@@ -598,6 +598,13 @@ describe("纯聊天输入", () => {
     expect(mocks.readFileContent).not.toHaveBeenCalledWith(path);
     expect(opts.mentions.resolved[0].path).toBe(path);
   });
+
+  it("＋ 菜单的工作区能力：纯聊天隐藏文件树/Git，日常保留", () => {
+    const chat = mountBox({ mode: "chat" });
+    expect(chat.findComponent({ name: "ComposerPlusMenu" }).props("workspaceAvailable")).toBe(false);
+    const daily = mountBox({ mode: "daily" });
+    expect(daily.findComponent({ name: "ComposerPlusMenu" }).props("workspaceAvailable")).toBe(true);
+  });
 });
 
 describe("粘贴/拖入的结构化芯片通道", () => {

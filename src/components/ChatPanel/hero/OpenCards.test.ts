@@ -31,10 +31,16 @@ describe("OpenCards 新会话页三张卡片", () => {
     expect(w.findAll(".open-card").map((c) => c.attributes("data-kind"))).toEqual(["terminal", "page"]);
   });
 
-  it("日常模式：即使有最近工作区也不显示文件树卡片", () => {
+  it("纯聊天模式：即使有最近工作区也不显示文件树卡片", () => {
+    recent.value = { wsKey: "k", wsPath: "C:/aide", label: "aide" };
+    const w = mount(OpenCards, { props: { mode: "chat" } });
+    expect(w.findAll(".open-card").map((c) => c.attributes("data-kind"))).toEqual(["terminal", "page"]);
+  });
+
+  it("日常模式：有最近工作区时显示文件树卡片（日常目录也是工作区）", () => {
     recent.value = { wsKey: "k", wsPath: "C:/aide", label: "aide" };
     const w = mount(OpenCards, { props: { mode: "daily" } });
-    expect(w.findAll(".open-card").map((c) => c.attributes("data-kind"))).toEqual(["terminal", "page"]);
+    expect(w.findAll(".open-card").map((c) => c.attributes("data-kind"))).toEqual(["terminal", "page", "files"]);
   });
 
   it("点卡片 emit open", async () => {

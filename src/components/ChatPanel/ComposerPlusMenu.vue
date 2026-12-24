@@ -19,7 +19,7 @@ const props = defineProps<{
   subsession?: { running: number; max: number } | null;
   /** 已有会话才显示「打开」分组（终端/页面/文件树/变更/Git/应用入口）；新会话页只留输入三项 */
   canOpen?: boolean;
-  /** 当前上下文是否有工作区（日常/无工作区时隐藏文件树与 Git） */
+  /** 当前上下文是否有工作区（纯聊天/无工作区时隐藏文件树与 Git；日常有日常目录，不隐藏） */
   workspaceAvailable?: boolean;
 }>();
 const emit = defineEmits<{ pick: [action: PlusAction] }>();

@@ -1744,7 +1744,7 @@ const { actions: quickActions } = useQuickActions();
       <!-- 单行输入（2026-10-16）：[＋] 文本 [发送] 一行横排（模型 / 权限 / 用量在下方状态行），
            文本随内容撑高（useAutoGrow），两侧控件贴底（align-items:flex-end）。 -->
       <div class="composer-row">
-        <ComposerPlusMenu :chat-only="props.mode === 'chat'" :can-open="!!props.sessionId" :workspace-available="props.mode !== 'daily'" :subsession="props.mode === 'chat' ? null : (props.subsession ?? null)" @pick="onPlusAction" />
+        <ComposerPlusMenu :chat-only="props.mode === 'chat'" :can-open="!!props.sessionId" :workspace-available="props.mode !== 'chat'" :subsession="props.mode === 'chat' ? null : (props.subsession ?? null)" @pick="onPlusAction" />
         <input
           ref="filePickerEl"
           type="file"
