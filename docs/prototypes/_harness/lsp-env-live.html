@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>语言环境入口 · 界面预览</title>
+    <style>
+      body { margin: 0; background: var(--aide-bg-base); color: var(--aide-text-primary); }
+      main { padding: 28px; display: flex; flex-direction: column; gap: 22px; max-width: 760px; }
+      h1 { font-size: 14px; margin: 0 0 4px; }
+      p { font-size: 12px; color: var(--aide-text-muted); margin: 0 0 10px; }
+      .fake-fw { background: var(--aide-bg-raised); border: 1px solid var(--aide-border); border-radius: 9px; }
+      .fw-header { height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 10px; font-size: 12px; }
+      .fw-title { font-weight: 600; }
+      .fw-path { color: var(--aide-text-muted); font-size: 11px; margin-left: auto; }
+      .fake-tree { width: 320px; background: var(--aide-bg-base); border: 1px solid var(--aide-border); border-radius: 9px; overflow: hidden; }
+      .path-bar { display: flex; align-items: center; gap: 2px; padding: 8px 12px; background: var(--aide-bg-deep); border-bottom: 1px solid var(--aide-surface-default); }
+      .ws-trigger { display: inline-flex; align-items: center; gap: 6px; flex: 1; font-size: 12px; color: var(--aide-text-secondary); }
+      .eye { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--aide-text-muted); }
+      .tree-body { height: 200px; padding: 8px; font-size: 12px; color: var(--aide-text-muted); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <h1>打开文件的头部：语言标签变成状态点</h1>
+        <p>点开只看这一门语言（就绪 / 索引中 / 未安装 / 已休眠 / 未开启）。</p>
+        <div class="fake-fw"><div class="fw-header" id="fw-header">
+          <span class="fw-title">usePaneLayout.ts</span>
+          <span class="fw-path">src\composables\usePaneLayout.ts</span>
+        </div></div>
+      </div>
+      <div>
+        <h1>文件树顶部：工作区「语言环境」小入口</h1>
+        <p>点开是工作区级面板：状态 + 总开关 + 安装；路径覆盖与排除目录收在「高级…」。</p>
+        <div class="fake-tree">
+          <div class="path-bar" id="path-bar">
+            <span class="ws-trigger">📁 aide · main</span>
+            <span class="eye">👁</span>
+          </div>
+          <div class="tree-body">文件树…</div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="./lsp-env-live.ts"></script>
+  </body>
+</html>

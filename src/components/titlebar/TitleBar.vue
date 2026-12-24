@@ -3,7 +3,6 @@ import { ref, onMounted } from "vue";
 import WindowControls from "./WindowControls.vue";
 import SidebarToggle from "./SidebarToggle.vue";
 import NotificationBell from "./NotificationBell.vue";
-import LspIndicator from "./LspIndicator.vue";
 import AppProcessIndicator from "./AppProcessIndicator.vue";
 import ProviderSwitcher from "./ProviderSwitcher.vue";
 import Icon from "../Icon.vue";
@@ -38,12 +37,6 @@ defineEmits<{
   "open-settings-providers": [];
 }>();
 
-// LspIndicator 程序化展开：App.vue 预防式 JDK 提示「去配置 JDK」→ 领到这里。
-const lspIndicatorRef = ref<InstanceType<typeof LspIndicator> | null>(null);
-function openLspPanel() {
-  lspIndicatorRef.value?.openPanel();
-}
-defineExpose({ openLspPanel });
 </script>
 
 <template>
@@ -97,7 +90,6 @@ defineExpose({ openLspPanel });
     <div class="titlebar-right">
       <NotificationBell />
       <AppProcessIndicator :workspace-root="workspaceRoot" />
-      <LspIndicator ref="lspIndicatorRef" :workspace-root="workspaceRoot" />
       <WindowControls v-if="isWindows()" />
     </div>
   </div>

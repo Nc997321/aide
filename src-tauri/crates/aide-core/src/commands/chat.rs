@@ -245,10 +245,10 @@ fn attach_flag(cmd: &mut serde_json::Value, key: &str, on: bool) {
     }
 }
 
-/// 该工作区配得上 LSP 的语言（sidecar 据此决定挂不挂 aide-lsp 工具）。
+/// 该工作区配得上 LSP 的语言（sidecar 据此决定预热与 grep 顺带作答）。
 ///
 /// 探测要遍历工作区（有界，但仍是文件系统 IO）——放 `spawn_blocking`，不占 tokio worker；
-/// JoinError → 空表（退化成「不挂 LSP 工具」，与「探不到语言」走同一条路径）。
+/// JoinError → 空表（退化成「不预热、不附注」）。
 async fn lsp_languages_for_send(core: &std::sync::Arc<crate::Core>, workspace_root: &str) -> Vec<String> {
     let core = core.clone();
     let root = workspace_root.to_string();
@@ -384,7 +384,6 @@ pub(crate) async fn dispatch_send(core: Arc<Core>, a: SendMessageArgs, extra: Se
     let runtime_mgr = &core.runtime;
     let workspace_state = core.workspace.clone();
     let settings_service = core.settings.clone();
-    // lsp_languages_for_path 需要资源端口解析捆绑 server（registry::resolve）。
     let app = core.clone();
     // 转录在作用域隔离根的会话（自动化运行）：续写必须回到那个根，见 adopt_scoped_session。
     // 须在 session_cwd 之前——它可能先给存量会话补上 wsPath。
@@ -521,20 +520,17 @@ pub(crate) async fn dispatch_send(core: Arc<Core>, a: SendMessageArgs, extra: Se
     if let Some(root) = &scoped_config_root {
         cmd["config_dir"] = json!(root.to_string_lossy());
     }
-    // 该工作区配得上 LSP 的语言：空数组则 sidecar 不挂 aide-lsp 工具
-    // （挂载条件与 trusted 并列，见 lspTools.ts 的四档闸门）。
-    // 探不到语言的工作区连 settings 都不必读，故这个调用很便宜。
-    // 远程工作区（WSL / SSH）在目标机上探测（语言服务器也跑在那里），见 lsp_languages_for_send。
     timer.mark("build");
-    cmd["lsp_languages"] = if profile == crate::session_store::SessionProfile::Chat {
+    // 工作区 LSP 开关（默认关）：用户主动开启后才预热、才做 grep 顺带作答。
+    // 关着时不算语言列表——那一步要遍历目录 + 解析 server（实测 ~650ms），默认路径不该付。
+    let lsp_enabled = crate::commands::workspace::lsp_switch_on(&cwd_str);
+    cmd["lsp_enabled"] = json!(lsp_enabled);
+    cmd["lsp_languages"] = if profile == crate::session_store::SessionProfile::Chat || !lsp_enabled {
         json!([])
     } else {
         json!(lsp_languages_for_send(&app, &cwd_str).await)
     };
     timer.mark("lsp_langs");
-    // 本工作区的 LSP 开关：sidecar 据此决定预热 / 作废就绪记录（工具照挂，关时 Host 回 disabled）。
-    // 把关仍在 ensure_server——这里只是让 sidecar 少发注定被拒的预热。
-    cmd["lsp_enabled"] = json!(crate::commands::workspace::lsp_switch_on(&cwd_str));
 
     // Attach the permission policy snapshot so the sidecar's PreToolUse hook can
     // enforce it on the first query. Best-effort: if the snapshot build fails the

@@ -623,7 +623,7 @@ watch(
   }
 );
 
-// ── LSP 开关变化（先开文件后开 LSP / LspIndicator 关 LSP）：reconfigure cmLsp，
+// ── LSP 开关变化（先开文件后开 LSP / 文件树「语言环境」开关关 LSP）：reconfigure cmLsp，
 // 触发 LspTracker 构造→didOpen / destroy→didClose。不加此 watch，cmLsp 以
 // createEditor 时的 enabled 固化，后开的 LSP 不会 didOpen 已开文件，server 没有
 // 该文档，lspDefinition/lspCompletion 一律返空（bug4 真因）。

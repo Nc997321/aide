@@ -14,7 +14,7 @@ import { narrate } from "@aide/sdk/utils/narration";
 import NarrationIcon from "./narration/NarrationIcon.vue";
 import FileTypeIcon from "./FileTypeIcon.vue";
 import NarrationText from "./narration/NarrationText.vue";
-import { readRangeLabel } from "@aide/sdk/utils/lspRelay";
+import { readRangeLabel } from "@aide/sdk/utils/readRange";
 import { truncatedLabel } from "@/utils/messageBytes";
 import { parseToolDenial } from "@aide/sdk/utils/toolDenial";
 import { useFileResolver } from "@/composables/useFileResolver";
@@ -167,16 +167,6 @@ const iconState = computed(() =>
   props.block.isPending ? "run" : denial.value ? "deny" : props.block.isError ? "err" : "",
 );
 
-/** F 方案（Read 接力显示）：接力徽章（绿=沿 LSP 坐标区间读 / 黄=LSP 已给定位
- *  却整文件读，判定来自 utils/lspRelay.ts，结论已随块标注）。被拒的 Read 不显示
- *  ——「未接力」谈不上，拒绝态由 denial 徽章独自承担。 */
-const relayPill = computed(() => {
-  if (props.block.name !== "Read" || !props.block.lspRelay || denial.value) return null;
-  return props.block.lspRelay === "hit"
-    ? { cls: "relay-pill--hit", text: "✓ LSP 接力", tip: "读取区间 = 上一个 LSP 调用给出的位置" }
-    : { cls: "relay-pill--miss", text: "⚠ 未接力 · 整文件读", tip: "LSP 已在该文件上给出定位，这次却整文件读进上下文" };
-});
-
 /** Read 的行号区间文案（offset 1-based、limit 行数）。仅 Read 显示，其它工具与
  *  @mention 合成卡（整文件引用，无 range 即无 offset/limit）自然为 null；
  *  选区引用（@path:12-48）由 mention→Read 映射补上 offset/limit，因此也显示。 */
@@ -226,17 +216,11 @@ const readRange = computed(() =>
         v-tooltip="'命令仍在后台运行——点击打开后台任务面板看实时输出'"
         @click.stop="emit('open-bg-dock', bgTask.id)"
       >● 后台运行中</span>
-      <!-- F 方案（Read 接力显示）：接力徽章 + 行号区间。仅 Read 有此元素，
-           整文件 @mention 合成卡（无 offset/limit）与其它工具自然不显示；
-           选区引用（@path:12-48）带 offset/limit，照常显示行区间。 -->
-      <span v-if="block.name === 'Read' && (relayPill || (readRange && !asLine))" class="ti-relay">
-        <span
-          v-if="relayPill"
-          :class="['relay-pill', relayPill.cls]"
-          v-tooltip="relayPill.tip"
-        >{{ relayPill.text }}</span>
+      <!-- Read 的行号区间。仅 Read 有此元素，整文件 @mention 合成卡与其它工具自然
+           不显示；选区引用（@path:12-48）带 offset/limit，照常显示行区间。 -->
+      <span v-if="block.name === 'Read' && readRange && !asLine" class="ti-relay">
         <!-- 工具行的旁白里已经带了行号区间，只有卡片外观需要单独显示 -->
-        <span v-if="readRange && !asLine" class="ti-range">{{ readRange }}</span>
+        <span class="ti-range">{{ readRange }}</span>
       </span>
       <!-- @目录 引用卡：右侧「目录」药丸（真 Read 恒缺省）。目录与文件在头行一眼可分。 -->
       <span v-if="block.isDir" class="ti-dirpill">

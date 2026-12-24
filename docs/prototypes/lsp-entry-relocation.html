@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>语言环境入口改版原型</title>
+<style>
+  /* 布局：说明条 + 一个 Aide 窗口模拟。窗口内 = 标题栏 / 左栏 / 主区（文件窗 + 右窄栏）。
+     三个场景切换：① 打开文件 · 语言状态 ② 文件树 · 工作区语言环境 ③ 设置页 · 配置与 JDK */
+  :root {
+    --bg-deep:#141218; --bg-base:#1a1820; --bg-raised:#221f29; --bg-overlay:rgba(12,10,16,.72);
+    --surface-default:#292631; --surface-hover:#322e3c; --surface-active:#3d3848;
+    --text-primary:#ece5db; --text-secondary:#b3aa9c; --text-muted:#7d7568; --text-on-accent:#241d15;
+    --accent:#d9ab78; --accent-hover:#e6bd8e; --accent-subtle:rgba(217,171,120,.13);
+    --success:#8bc48a; --warning:#e8c374; --danger:#e87070; --info:#7eb8d8;
+    --border:rgba(255,214,160,.09); --border-subtle:rgba(255,214,160,.045); --border-strong:rgba(255,220,175,.16);
+    --shadow-md:0 6px 20px rgba(0,0,0,.34),0 1px 4px rgba(0,0,0,.22);
+    --shadow-lg:0 18px 56px rgba(0,0,0,.5),0 4px 14px rgba(0,0,0,.3);
+    --radius-sm:6px; --radius-md:9px; --radius-lg:13px;
+    --ease:.16s cubic-bezier(.2,.8,.2,1);
+    --font-body:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+    --font-mono:"Cascadia Code","SF Mono",Consolas,"Noto Sans Mono CJK SC",monospace;
+    color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body {
+    background:var(--bg-deep); color:var(--text-primary); font-family:var(--font-body);
+    font-size:13px; line-height:1.55; min-height:100vh; padding:20px 20px 40px;
+    display:flex; flex-direction:column; align-items:center; gap:14px;
+  }
+  button { font:inherit; color:inherit; background:none; border:none; padding:0; cursor:pointer; }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+  code { font-family:var(--font-mono); font-size:12px; }
+
+  /* ── 说明条 ── */
+  .note-bar { width:min(1080px,100%); }
+  .note-bar h1 { font-size:16px; font-weight:600; margin:0 0 4px; }
+  .note-bar p { margin:0; color:var(--text-secondary); font-size:12.5px; }
+  .note-bar b { color:var(--text-primary); font-weight:600; }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
+  .controls .lbl { font-size:11.5px; color:var(--text-muted); margin-right:2px; }
+  .seg { display:inline-flex; background:var(--surface-default); border:1px solid var(--border); border-radius:999px; padding:2px; gap:2px; }
+  .seg button { font-size:11.5px; color:var(--text-secondary); padding:4px 11px; border-radius:999px; transition:background var(--ease), color var(--ease); }
+  .seg button:hover { color:var(--text-primary); }
+  .seg button.on { background:var(--surface-active); color:var(--text-primary); }
+
+  /* ── 窗口模拟 ── */
+  .app-frame {
+    width:min(1080px,100%); height:660px; border-radius:12px; overflow:hidden;
+    border:1px solid var(--border); box-shadow:var(--shadow-lg);
+    display:flex; flex-direction:column; position:relative; background:var(--bg-base);
+  }
+  .titlebar {
+    height:42px; flex-shrink:0; background:var(--bg-deep); display:flex; align-items:center;
+    gap:10px; padding:0 0 0 14px; position:relative;
+  }
+  .tb-left { display:flex; align-items:center; gap:8px; min-width:0; }
+  .host-badge { font-size:11px; color:var(--text-secondary); background:var(--surface-default); border:1px solid var(--border); border-radius:999px; padding:2px 9px; }
+  .tb-search {
+    position:absolute; left:50%; transform:translateX(-50%); width:300px; height:26px;
+    background:var(--surface-default); border:1px solid var(--border); border-radius:999px;
+    display:flex; align-items:center; gap:7px; padding:0 10px; color:var(--text-muted); font-size:11.5px;
+  }
+  .tb-search kbd { margin-left:auto; font-family:var(--font-mono); font-size:10px; color:var(--text-muted); }
+  .tb-right { margin-left:auto; display:flex; align-items:center; gap:12px; padding-right:12px; color:var(--text-secondary); }
+  .tb-ico { position:relative; display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:6px; color:var(--text-secondary); }
+  .tb-ico:hover { background:var(--surface-hover); }
+  .tb-dot { position:absolute; top:1px; right:0; width:6px; height:6px; border-radius:50%; background:var(--info); }
+  .tb-proc { font-size:11px; color:var(--text-secondary); display:inline-flex; align-items:center; gap:5px; }
+  .tb-proc i { width:6px; height:6px; border-radius:50%; background:var(--success); display:inline-block; }
+  .win-ctrls { display:flex; gap:14px; color:var(--text-muted); font-size:12px; padding:0 4px; }
+  .tb-removed-hint { font-size:10.5px; color:var(--text-muted); border:1px dashed var(--border-strong); border-radius:999px; padding:1px 8px; }
+
+  .app-body { flex:1; display:flex; min-height:0; }
+  /* 左侧栏 */
+  .sidebar { width:212px; flex-shrink:0; background:var(--bg-deep); border-right:1px solid var(--border-subtle); padding:10px 8px; display:flex; flex-direction:column; gap:10px; }
+  .brand { display:flex; align-items:baseline; gap:6px; padding:2px 6px; }
+  .brand b { font-size:14px; letter-spacing:.02em; }
+  .brand span { font-size:10px; color:var(--text-muted); }
+  .side-label { font-size:10.5px; color:var(--text-muted); padding:0 6px; }
+  .ws-item { display:flex; align-items:center; gap:7px; padding:5px 8px; border-radius:7px; font-size:12.5px; color:var(--text-secondary); }
+  .ws-item.on { background:var(--surface-default); color:var(--text-primary); }
+  .ws-item .fld { color:var(--accent); }
+  .ws-item .cnt { margin-left:auto; font-size:10.5px; color:var(--text-muted); }
+  .sess { font-size:12px; color:var(--text-muted); padding:3px 8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sess.on { color:var(--text-secondary); background:var(--surface-default); border-radius:6px; }
+
+  /* 主区：中间内容 + 右窄栏 */
+  .main { flex:1; min-width:0; display:flex; background:var(--bg-base); position:relative; }
+  .center { flex:1; min-width:0; position:relative; padding:10px 12px; display:flex; flex-direction:column; gap:10px; }
+  .narrow { width:272px; flex-shrink:0; border-left:1px solid var(--border-subtle); background:var(--bg-base); display:flex; flex-direction:column; }
+
+  /* 文件窗 */
+  .filewin { flex:1; min-height:0; background:var(--bg-raised); border:1px solid var(--border); border-radius:9px; display:flex; flex-direction:column; overflow:hidden; }
+  .fw-header { height:36px; flex-shrink:0; display:flex; align-items:center; gap:9px; padding:0 10px; border-bottom:1px solid var(--border-subtle); font-size:12px; }
+  .fw-title { font-weight:600; color:var(--text-primary); }
+  .fw-lang-chip {
+    display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 8px;
+    background:var(--surface-default); border:1px solid var(--border); border-radius:999px;
+    font-size:11px; color:var(--text-secondary); transition:background var(--ease), border-color var(--ease);
+  }
+  .fw-lang-chip:hover { background:var(--surface-hover); }
+  .fw-lang-chip[aria-expanded="true"] { border-color:var(--border-strong); background:var(--surface-active); color:var(--text-primary); }
+  .fw-lang-chip .lang-code { font-family:var(--font-mono); font-size:10.5px; letter-spacing:.02em; }
+  .st-dot { width:6px; height:6px; border-radius:50%; flex-shrink:0; background:var(--text-muted); }
+  .st-dot.ok { background:var(--success); }
+  .st-dot.indexing { background:var(--warning); }
+  .st-dot.missing { background:var(--danger); }
+  .st-dot.sleeping { background:transparent; border:1.5px solid var(--text-muted); width:7px; height:7px; }
+  .st-dot.idle { background:var(--text-muted); }
+  .fw-path { color:var(--text-muted); font-size:11px; margin-left:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fw-ico { width:24px; height:24px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:var(--text-muted); flex-shrink:0; }
+  .fw-ico:hover { background:var(--surface-hover); color:var(--text-primary); }
+  .fw-body { flex:1; overflow:auto; padding:10px 0; font-family:var(--font-mono); font-size:12px; line-height:1.7; color:var(--text-secondary); }
+  .ln { display:flex; gap:12px; padding:0 14px; white-space:pre; }
+  .ln .no { width:20px; text-align:right; color:var(--text-muted); flex-shrink:0; user-select:none; }
+  .ln.hl { background:var(--accent-subtle); }
+  .tok-k { color:#b09bc8; } .tok-f { color:#e8a87c; } .tok-s { color:var(--success); } .tok-c { color:var(--text-muted); }
+  .editor-foot { border-top:1px solid var(--border-subtle); padding:5px 12px; font-size:10.5px; color:var(--text-muted); display:flex; gap:12px; }
+  .editor-foot .right { margin-left:auto; }
+
+  /* 文件树窄栏 */
+  .path-bar { height:34px; flex-shrink:0; display:flex; align-items:center; gap:4px; padding:0 8px; border-bottom:1px solid var(--border-subtle); }
+  .ws-trigger { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--text-primary); padding:3px 6px; border-radius:6px; min-width:0; }
+  .ws-trigger:hover { background:var(--surface-default); }
+  .ws-trigger .branch { font-size:10.5px; color:var(--text-muted); font-family:var(--font-mono); }
+  .bar-ico { width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; border-radius:6px; color:var(--text-muted); flex-shrink:0; }
+  .bar-ico:hover { background:var(--surface-hover); color:var(--text-primary); }
+  .bar-ico.on { background:var(--accent-subtle); color:var(--accent); }
+  .bar-ico .st-dot { position:absolute; }
+  .tree { flex:1; overflow:auto; padding:6px 4px; font-size:12px; }
+  .trow { display:flex; align-items:center; gap:6px; padding:3px 8px; border-radius:5px; color:var(--text-secondary); white-space:nowrap; }
+  .trow:hover { background:var(--surface-default); }
+  .trow.sel { background:var(--surface-active); color:var(--text-primary); }
+  .trow .dir { color:var(--accent); opacity:.85; }
+  .trow.depth1 { padding-left:20px; } .trow.depth2 { padding-left:34px; }
+  .trow .gits { margin-left:auto; font-family:var(--font-mono); font-size:10.5px; color:var(--warning); }
+
+  /* 浮层通用 */
+  .pop {
+    position:absolute; z-index:20; background:var(--bg-raised); border:1px solid var(--border-strong);
+    border-radius:11px; box-shadow:var(--shadow-lg); display:none; overflow:hidden;
+  }
+  .pop.open { display:block; }
+  .pop-anchor { position:relative; display:inline-flex; }
+
+  /* ── 场景①：语言状态小浮层（文件头语言标签点开） ── */
+  .lang-pop { width:330px; top:46px; left:120px; }
+  .lp-head { padding:12px 14px 10px; display:flex; align-items:flex-start; gap:9px; }
+  .lp-title { font-size:13px; font-weight:600; color:var(--text-primary); line-height:1.35; }
+  .lp-sub { font-size:11px; color:var(--text-muted); margin-top:2px; font-family:var(--font-mono); }
+  .lp-state { margin-left:auto; font-size:11px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; padding-top:2px; }
+  .lp-state.ok { color:var(--success); } .lp-state.indexing { color:var(--warning); }
+  .lp-state.missing { color:var(--danger); } .lp-state.sleeping, .lp-state.idle { color:var(--text-muted); }
+  .lp-body { padding:0 14px 12px; display:flex; flex-direction:column; gap:10px; }
+  .lp-meta { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:11.5px; color:var(--text-secondary); }
+  .lp-meta .k { color:var(--text-muted); }
+  .lp-path { font-family:var(--font-mono); font-size:11px; color:var(--text-secondary); background:var(--surface-default); border:1px solid var(--border-subtle); border-radius:6px; padding:5px 8px; word-break:break-all; }
+  .lp-row { display:flex; align-items:center; gap:8px; }
+  .lp-row .grow { flex:1; min-width:0; }
+  .progress { height:4px; border-radius:999px; background:var(--surface-default); overflow:hidden; }
+  .progress i { display:block; height:100%; width:42%; background:var(--accent); border-radius:999px; }
+  .lp-note { font-size:11px; color:var(--text-muted); }
+  .lp-err { font-size:11px; color:var(--danger); background:rgba(232,112,112,.08); border:1px solid rgba(232,112,112,.22); border-radius:6px; padding:6px 8px; line-height:1.5; }
+  .lp-foot { border-top:1px solid var(--border-subtle); padding:8px 14px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .link-btn { font-size:11.5px; color:var(--accent); }
+  .link-btn:hover { color:var(--accent-hover); text-decoration:underline; }
+  .btn {
+    font-size:12px; padding:5px 11px; border-radius:7px; border:1px solid var(--border);
+    background:var(--surface-default); color:var(--text-primary); transition:background var(--ease);
+  }
+  .btn:hover { background:var(--surface-hover); }
+  .btn.primary { background:linear-gradient(180deg,#e6bd8e,#cf9c66); color:var(--text-on-accent); border-color:transparent; font-weight:600; }
+  .btn.primary:hover { filter:brightness(1.05); }
+  .btn.sm { font-size:11px; padding:3px 8px; border-radius:6px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+
+  /* ── 场景②：工作区语言环境面板（文件树入口） ── */
+  .ws-pop { width:392px; top:42px; right:10px; }
+  .wp-head { padding:11px 14px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border-subtle); }
+  .wp-title { font-size:13px; font-weight:600; }
+  .wp-scope { font-size:10.5px; color:var(--text-muted); font-family:var(--font-mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .toggle { margin-left:auto; display:inline-flex; align-items:center; gap:7px; font-size:11px; color:var(--text-secondary); cursor:pointer; flex-shrink:0; }
+  .toggle input { position:absolute; opacity:0; pointer-events:none; }
+  .toggle-track { width:30px; height:17px; border-radius:999px; background:var(--surface-active); position:relative; transition:background var(--ease); }
+  .toggle-track::after { content:""; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:var(--text-secondary); transition:transform var(--ease), background var(--ease); }
+  .toggle.on .toggle-track { background:var(--accent); }
+  .toggle.on .toggle-track::after { transform:translateX(13px); background:var(--bg-deep); }
+  .wp-body { padding:10px 14px 12px; display:flex; flex-direction:column; gap:12px; max-height:340px; overflow:auto; }
+  .lang-block { border:1px solid var(--border-subtle); border-radius:8px; padding:9px 10px; display:flex; flex-direction:column; gap:7px; }
+  .lr { display:flex; align-items:center; gap:7px; font-size:12px; }
+  .lr .lname { font-weight:600; color:var(--text-primary); white-space:nowrap; }
+  .lr .lserver { color:var(--text-muted); font-family:var(--font-mono); font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .lr .lstat { margin-left:auto; font-size:11px; white-space:nowrap; }
+  .lr .lstat.ok { color:var(--success); } .lr .lstat.indexing { color:var(--warning); } .lr .lstat.missing { color:var(--danger); } .lr .lstat.sleeping { color:var(--text-muted); }
+  .lr .lmem { font-size:10.5px; color:var(--text-muted); font-variant-numeric:tabular-nums; white-space:nowrap; flex-shrink:0; }
+  .lr2 { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-muted); }
+  .lr2 .sleep { white-space:nowrap; }
+  .lr2 .path { font-family:var(--font-mono); font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
+  .pack-cta { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-secondary); }
+  .wp-divider { height:1px; background:var(--border-subtle); }
+  .section-label { font-size:11px; color:var(--text-muted); margin-bottom:6px; }
+  .excl-list { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+  .excl-chip { display:inline-flex; align-items:center; gap:5px; font-family:var(--font-mono); font-size:10.5px; background:var(--surface-default); border:1px solid var(--border-subtle); border-radius:5px; padding:2px 6px; color:var(--text-secondary); }
+  .excl-chip button { color:var(--text-muted); } .excl-chip button:hover { color:var(--danger); }
+  .wp-foot { border-top:1px solid var(--border-subtle); padding:9px 14px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .wp-foot .hint { font-size:11px; color:var(--text-muted); }
+  .moved-note { font-size:11px; color:var(--text-muted); padding:2px 14px 10px; }
+  .moved-note b { color:var(--text-secondary); font-weight:500; }
+
+  /* ── 场景③：设置页 ── */
+  .settings-mock { flex:1; min-height:0; background:var(--bg-raised); border:1px solid var(--border); border-radius:9px; display:flex; overflow:hidden; display:none; }
+  .settings-mock.open { display:flex; }
+  .set-nav { width:158px; flex-shrink:0; border-right:1px solid var(--border-subtle); padding:12px 8px; display:flex; flex-direction:column; gap:2px; background:var(--bg-deep); }
+  .set-nav .n { font-size:12px; color:var(--text-secondary); padding:5px 9px; border-radius:6px; }
+  .set-nav .n.on { background:var(--surface-default); color:var(--text-primary); }
+  .set-body { flex:1; overflow:auto; padding:16px 20px 24px; display:flex; flex-direction:column; gap:18px; }
+  .set-body h2 { font-size:14px; margin:0; font-weight:600; }
+  .set-desc { font-size:11.5px; color:var(--text-muted); margin-top:3px; }
+  .set-section { border:1px solid var(--border-subtle); border-radius:9px; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+  .set-row { display:flex; align-items:center; gap:10px; font-size:12px; }
+  .set-row .grow { flex:1; min-width:0; }
+  .set-row .name { font-weight:600; }
+  .set-row .sub { font-size:11px; color:var(--text-muted); }
+  .set-input { display:flex; gap:6px; align-items:center; }
+  .set-input .box { flex:1; min-width:0; height:26px; border-radius:6px; background:var(--surface-default); border:1px solid var(--border); padding:0 8px; display:flex; align-items:center; font-family:var(--font-mono); font-size:11px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .inline-tag { font-size:10.5px; color:var(--text-muted); border:1px solid var(--border); border-radius:5px; padding:0 5px; margin-left:6px; }
+  .jdk-note { font-size:11.5px; color:var(--text-secondary); background:var(--accent-subtle); border:1px solid var(--border-strong); border-radius:8px; padding:8px 10px; line-height:1.6; }
+
+  .adv-toggle { display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--text-secondary); padding:1px 0; }
+  .adv-toggle:hover { color:var(--text-primary); }
+  .adv-toggle svg { transition:transform var(--ease); }
+  .adv-toggle[aria-expanded="true"] svg { transform:rotate(90deg); }
+  .adv-body { display:flex; flex-direction:column; gap:6px; padding-top:8px; }
+  .hide { display:none !important; }
+  .legend { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:8px; font-size:11.5px; color:var(--text-muted); }
+  .legend .item { display:inline-flex; align-items:center; gap:6px; }
+  .legend .st-dot { margin-right:1px; }
+  @media (max-width:900px) {
+    .app-frame { height:auto; min-height:620px; }
+    .sidebar { display:none; }
+    .narrow { width:220px; }
+    .tb-search { display:none; }
+  }
+</style>
+</head>
+<body>
+  <div class="note-bar">
+    <h1>语言环境入口改版原型</h1>
+    <p><b>标题栏不再放 LSP 徽章。</b>状态跟着代码走（打开文件的头部语言标签）；工作区语言环境回到文件树顶部的小入口，日常只留状态 + 开关 + 安装，路径覆盖/排除目录收进「高级…」；设置页不放语言服务器，只接 Java 工作区 JDK。</p>
+    <div class="controls">
+      <span class="lbl">场景</span>
+      <div class="seg" id="scene-seg">
+        <button data-scene="1" class="on">① 打开文件 · 语言状态</button>
+        <button data-scene="2">② 文件树 · 工作区语言环境</button>
+        <button data-scene="3">③ 设置页 · JDK 落点</button>
+      </div>
+      <span class="lbl" id="state-lbl">语言状态示例</span>
+      <div class="seg" id="state-seg">
+        <button data-state="ok" class="on">就绪</button>
+        <button data-state="indexing">索引中</button>
+        <button data-state="missing">未安装</button>
+        <button data-state="sleeping">已休眠</button>
+      </div>
+    </div>
+    <div class="legend">
+      <span class="item"><span class="st-dot ok"></span>就绪（可跳转 / 补全）</span>
+      <span class="item"><span class="st-dot indexing"></span>索引中（空结果不代表没有）</span>
+      <span class="item"><span class="st-dot missing"></span>未安装 / 启动失败</span>
+      <span class="item"><span class="st-dot sleeping"></span>已休眠（下次打开文件自动唤醒）</span>
+    </div>
+  </div>
+
+  <div class="app-frame" id="app">
+    <!-- 标题栏：只留窗口/Host 全局的东西，不再有 LSP 徽章 -->
+    <div class="titlebar">
+      <div class="tb-left">
+        <button class="host-badge">本机 ▾</button>
+        <span class="tb-removed-hint">原「TS ✓ · Rust ✓」徽章已移除</span>
+      </div>
+      <div class="tb-search">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <span>搜索代码、文件、会话或命令...</span>
+        <kbd>Ctrl+P</kbd>
+      </div>
+      <div class="tb-right">
+        <button class="tb-ico" title="通知">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+          <span class="tb-dot"></span>
+        </button>
+        <span class="tb-proc"><i></i>运行中 1</span>
+        <span class="win-ctrls"><span>—</span><span>▢</span><span>✕</span></span>
+      </div>
+    </div>
+
+    <div class="app-body">
+      <!-- 左栏 -->
+      <div class="sidebar">
+        <div class="brand"><b>Aide</b><span>v2.6.0</span></div>
+        <div>
+          <div class="side-label">工作区</div>
+          <div class="ws-item on"><svg class="fld" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>aide<span class="cnt">12</span></div>
+          <div class="ws-item"><svg class="fld" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>po-api<span class="cnt">3</span></div>
+          <div class="ws-item"><svg class="fld" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>日常<span class="cnt">—</span></div>
+        </div>
+        <div>
+          <div class="side-label">会话</div>
+          <div class="sess on">语言环境入口改版讨论</div>
+          <div class="sess">自动化 tab 显示优化</div>
+          <div class="sess">窄标签列宽度落盘</div>
+        </div>
+      </div>
+
+      <div class="main">
+        <div class="center">
+          <!-- 打开的文件（场景①） -->
+          <div class="filewin" id="filewin">
+            <div class="fw-header">
+              <span class="fw-title" id="fw-title">usePaneLayout.ts</span>
+              <span class="pop-anchor">
+                <button class="fw-lang-chip" id="lang-chip" aria-expanded="true">
+                  <span class="lang-code" id="chip-code">TS</span>
+                  <span class="st-dot ok" id="chip-dot"></span>
+                  <span id="chip-text">就绪</span>
+                  <svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M0.5 0.5L4 4L7.5 0.5"/></svg>
+                </button>
+              </span>
+              <span class="fw-path">src\composables\usePaneLayout.ts</span>
+              <button class="fw-ico" title="在文件树中定位">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+              </button>
+              <button class="fw-ico" title="关闭">✕</button>
+            </div>
+            <div class="fw-body">
+              <div class="ln"><span class="no">115</span><span><span class="tok-c">/** 标签页 / 窄栏标签 / 会话 → 右栏标签的归属查询。 */</span></span></div>
+              <div class="ln"><span class="no">116</span><span><span class="tok-k">export function</span> <span class="tok-f">groupWorkspaceOf</span>(key: <span class="tok-s">string</span>) {</span></div>
+              <div class="ln hl"><span class="no">117</span><span>  <span class="tok-k">const</span> group = findGroup(layout.root, key);</span></div>
+              <div class="ln"><span class="no">118</span><span>  <span class="tok-k">if</span> (!group) <span class="tok-k">return</span> <span class="tok-k">null</span>;</span></div>
+              <div class="ln"><span class="no">119</span><span>  <span class="tok-k">return</span> group.tabs.<span class="tok-f">find</span>((t) =&gt; t.wsKey === key) ?? <span class="tok-k">null</span>;</span></div>
+              <div class="ln"><span class="no">120</span><span>}</span></div>
+              <div class="ln"><span class="no">121</span><span></span></div>
+              <div class="ln"><span class="no">122</span><span><span class="tok-k">export function</span> <span class="tok-f">addMediumTab</span>(g: Group, tab: Tab) {</span></div>
+              <div class="ln"><span class="no">123</span><span>  g.tabs.<span class="tok-f">push</span>(tab);</span></div>
+              <div class="ln"><span class="no">124</span><span>  g.activeTabId = tab.id;</span></div>
+              <div class="ln"><span class="no">125</span><span>}</span></div>
+            </div>
+            <div class="editor-foot">
+              <span>TypeScript · UTF-8</span><span>行 117，列 12</span>
+              <span class="right">LSP 状态只在这里看：点语言标签</span>
+            </div>
+          </div>
+
+          <!-- 设置页（场景③） -->
+          <div class="settings-mock" id="settings-mock">
+            <div class="set-nav">
+              <div class="n">通用</div>
+              <div class="n">供应商</div>
+              <div class="n">外观</div>
+              <div class="n on">Java / 运行</div>
+              <div class="n">快捷键</div>
+            </div>
+            <div class="set-body">
+              <div>
+                <h2>Java / 运行</h2>
+                <div class="set-desc">JDK 不再藏在语言环境面板里——它是给运行配置启动进程用的。</div>
+              </div>
+              <div class="set-section">
+                <div class="set-row">
+                  <div class="grow"><div class="name">本工作区 JDK</div><div class="sub">本工作区所有运行配置共享，启动时注入 JAVA_HOME（系统全局不变）。</div></div>
+                  <div class="set-input" style="width:190px"><div class="box">corretto-17 · 17.0.9</div></div>
+                </div>
+                <div class="set-row">
+                  <div class="grow"><div class="name">JDK 注册表（机器级）</div><div class="sub">扫描 / 手动添加 / 移除。工作区 JDK 从这里选。</div></div>
+                  <button class="btn sm">扫描本机 JDK</button>
+                </div>
+                <div class="excl-list" style="margin-bottom:0">
+                  <span class="excl-chip">corretto-17 · 17.0.9 <button title="移除">×</button></span>
+                  <span class="excl-chip">graalvm-21 · 21.0.2 <button title="移除">×</button></span>
+                </div>
+              </div>
+              <div class="jdk-note">设置页里已经没有「语言环境」了：语言服务器在文件树右上角的小入口里（状态 + 开关 + 安装），配一次就不看的路径/排除目录收在那里的「高级…」。</div>
+            </div>
+          </div>
+
+          <!-- 场景①：语言状态小浮层 -->
+          <div class="pop lang-pop open" id="lang-pop">
+            <div class="lp-head">
+              <div>
+                <div class="lp-title" id="lp-title">TypeScript / JavaScript</div>
+                <div class="lp-sub" id="lp-sub">typescript-language-server 5.3.0</div>
+              </div>
+              <span class="lp-state ok" id="lp-state"><span class="st-dot ok"></span>就绪</span>
+            </div>
+            <div class="lp-body" id="lp-body-ok">
+              <div class="lp-meta">
+                <span><span class="k">内存</span> 942 MB</span>
+                <span><span class="k">休眠</span> 29 分钟后</span>
+              </div>
+              <div class="lp-path">C:\Users\<user>\AppData\Local\Programs\typescript-language-server\bin\typescript-language-server</div>
+            </div>
+            <div class="lp-body hide" id="lp-body-indexing">
+              <div class="progress"><i></i></div>
+              <div class="lp-note">正在建索引（42%）——此时跳转/补全可能为空，空不代表没有；通常 20–70 秒。</div>
+              <div class="lp-meta">
+                <span><span class="k">内存</span> 1.1 GB</span>
+              </div>
+            </div>
+            <div class="lp-body hide" id="lp-body-missing">
+              <div class="lp-err">未找到 typescript-language-server。可一键安装语言包，或在文件树「语言环境」里手动指定路径。</div>
+              <div class="lp-row">
+                <button class="btn primary sm">一键安装 TS 语言包</button>
+                <span class="lp-note">装到当前窗口连着的机器</span>
+              </div>
+              <div class="lp-row"><span class="lp-note">或</span><button class="link-btn">手动指定路径…</button></div>
+            </div>
+            <div class="lp-body hide" id="lp-body-sleeping">
+              <div class="lp-meta">
+                <span><span class="k">内存</span> 已释放</span>
+                <span><span class="k">原因</span> 30 分钟无请求</span>
+              </div>
+              <div class="lp-note">下次打开 TS 文件或跳转时自动唤醒。</div>
+            </div>
+            <div class="lp-foot">
+              <span class="lp-note">只显示这一门语言 · 改路径在文件树「语言环境 › 高级」</span>
+              <button class="link-btn" data-goto-scene="2">工作区语言环境 →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右窄栏：文件树 -->
+        <div class="narrow">
+          <div class="path-bar">
+            <button class="ws-trigger">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--accent)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              aide <span class="branch">main</span>
+            </button>
+            <span style="margin-left:auto"></span>
+            <!-- 新入口：工作区级语言环境（小图标 + 状态点） -->
+            <span class="pop-anchor">
+              <button class="bar-ico on" id="tree-lsp-btn" title="语言环境（本工作区）" aria-expanded="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="18" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>
+              </button>
+            </span>
+            <button class="bar-ico" title="隐藏/显示隐藏文件">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <div class="tree">
+            <div class="trow"><span class="dir">▾</span><svg class="dir" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>src</div>
+            <div class="trow depth1"><span class="dir">▾</span>composables</div>
+            <div class="trow depth2 sel">usePaneLayout.ts<span class="gits">M</span></div>
+            <div class="trow depth2">useSessionState.ts</div>
+            <div class="trow depth2">useUpdate.ts<span class="gits">M</span></div>
+            <div class="trow depth1"><span class="dir">▸</span>components</div>
+            <div class="trow depth1"><span class="dir">▸</span>composables</div>
+            <div class="trow"><span class="dir">▸</span>packages</div>
+            <div class="trow"><span class="dir">▾</span>src-tauri</div>
+            <div class="trow depth1"><span class="dir">▸</span>crates</div>
+            <div class="trow depth1">Cargo.toml</div>
+            <div class="trow"><span class="dir">▸</span>docs</div>
+            <div class="trow">package.json</div>
+            <div class="trow">vite.config.ts</div>
+          </div>
+        </div>
+
+        <!-- 场景②：工作区语言环境面板（文件树入口点开） -->
+        <div class="pop ws-pop open" id="ws-pop">
+          <div class="wp-head">
+            <div style="min-width:0">
+              <div class="wp-title">语言环境</div>
+              <div class="wp-scope">C:\Users\<user>\IdeaProjects\aide</div>
+            </div>
+            <label class="toggle on" title="本工作区总开关（默认关）">
+              <input type="checkbox" checked /><span class="toggle-track"></span>
+            </label>
+          </div>
+          <div class="wp-body">
+            <div class="lang-block">
+              <div class="lr">
+                <span class="st-dot ok"></span>
+                <span class="lname">TypeScript / JavaScript</span>
+                <span class="lserver">typescript-language-server</span>
+                <span class="lstat ok">就绪</span>
+                <span class="lmem">942 MB</span>
+              </div>
+              <div class="lr2">
+                <span class="sleep">29 分钟后休眠</span>
+                <span class="path">C:\Users\<user>\AppData\Local\Programs\typescript-language-server</span>
+                <button class="link-btn">更改…</button>
+              </div>
+            </div>
+            <div class="lang-block">
+              <div class="lr">
+                <span class="st-dot ok"></span>
+                <span class="lname">Rust</span>
+                <span class="lserver">rust-analyzer</span>
+                <span class="lstat ok">就绪</span>
+                <span class="lmem">5.3 GB</span>
+              </div>
+              <div class="lr2">
+                <span class="sleep">29 分钟后休眠</span>
+                <span class="path">C:\Users\<user>\.cargo\bin\rust-analyzer.exe</span>
+                <button class="link-btn">更改…</button>
+              </div>
+            </div>
+            <div class="pack-cta">
+              <span class="lp-note">缺其它语言？</span>
+              <button class="link-btn">在 Aide 市场安装语言服务器 →</button>
+            </div>
+
+            <!-- 高级：平时收起；启动失败时自动展开到对应语言 -->
+            <div class="wp-divider"></div>
+            <button class="adv-toggle" id="adv-toggle" aria-expanded="false">
+              <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 1l3 3-3 3"/></svg>
+              高级：手动指定路径、排除目录
+            </button>
+            <div class="adv-body hide" id="adv-body">
+              <div class="section-label">TypeScript / JavaScript 的 server</div>
+              <div class="set-input">
+                <div class="box">C:\Users\<user>\AppData\Local\Programs\typescript-language-server</div>
+                <button class="btn sm">更改…</button>
+              </div>
+              <div class="section-label" style="margin-top:8px">排除目录（不发给 LSP）</div>
+              <div class="excl-list">
+                <span class="excl-chip">dist <button title="移除">×</button></span>
+                <span class="excl-chip">node_modules <button title="移除">×</button></span>
+              </div>
+              <button class="btn sm">浏览工作空间目录…</button>
+            </div>
+          </div>
+          <div class="wp-foot">
+            <span class="hint">开关默认关；开着才起进程、grep 顺带作答也随之生效</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let scene = 1;
+
+  function renderScene() {
+    document.querySelectorAll("#scene-seg button").forEach((b) => b.classList.toggle("on", Number(b.dataset.scene) === scene));
+    $("filewin").classList.toggle("hide", scene === 3);
+    $("settings-mock").classList.toggle("open", scene === 3);
+    $("lang-pop").classList.toggle("open", scene === 1);
+    $("ws-pop").classList.toggle("open", scene === 2);
+    $("lang-chip").setAttribute("aria-expanded", scene === 1 ? "true" : "false");
+    $("tree-lsp-btn").classList.toggle("on", scene === 2);
+    $("tree-lsp-btn").setAttribute("aria-expanded", scene === 2 ? "true" : "false");
+    $("state-lbl").style.display = scene === 1 ? "" : "none";
+    $("state-seg").style.display = scene === 1 ? "" : "none";
+  }
+
+  const STATES = {
+    ok: { text: "就绪", cls: "ok" },
+    indexing: { text: "索引中… 42%", cls: "indexing" },
+    missing: { text: "未安装", cls: "missing" },
+    sleeping: { text: "已休眠", cls: "sleeping" },
+  };
+  let state = "ok";
+  function renderState() {
+    const s = STATES[state];
+    $("chip-dot").className = "st-dot " + s.cls;
+    $("chip-text").textContent = s.text;
+    document.querySelectorAll("#state-seg button").forEach((b) => b.classList.toggle("on", b.dataset.state === state));
+    const lpState = $("lp-state");
+    lpState.className = "lp-state " + s.cls;
+    lpState.innerHTML = `<span class="st-dot ${s.cls}"></span>${s.text}`;
+    ["ok", "indexing", "missing", "sleeping"].forEach((k) => $("lp-body-" + k).classList.toggle("hide", k !== state));
+  }
+
+  document.querySelectorAll("#scene-seg button").forEach((b) =>
+    b.addEventListener("click", () => { scene = Number(b.dataset.scene); renderScene(); }),
+  );
+  document.querySelectorAll("#state-seg button").forEach((b) =>
+    b.addEventListener("click", () => { state = b.dataset.state; renderState(); }),
+  );
+  document.querySelectorAll("[data-goto-scene]").forEach((b) =>
+    b.addEventListener("click", () => { scene = Number(b.dataset.gotoScene); renderScene(); }),
+  );
+  $("adv-toggle").addEventListener("click", () => {
+    const body = $("adv-body");
+    const open = body.classList.toggle("hide") === false;
+    $("adv-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  $("lang-chip").addEventListener("click", () => { scene = scene === 1 ? 2 : 1; renderScene(); });
+  $("tree-lsp-btn").addEventListener("click", () => { scene = scene === 2 ? 1 : 2; renderScene(); });
+
+  // ?scene=2&state=missing 便于直接截图确认
+  const q = new URLSearchParams(location.search);
+  if (q.get("scene")) scene = Number(q.get("scene")) || 1;
+  if (q.get("state") && STATES[q.get("state")]) state = q.get("state");
+  renderScene();
+  renderState();
+</script>
+</body>
+</html>

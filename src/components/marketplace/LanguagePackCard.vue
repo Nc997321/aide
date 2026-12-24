@@ -6,7 +6,7 @@ import { installGuideFor } from "../../lspInstallGuide";
 
 /**
  * 插件市场「语言服务器」分类的一张卡：一键把语言服务器装到当前窗口连着的 Host。
- * 装 / 卸 / 更新都走 useLanguagePacks（与标题栏「语言环境」面板共用一份状态）。
+ * 装 / 卸 / 更新都走 useLanguagePacks（与文件树顶部「语言环境」面板共用一份状态）。
  */
 const props = defineProps<{
   pack: LanguagePack;

@@ -27,8 +27,6 @@ function deps(over: Partial<Parameters<typeof prepareQueryContext>[0]> = {}) {
   return {
     cwd: dir,
     trusted: false,
-    // 默认无 LSP 语言 = aide-lsp 不挂载（与生产默认一致：主进程不给就为空）。
-    lspLanguages: [],
     processEnv: {} as NodeJS.ProcessEnv,
     sessionEnv: {},
     emit: () => {},
@@ -44,7 +42,7 @@ describe("prepareQueryContext", () => {
     writeFileSync(join(dir, "CLAUDE.md"), "PROJECT-SECRET");
     const fail = () => { throw new Error("纯聊天不应装配 hooks"); };
     const ctx = await prepareQueryContext(deps({
-      trusted: true, sessionProfile: "chat", lspLanguages: ["typescript"],
+      trusted: true, sessionProfile: "chat",
       processEnv: { CLAUDE_CONFIG_DIR: dir },
       session: { makePolicyHook: fail, makeStopEffortHook: fail, makeModelSwitchGuard: fail },
     }));

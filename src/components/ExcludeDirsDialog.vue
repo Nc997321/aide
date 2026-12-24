@@ -17,7 +17,7 @@ const emit = defineEmits<{
 const selected = ref<string | string[]>([]);
 const error = ref("");
 
-// 每次打开清空（用户重新勾选，确认后由 LspIndicator 合并去重进 localExcludes）
+// 每次打开清空（用户重新勾选，确认后由 WorkspaceLanguageEnv 合并去重进 localExcludes）
 watch(() => props.visible, (v) => {
   if (v) {
     selected.value = [];

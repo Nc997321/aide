@@ -1045,16 +1045,14 @@ export class SessionWorker {
     if (cmd.output_style !== undefined) this.outputStyle = normalizeOutputStyle(cmd.output_style);
     // 首条 send 携带的策略快照在 query 起来前落地——PreToolUse hook 首次评估就能用。
     if (cmd.permission_policy) this.applyPermissionPolicy(cmd.permission_policy);
-    // 语言服务器预热：**每条 send** 按本工作区开关同步（会话开始 / 中途打开 / 休眠后再用都覆盖），
-    // 冷启动（实测 46–73s）落在模型思考期间，而不是 agent 第一次真查询时。fire-and-forget。
-    // 开关缺省（btw / 自动化等不下发的通道）按开处理：Host 的 ensure_server 才是把关处。
+    // 语言服务器预热：**每条 send** 按本工作区开关同步。开关默认关（由用户主动开启），
+    // 开着才预热——grep 顺带作答只在这之后（isLspWarm）才生效。fire-and-forget。
     syncLspWarmth(
       cmd.cwd ?? this.cwd ?? "",
-      this.sessionProfile !== "chat" && cmd.lsp_enabled !== false,
+      this.sessionProfile !== "chat" && cmd.lsp_enabled === true,
       (cmd.lsp_languages ?? []).length > 0,
       (e) => this.emit(e),
     );
-
     if (this.stopped) return;
 
     // 图片附件入口校验（同步——下面的同步前缀里发生着会话标题、权限模式等副作用）。
@@ -1115,7 +1113,6 @@ export class SessionWorker {
       this.startLoop(
         cmd.cwd ?? this.cwd,
         cmd.trusted !== false,
-        cmd.lsp_languages ?? [],
       );
       this.markTurnHead(this.directSend(cmd, images), cmd.prompt, cmd.display);
       this.turnActive = true;
@@ -1154,7 +1151,6 @@ export class SessionWorker {
   async startLoop(
     cwd?: string,
     trusted = true,
-    lspLanguages: string[] = [],
   ): Promise<void> {
     // 本循环最后 spawn 的 query（代际守卫用，见 finally）。
     let loopQuery: Awaited<ReturnType<typeof query>> | null = null;
@@ -1191,7 +1187,6 @@ export class SessionWorker {
             // read_memory 的工程根，现取：协作范围（普通目录不自动纳入记忆上下文）
             // + 本轮用户消息里圈选的文档所关联的工作区（随最新一条消息整表替换，见 KbScopeStore）。
             memoryRoots: () => [...new Set([...this.collaborationDirs, ...this.kbScopes.linkedRoots()])],
-            lspLanguages,
             processEnv: process.env,
             sessionEnv: sessionEnvOf(process.env, this.envOverrides),
             emit: (e) => this.emit(e),
@@ -1246,10 +1241,7 @@ export class SessionWorker {
                 cwdWorker: this.cwd,
                 // 账本在 spawn 时落地（中途 @ 的走 applyFlagSettings，见 applyAttachedDirs）
                 additionalDirs: this.additionalDirs,
-                // 与上面 prepareQueryContext 收的是同一个值：LSP 总闸的两处消费者
-                // （aide-lsp 挂载 / 内置 LSP 插件退役）必须同源，见 lspGate.ts。
-                lspLanguages,
-                  },
+              },
               branch: {
                 sessionProfile: this.sessionProfile,
                 conversationMode: this.conversationMode,

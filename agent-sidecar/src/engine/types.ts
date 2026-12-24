@@ -645,11 +645,11 @@ export type SidecarCommand =
       // 加载项目 CLAUDE.md / .aide/claude/ / .mcp.json；false = 受限模式，
       // startLoop 据此跳过项目级自动配置。省略时 sidecar 按信任处理。
       trusted?: boolean;
-      /** 该工作区配得上 LSP 的语言（主进程 lsp_languages_for_path 算好下发）。
-       *  空数组 = 不挂 aide-lsp 工具（见 extensions/lspTools.ts 的四档闸门）。 */
+      /** 该工作区配得上 LSP 的语言（主进程 lsp_languages_for_path 算好下发；开关关着时为 []）。
+       *  空数组 = 没得预热（grep 顺带作答也不会有答案）。 */
       lsp_languages?: string[];
-      /** 本工作区的 LSP 开关（Host `lsp_switch_on`）。false = 用户关了：不预热、就绪作废，
-       *  工具仍挂载、查询由 Host 回 `disabled` 后走文本兜底。省略 = 按开处理（Host 仍把关）。 */
+      /** 本工作区的 LSP 开关（Host `lsp_switch_on`，默认关）。只有 true（用户主动开启）才预热；
+       *  false / 省略 = 不预热、就绪作废，grep 顺带作答不生效。 */
       lsp_enabled?: boolean;
       // 本会话是子会话：父会话 id（Host 派发时带）。据此不挂子会话工具（深度 1），
       // message_stop 带 result 供 Host 组回报。

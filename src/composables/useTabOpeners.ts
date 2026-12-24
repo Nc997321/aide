@@ -22,6 +22,7 @@ import { tabLabelOf } from "../utils/browser";
 import { genSessionId } from "./workbenchTerminalState";
 import { useCallHierarchy } from "./useCallHierarchy";
 import { useFileTreeReveal } from "./useFileTreeReveal";
+import { useLanguageEnvReveal } from "./useLanguageEnvReveal";
 import { useAppDialog } from "./useAppDialog";
 
 export type SessionOpenAction =
@@ -327,6 +328,14 @@ function revealInFileTree(filePath: string) {
   useFileTreeReveal().requestFileTreeReveal(ws.wsPath, filePath);
 }
 
+/** 打开某工作区的「语言环境」面板：确保文件树窄标签在前台，并让它里面的入口自动展开。 */
+function openWorkspaceLanguageEnv(wsPath: string) {
+  if (!wsPath) return;
+  const ws = workspaceRefFromPath(wsPath);
+  openNarrowWorkspace("files", ws);
+  useLanguageEnvReveal().requestOpen(ws.wsPath);
+}
+
 /** 快捷键 Ctrl+1/2/3… 打开/聚焦对应窄标签（变更跟随当前激活会话；其余跟当前工作区上下文）。 */
 function openNarrowShortcut(kind: NarrowTabKind) {
   if (kind === "changes") {
@@ -412,6 +421,7 @@ export function useTabOpeners() {
     openCallHierarchyNarrow,
     openChangesForSession,
     revealInFileTree,
+    openWorkspaceLanguageEnv,
     openNarrowShortcut,
     openPageFocused,
     openTerminalForFocused,

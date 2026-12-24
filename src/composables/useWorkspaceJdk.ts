@@ -9,7 +9,7 @@ import { api } from "../api";
  * 读写都按工作区路径走（后端 path_to_key 归一），不用 useWorkspaces.activeKey
  * （那是 SDK 目录名编码，点号被替换成横杠，与 path_to_key 保留点号的形态对不上）。
  *
- * 消费方：LspIndicator「本工作区 JDK」选择器（setJdk）、项目任务应用（只读
+ * 消费方：设置 › Java / 运行 的「本工作区 JDK」选择器（JdkSettings，setJdk）、项目任务应用（只读
  * 展示，经 AppPanel 的 tasks.context）、useRunProcess 启动注入（jdkHome → env.JAVA_HOME）。
  * 驱动方：App.vue 在工作区切换编排点调 loadFor（与 loadRunConfigs 同点）。
  */

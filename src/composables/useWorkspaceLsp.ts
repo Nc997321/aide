@@ -4,8 +4,7 @@ import { useLsp } from "./useLsp";
 import { useNotifications } from "./useNotifications";
 
 /** 工作区 LSP 设置前端侧：开关 + 排除目录。权威值在后端 state JSON。
- *  workspaceRoot 用 getter 传入——工作区切换时 enabled/excludes 自动刷新
- * （标题栏 LSP 面板常驻，不同于设置面板每次打开重建）。 */
+ *  workspaceRoot 用 getter 传入——工作区切换时 enabled/excludes 自动刷新。 */
 export function useWorkspaceLsp(getWorkspaceRoot: () => string) {
   const { enableLsp, disableLsp, isLspOn, refreshLspSwitch, lspEnabledWorkspaces } = useLsp();
   const enabled: Ref<boolean> = ref(isLspOn(getWorkspaceRoot()));

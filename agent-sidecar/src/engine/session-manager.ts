@@ -1,3 +1,4 @@
+import { resolveLspResult } from "../extensions/lspClient.js";
 import { prepareInputDocuments } from "../extensions/inputDocuments.js";
 import type {
   AskSideQuestionResult,
@@ -9,7 +10,6 @@ import { SessionWorker } from "./session-worker.js";
 import { summarizeHandoff } from "../desktop/handoff.js";
 import { closeTerminalSuggestions, suggestTerminalCommand } from "../desktop/terminalSuggestion.js";
 import { analyzeProjectTasks } from "../desktop/projectTasks.js";
-import { resolveLspResult } from "../extensions/lspClient.js";
 import { resolveBrowserResult } from "../extensions/browserClient.js";
 import { resolveComputerResult } from "../extensions/computer/client.js";
 import { resolveSubsessionResult } from "../extensions/subsessions.js";

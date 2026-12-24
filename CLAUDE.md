@@ -9,7 +9,7 @@
 
 ## 已删除，不许复活
 
-桌面网关 v2（`src-tauri/src/remote/`，2026-10-01）· codegraph 代码索引（2026-10-01，要找回用 tag `codegraph-final`；agent 导航只走 aide-lsp + grep 顺带作答 hook）· 远程工作区「逐命令转发 + UNC 路径翻译」（2026-09-30）· headless HTTP/SSE 宿主（2026-09-30）· 配对码路由、`settings.remote.relayUrl`。
+桌面网关 v2（`src-tauri/src/remote/`，2026-10-01）· codegraph 代码索引（2026-10-01，要找回用 tag `codegraph-final`；agent 导航走 grep）· 远程工作区「逐命令转发 + UNC 路径翻译」（2026-09-30）· headless HTTP/SSE 宿主（2026-09-30）· 配对码路由、`settings.remote.relayUrl`。
 
 ## @aide/sdk：能力单一事实源
 
@@ -53,7 +53,7 @@ Java/jdtls 专属配置**只准**在 `aide-core/src/lsp/profiles/java.rs`；公�
 - **语言服务器的安装走语言包**（插件市场「语言服务器」，`aide-core/src/lsp/packs/`）：装到当前 Host 的 `~/.aide/lsp/packs/`，查找链 = 手动配置 > 语言包 > 捆绑 > PATH。加语言 = 在 `packs/catalog.rs` 加一条数据（版本钉死、下载必须可校验），安装器与查找链不许出现语言特判。设计见 docs/superpowers/specs/2026-10-04-lsp-language-packs-design.md。
 - **扩展名三条轴别混用**：服务归属 `LanguageId::from_ext`（唯一权威表；`.vue`/`.tsx` 归 TypeScript、`.jsx` 归 JavaScript，**没有独立的 vue 语言**）；文档 languageId `document_lang_id`（`.vue` 发 `"vue"`、`.tsx`/`.jsx` 发 `*react`）；探针靶子 `probe_exts`（只递 server 原生能解析的形态）。语言探测必须下钻。前端影子表 `src/utils/lspLang.ts` 与 `from_ext` 同步（`check:lsp-parity` 兜）。
 - **TS 的 typescript SDK 由 `lsp/profiles/ts_sdk.rs` 解析后经 `initializationOptions.tsserver.path` 递进去**（TLS 只在工作区根及祖先找 SDK；路径须平台原生分隔符）。**且恒发 `disableAutomaticTypingAcquisition: true`**：否则 tsserver 会在用户工作区跑包管理器装 `@types/*`，实测把 `frontend/` 的顶层依赖挪进 `node_modules/.ignored/` 让前端跑不起来，用户既没批准也不可见。
-- **agent 的 LSP 工具每一发都必须比 grep 值**：定义带函数体、引用带行文本与所在函数、没答上时同一发给文本兜底（标 UNVERIFIED）；grep 顺带作答 hook（`lspGlance.ts`）**未命中必须廉价**（预算 1.5s + 负缓存）；按名查询命中要挪到名字本身（`agent_nav::refine_to_name`，否则查的是 `export` 关键字 → 假「确认没有」）。
+- **agent 侧 LSP 只保留 grep 顺带作答**（2026-12-24）：aide-lsp 工具（`mcp__aide-lsp__*`）与内置 LSP 插件退役已删；grep 顺带作答（lspGlance hook）与预热保留，**只在用户主动开启工作区 LSP 开关后生效**（开关默认关；开启前 hook 空转，`isLspWarm` 把关）。每条 send 的 `lsp_languages` 探测只在开关开着时才算（默认关不付那 ~650ms）。新会话开 LSP 的询问卡片已删。语言无关 / 语言包 / TS SDK 等编辑器侧红线不变。
 
 ## 红线：远程控制是单设备模型（刻意设计，改前先确认）
 

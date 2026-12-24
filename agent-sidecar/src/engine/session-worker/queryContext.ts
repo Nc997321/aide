@@ -1,5 +1,5 @@
 // query() 前置准备（session-worker.ts 拆分批 3 迁出，纯移动）：内建 MCP
-// （docs / knowledge / browser / lsp）注册、Aide 指令加载、内建+用户 hooks 终装、mcpServers 终装
+// （docs / knowledge / browser）注册、Aide 指令加载、内建+用户 hooks 终装、mcpServers 终装
 // （含 automation 白名单过滤与会话级头注入）。deps 对象化沿 mapper.ts 的
 // MapperDeps 先例（宽装配函数的注入形状，审查 P1 修复模式）。
 import type { ChatEvent } from "../types.js";
@@ -10,8 +10,6 @@ import { browserMcpRegistration } from "../../extensions/browserMcp.js";
 import { computerMcpRegistration } from "../../extensions/computerMcp.js";
 import { watchMcpRegistration } from "../../extensions/watchMcp.js";
 import type { WatchManager } from "../../extensions/watch/manager.js";
-import { lspMcpRegistration } from "../../extensions/lspTools.js";
-import { lspToolsMounted, type LspGate } from "../../extensions/lspGate.js";
 import { buildBuiltinHooks, type HookBuildContext, type BuiltinHookManifest } from "../../extensions/builtinHooks/index.js";
 import { loadUserMcpServers, loadAppMcp, loadUserHooks, assembleMcpServers, assembleHooks } from "../userExtensions.js";
 import { filterMcpServers, type AutomationConfig } from "../../desktop/automation.js";
@@ -19,7 +17,6 @@ import { loadAideInstructions } from "../instructions.js";
 import { EXECUTION_GUIDANCE } from "../../extensions/executionPolicy.js";
 import { CHAT_DISPLAY_HINT } from "../displayHint.js";
 import { DOCUMENT_ARTIFACT_HINT } from "../../desktop/documentArtifacts.js";
-import { loadLspHint } from "../lspHint.js";
 import { crossMemoryMcpRegistration } from "../crossMemory.js";
 import { subsessionMcpRegistration, type SubsessionContext, type SubsessionDeps } from "../../extensions/subsessions.js";
 
@@ -38,8 +35,6 @@ export interface QueryContextDeps {
    *  attachedDirs 是 spawn 时的快照、只喂 system prompt；这里每次调用现取，所以会话中途
    *  @ 的目录立刻可读记忆，不必重建 query。 */
   memoryRoots?: () => string[];
-  /** 该工作区配得上 LSP 的语言（空 = 不挂 aide-lsp 工具）。 */
-  lspLanguages: string[];
   processEnv: NodeJS.ProcessEnv;
   /** 本会话的生效环境（cliEnv.sessionEnvOf）——供应商参数只在这里，不在 processEnv。 */
   sessionEnv: Record<string, string | undefined>;
@@ -66,7 +61,7 @@ export interface PreparedQueryContext {
    *  any 面沿 userExtensions.assembleHooks 既有返回形状（历史欠账，本批不收紧，X1 例外注释在案）。 */
   hooks: Record<string, any>;
   hookManifest: BuiltinHookManifest[];
-  /** mcpServers 终装：内建(docs/knowledge/browser/lsp) + 用户配置 → automation 白名单过滤
+  /** mcpServers 终装：内建(docs/knowledge/browser) + 用户配置 → automation 白名单过滤
    *  → 会话级头注入。any 面沿 assembleMcpServers 既有返回形状（同上）。 */
   mcpServers: Record<string, any>;
   /** 侧栏应用后端里免确认的工具（工具级规则，进 allowedTools）。只含真的挂上了的 server 的。 */
@@ -93,7 +88,7 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
   );
   // 内嵌浏览器读写（读骨架 / 执行脚本 / CDP）：注册条件=!trusted 跳过、AIDE_BROWSER_TOOLS=off
   // 跳过。**带 emit**——它要走 request_id 桥回桌面 Rust 驱动 WebView2（本仓库第三种形态：
-  // knowledge 直连 HTTP、docs 本地同步解析、lsp 与本插件回主进程）。
+  // knowledge 直连 HTTP、docs 本地同步解析、本插件回主进程）。
   const browserMcp = browserMcpRegistration(deps.emit, deps.processEnv, deps.trusted);
   // 操作用户的电脑（读窗口控件 / 真实鼠标键盘）：注册条件=!trusted 跳过、AIDE_COMPUTER_TOOLS=off 跳过。
   // 带 emit，同浏览器走 request_id 桥回桌面进程（aide-computer）。
@@ -104,16 +99,6 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
     automation: !!deps.automationConfig,
     env: deps.processEnv,
   });
-  // agent LSP 工具：闸门任一不满足即 null（不挂载 → 工具对模型不存在）。
-  // 闸门数据 lspLanguages 由主进程算好下发（与 trusted 同一条政策值通道）。
-  // **闸门算一次给三处用**（本文件的挂载、queryOptions 的内置插件退役、下面提示注入）：
-  // 各算各的会算出「两个都没有」或「两个都在」（见 lspGate.ts）。
-  const lspGate: LspGate = {
-    trusted: deps.trusted,
-    lspLanguages: deps.lspLanguages,
-    env: deps.processEnv,
-  };
-  const lspMcp = lspMcpRegistration({ cwd: deps.cwd, emit: deps.emit, ...lspGate });
   // 子会话（派活 / 追加指令 / 列子会话）：走 request_id 桥回 Host 建会话。子会话自己、
   // 自动化运行、不受信任的工作区不挂（见 subsessions.ts 闸门）。
   const subsessionMcp = deps.subsessionContext
@@ -127,27 +112,27 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
   // CLAUDE.md + 各附加工作区的 CLAUDE.md/记忆索引，与宿主角色提示组合。
   // settingSources 必须为空，否则 SDK 仍会去读 .claude/settings*.json，与 Aide
   // 独立设置体系冲突。
-  // LSP 提示由这里按闸门算好再交进去（见 lspHint.ts）：闸门通过 = 内置通道已退役，
-  // 那段讲内置工具的文本作废，改由 aide-lsp 的 server instructions 承担。
   const configDir = deps.processEnv.CLAUDE_CONFIG_DIR ?? "";
   const instructions = await loadAideInstructions({
     cwd: deps.cwd,
     configDir,
     trusted: deps.trusted,
     attached: deps.attachedDirs,
-    // 宿主展示提示 + 内置 LSP 提示（按闸门）；展示协议实现留在 desktop。
-    builtinHint: [EXECUTION_GUIDANCE, CHAT_DISPLAY_HINT, DOCUMENT_ARTIFACT_HINT, await loadLspHint(configDir, lspGate)].filter(Boolean).join("\n\n"),
+    // 宿主展示提示；展示协议实现留在 desktop。
+    builtinHint: [EXECUTION_GUIDANCE, CHAT_DISPLAY_HINT, DOCUMENT_ARTIFACT_HINT].filter(Boolean).join("\n\n"),
   });
   // 内建 hooks 统一走 builtinHooks 注册表：policy 恒为 PreToolUse[0]
   // （权威前置层，用户 hook 不可越过），subagentModel/skillGuard
   // 按条件挂载。builtinHookManifest 经清单通道回传前端（Task 3 接线）。
+  // grep 顺带作答：只在受信任、非自动化的会话挂载；开关本身在运行时由 isLspWarm 把关
+  // （工作区 LSP 开关默认关，用户主动开启并预热成功后才会真的附答案）。
+  const glanceMounted = deps.trusted && !deps.automationConfig && deps.processEnv.AIDE_LSP_TOOLS !== "off";
   const { hooks: builtinHooks, manifest: builtinHookManifest } = buildBuiltinHooks({
     cwd: deps.cwd,
     env: deps.processEnv,
     sessionEnv: deps.sessionEnv,
     session: deps.session,
-    // grep 顺带作答与 aide-lsp 工具**同一道闸**（lspGate）：工具不在，附注里指向的工具也不存在。
-    lsp: { mounted: lspToolsMounted(lspGate), emit: deps.emit },
+    lsp: { mounted: glanceMounted, emit: deps.emit },
     kbScopes: deps.kbScopes,
   });
   // 用户扩展（settings.json 的 mcpServers/hooks）：mcpServers 与内建项按
@@ -159,7 +144,7 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
   // cwd 注入 hook 子进程工作目录。
   const userHooks = loadUserHooks({ cwd: deps.cwd });
 
-  // mcpServers 终装：内建(docs/knowledge/browser/lsp) + 用户配置 → automation 白名单过滤
+  // mcpServers 终装：内建(docs/knowledge/browser) + 用户配置 → automation 白名单过滤
   //（未预授权的连接器不挂载——其工具对模型根本不存在，第一层收口；policy hook
   // 白名单裁决是第二层）。
   const assembledMcp = assembleMcpServers(
@@ -170,7 +155,6 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
       ...(browserMcp ?? {}),
       ...(computerMcp ?? {}),
       ...(watchMcp ?? {}),
-      ...(lspMcp ?? {}),
       ...(subsessionMcp ?? {}),
     },
     userMcp,

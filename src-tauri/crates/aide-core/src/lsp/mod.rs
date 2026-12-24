@@ -45,7 +45,6 @@ pub static COMMANDS: &[HostCommand] = &[
     command!("lsp_document_symbol", lsp_document_symbol),
     command!("lsp_capabilities", lsp_capabilities),
     command!("lsp_shutdown_workspace", lsp_shutdown_workspace),
-    command!("lsp_session_preflight", lsp_session_preflight),
     command!("lsp_status", lsp_status),
 ];
 
@@ -1105,47 +1104,6 @@ async fn lsp_shutdown_workspace(
         serde_json::json!({"workspaceRoot":workspace_root,"clear":true}),
     );
     Ok(())
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LspSessionPreflightArgs {
-    workspace_root: String,
-}
-
-/// 会话启动前：这个工作区要不要问用户「开不开语言服务器」。按**会话自持的工作区**判定
-/// （调用方传会话的 wsPath，不是窗口活动工作区）。推荐只认项目证据；send 下发给 sidecar
-/// 的广义语言发现仍包含辅助脚本。两者均在 Host 探测，经 registry / 语言包筛选。
-async fn lsp_session_preflight(
-    core: Arc<Core>,
-    a: LspSessionPreflightArgs,
-) -> Result<crate::lsp::workspace_langs::LspPreflight, String> {
-    use crate::lsp::workspace_langs::{decide_preflight, preflight_lang, LspPreflight};
-    let LspSessionPreflightArgs { workspace_root } = a;
-    let root = workspace_root.clone();
-    let (trusted, cfg) = tokio::task::spawn_blocking(move || {
-        let trusted = crate::commands::workspace::is_path_trusted(&root);
-        let cfg = crate::commands::workspace::lsp_workspace_config(&crate::commands::workspace::path_to_key(&root));
-        (trusted, cfg)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    // 已决定 / 未信任不必探测（探测要遍历目录）。
-    if !trusted || cfg.lsp_decided() {
-        return Ok(decide_preflight(trusted, cfg.lsp_decided(), cfg.enabled, vec![]));
-    }
-    let access = crate::lsp::workspace_access::WorkspaceAccess::of(&workspace_root);
-    let report = access.language_detection(&workspace_root).await;
-    if report.project_languages.is_empty() {
-        return Ok(LspPreflight::Nothing);
-    }
-    let settings = crate::app_settings::public_settings(&core.settings).map_err(|e| e.to_string())?;
-    let langs = report
-        .project_languages
-        .into_iter()
-        .map(|l| preflight_lang(&core, &settings, l))
-        .collect();
-    Ok(decide_preflight(true, false, false, langs))
 }
 
 #[derive(Deserialize)]

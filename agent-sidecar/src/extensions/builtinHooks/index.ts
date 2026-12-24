@@ -19,7 +19,7 @@ export interface HookBuildContext {
   session: { makePolicyHook(cwd: string | undefined): HookCallback;
               makeStopEffortHook(): HookCallback;
               makeModelSwitchGuard(): ModelSwitchGuard | null };
-  /** aide-lsp 通道（闸门已算好，见 lspGate.ts）。缺省 = 不挂 grep 顺带作答。 */
+  /** grep 顺带作答通道（闸门已算好：受信任、非自动化、非 AIDE_LSP_TOOLS=off）。缺省 = 不挂。 */
   lsp?: { mounted: boolean; emit: (e: ChatEvent) => void };
   /** 本会话的圈选登记簿：本轮带圈选期间，memoryGuard 拒绝写记忆。缺省 = 不挂。 */
   kbScopes?: KbScopeStore;
@@ -58,7 +58,7 @@ export const BUILTIN_HOOKS: BuiltinHookEntry[] = [
     purpose: "记忆观测台事件台账（memory 目录读写埋点，只记录不干预）", alwaysMounted: true,
     build: (ctx) => makeMemoryEventsHook(ctx.env, ctx.cwd) },
   { id: "lspGlance", event: "PostToolUse", matcher: "^(Grep|Bash)$",
-    purpose: "grep 顺带作答：搜代码标识符时附上语言服务器的定义位置与真实引用数，写法是找定义 / 找用法时再附函数体 / 引用列表（语言服务器热了才附，不改工具结果；附了什么广播 lsp_glance）", alwaysMounted: false,
+    purpose: "grep 顺带作答：搜代码标识符时附上语言服务器的定义位置与真实引用数，写法是找定义 / 找用法时再附函数体 / 引用列表（工作区 LSP 主动开启并预热后才附，不改工具结果；附了什么广播 lsp_glance）", alwaysMounted: false,
     build: (ctx) => {
       if (!ctx.lsp?.mounted || !ctx.cwd) return null;
       const { emit } = ctx.lsp;

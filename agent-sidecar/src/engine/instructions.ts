@@ -8,13 +8,10 @@
 // capped at 256 KiB; oversize or unreadable files yield a short diagnostics line
 // so the query is never aborted, and a missing file is silently skipped.
 //
-// One block does not come from a file at all: Aide's own hints — the chat
-// image-display hint (displayHint.ts, always) and the LSP navigation hint
-// (lspHint.ts), injected only when the built-in LSP channel is live — see those
-// modules for why. The caller computes it and passes it in as `builtinHint`:
-// the decision needs the LSP gate (trusted / languages / env), which the caller
-// (queryContext) already holds, and this module stays a pure file assembler.
-// It goes first so Aide's layer reads above user rules.
+// One block does not come from a file at all: Aide's own hints (displayHint.ts,
+// execution policy, document artifacts) — see those modules for why. The caller
+// computes them and passes them in as `builtinHint`, and this module stays a
+// pure file assembler. It goes first so Aide's layer reads above user rules.
 //
 // 生效窗口（方案 F6）：本函数只在 query spawn 时跑，而 query 全会话只 spawn 一次
 // ⇒ 附加根的指令只在「首条消息带目录 / 新会话 / query 重启」进 system prompt；
@@ -48,9 +45,8 @@ export interface InstructionSources {
   trusted: boolean;
   /** 本会话的 @目录账本（附加根）。 */
   attached?: string[];
-  /** Aide 自己撰写、不来自任何文件的指令块（当前只有内置 LSP 通道的导航提示，
-   *  见 lspHint.ts）。**由调用方算好**——判它要不要注入需要 LSP 总闸的三份输入，
-   *  那是调用方（queryContext）手里才有的东西；本模块只负责拼装。null = 没有这块。 */
+  /** Aide 自己撰写、不来自任何文件的指令块（见 queryContext 的 builtinHint 装配）。
+   *  **由调用方算好**；本模块只负责拼装。null = 没有这块。 */
   builtinHint?: string | null;
 }
 

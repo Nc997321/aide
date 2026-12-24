@@ -99,22 +99,9 @@ impl WorkspaceAccess {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lsp::workspace_langs::{decide_preflight, LspPreflight, PreflightLang};
-
-    fn preflight(langs: Vec<LanguageId>) -> LspPreflight {
-        let langs = langs
-            .into_iter()
-            .map(|l| PreflightLang {
-                lang: l.id_str().into(),
-                installed: false,
-                pack_id: Some("python"),
-            })
-            .collect();
-        decide_preflight(true, false, false, langs)
-    }
 
     #[tokio::test]
-    async fn project_preflight_and_agent_query_use_distinct_report_projections() {
+    async fn query_projection_includes_source_scripts_while_project_languages_do_not() {
         let root =
             std::env::temp_dir().join(format!("aide_preflight_projects_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -126,35 +113,23 @@ mod tests {
         let report = access.language_detection(&path).await;
         assert!(report.project_languages.is_empty());
         assert!(report.source_languages.contains(&LanguageId::Python));
-        assert_eq!(
-            preflight(report.project_languages.clone()),
-            LspPreflight::Nothing
-        );
         assert!(access
             .queryable_languages(&path)
             .await
             .contains(&LanguageId::Python));
 
-        // 同一个 scripts 目录一旦是有清单的项目，也应正常推荐；不是目录黑名单。
+        // 同一个 scripts 目录一旦是有清单的项目，也应正常识别；不是目录黑名单。
         std::fs::write(
             root.join("scripts/pyproject.toml"),
-            "[project]\nname = 'tool'\n",
+            "[project]
+name = 'tool'
+",
         )
         .unwrap();
         let fresh = access.language_detection(&path).await;
         assert_eq!(fresh.project_languages, vec![LanguageId::Python]);
-        assert_eq!(
-            preflight(fresh.project_languages.clone()),
-            LspPreflight::Ask {
-                langs: vec![PreflightLang {
-                    lang: "python".into(),
-                    installed: false,
-                    pack_id: Some("python"),
-                }],
-            }
-        );
 
-        // Agent 的原报告在 TTL 内仍是初次探测，UI/预检的新鲜探测不覆盖它。
+        // 查询用的报告在 TTL 内仍是初次探测，UI/预检的新鲜探测不覆盖它。
         let (cached_at, cached) = query_detection_cache()
             .lock()
             .unwrap()
@@ -189,7 +164,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn preflight_project_languages_of_aide_exclude_python() {
+    async fn project_languages_of_aide_exclude_python() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let path = root.to_string_lossy();
         let report = WorkspaceAccess::of(&path).language_detection(&path).await;

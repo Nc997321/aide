@@ -1,10 +1,10 @@
 // 子会话工具（父会话派活、子会话回报）：设计见
 // docs/superpowers/specs/2026-10-16-subsessions-design.md。
 //
-// 形制同 lspClient：工具 emit 一条带 request_id 的 `subsession_query` → Host（aide-core
+// 形制同内嵌浏览器查询桥：工具 emit 一条带 request_id 的 `subsession_query` → Host（aide-core
 // 的 `subsession.rs`）拦截执行 → 经 stdin 回 `subsession_result` → 这里按 id 结算。
-// 建子会话离不开 Host 的 send_message 管线（供应商 / cwd 校验 / 工作区登记 / 权限快照 /
-// LSP 语言），所以真正的活在 Host，sidecar 只出工具面。
+// 建子会话离不开 Host 的 send_message 管线（供应商 / cwd 校验 / 工作区登记 / 权限快照），
+// 所以真正的活在 Host，sidecar 只出工具面。
 //
 // 挂载闸门（任一不满足即不挂，工具对模型不存在）：
 // - 本会话自己是子会话（send 带 subsession_parent）：深度 1，子会话不能再派；

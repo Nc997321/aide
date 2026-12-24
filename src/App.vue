@@ -158,7 +158,6 @@ function onToggleLeft() {
 }
 
 const sidebarRef = ref<InstanceType<typeof SidebarLeft> | null>(null);
-const titleBarRef = ref<InstanceType<typeof TitleBar> | null>(null);
 const searchOpen = ref(false);
 const jumpCommands = computed<JumpCommand[]>(() => jumpCommandItems());
 // 「当前会话」= 聚焦分屏组激活 tab 的会话——布局层的计算属性。
@@ -400,6 +399,11 @@ function openSettings() {
   settingsVisible.value = true;
 }
 
+function openSettingsJava() {
+  settingsInitialTab.value = "java";
+  settingsVisible.value = true;
+}
+
 // 插件市场是主区中标签：通知「查看」动作 → 打开/聚焦市场标签（插件分类）
 function openMarketplacePanel() {
   marketplace.requestedCategory.value = "plugins";
@@ -410,8 +414,8 @@ function openMarketplacePanel() {
 // 工作区加载后，若存在 Java 命令的运行配置且本工作区尚未选 JDK（且未 dismiss 过），
 // 弹一次 choice 引导用户去配置。JDK 是工作区级——一个工作区一个 JDK，所有模块
 // 共享（Maven/Gradle 反应堆只有一个启动 JDK，per-module 是错误粒度，2026-08-08
-// 拍板）；confirm 程序化展开标题栏 LSP 面板（工作区选择器 + 注册表扫描都在那里；
-// 运行配置对话框已改只读展示，不再承载配置动作）。「稍后」落盘 dismiss 到
+// 拍板）；confirm 打开 设置 › Java / 运行（工作区 JDK 选择器 + 注册表扫描都在那里；
+// 运行配置对话框只读展示，不承载配置动作）。「稍后」落盘 dismiss 到
 // settings.json（AppSettings.jdkPromptDismissed，按 wsKey 键控）——重启 / 清
 // WebView2 缓存都不丢。判定「Java 命令」看命令字含 mvn/gradle/gradlew/java，
 // 零 IO、足够准（javascript/javadoc 等 \b 边界不命中）。
@@ -440,11 +444,11 @@ async function maybePromptJdk(wsKey: string, configs: RunConfig[]): Promise<void
     confirmLabel: "去配置 JDK",
     altLabel: "稍后",
   });
-  // choice 返回 "confirm" | "alt" | "cancel"。confirm → 展开标题栏 LSP 面板
+  // choice 返回 "confirm" | "alt" | "cancel"。confirm → 打开 设置 › Java / 运行
   // （JDK 区块）；其余 → 落盘 dismiss。弹窗期间用户可能又切走工作区，
   // 展开前再校验一次当前工作区一致。
   if (result === "confirm" && workspacePath.value === wsKey) {
-    titleBarRef.value?.openLspPanel();
+    openSettingsJava();
   } else {
     void persistJdkDismissal(wsKey);
   }
@@ -849,7 +853,6 @@ onUnmounted(() => {
 <template>
   <div class="app-shell">
     <TitleBar
-      ref="titleBarRef"
       :left-collapsed="leftCollapsed"
       :workspace-root="workspacePath"
       @open-search="searchOpen = true"

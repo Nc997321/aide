@@ -37,7 +37,6 @@ import {
   isEditSelectionTool,
   parseEditSelectionResult,
 } from "../useKbSelectionEvents";
-import { judgeReadRelay, lastLspContextInMessages } from "../../utils/lspRelay";
 import { useSessionNames } from "../useSessionNames";
 import { useProviders } from "../useProviders";
 import { useSessionAttachedWorkspaces } from "../useSessionAttachedWorkspaces";
@@ -200,7 +199,7 @@ function blocksFromDisplay(
           };
         // @引用 → 合成 Read 卡（与历史回看路径 transcriptMapping 同形）。带 range
         // 时补 offset/limit，让卡片头行显示行号区间——模型并未真的调 Read，这里
-        // 只是借用 Read 卡的展示形态。lspRelay 跳过用户消息，不会被误判成接力。
+        // 只是借用 Read 卡的展示形态。
         case "mention":
           return {
             type: "tool_call",
@@ -444,13 +443,6 @@ export function handleChatEvent(e: Record<string, unknown>): void {
         isPending: true,
         ...(typeof e.sourceId === "string" ? { sourceId: e.sourceId } : {}),
       };
-      // F 方案（Read 接力显示）：Read 入场即判定是否沿用了上一个 LSP 调用的坐标，
-      // 结论钉在块上随块渲染。判定核心与回看路径（transcriptMapping）共用同一实现；
-      // 各以可见范围为限（见 lspRelay.ts 注释），跨页角部可能中性。
-      if (block.name === "Read") {
-        const relay = judgeReadRelay(block.input, lastLspContextInMessages(store.messages));
-        if (relay) block.lspRelay = relay;
-      }
       msg.blocks.push(block);
       registerToolCall(sid, toolId, block);
       if (isEditSelectionTool(block.name)) {

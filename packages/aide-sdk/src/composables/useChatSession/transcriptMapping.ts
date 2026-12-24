@@ -16,7 +16,6 @@ import type { ChatMessageItem, HistoryBlock } from "../../types";
 import { splitMentionSections } from "../../utils/fileMentions";
 import { splitKbRefSections } from "../../utils/kbRefs";
 import { splitMediaRefSections } from "../../utils/mediaRefs";
-import { annotateReadRelay } from "../../utils/lspRelay";
 
 /**
  * transcript 映射（纯函数层）：Rust 侧重建的历史 block → 前端渲染用 ContentBlock。
@@ -40,10 +39,6 @@ export function itemsToChatMessages(items: ChatMessageItem[]): ChatMessage[] {
       timestamp: item.timestamp,
     };
   });
-  // F 方案（Read 接力显示）：历史消息就地标注 assistant Read 的接力结论，与实时
-  // 路径（events.ts tool_use_start）共用同一判定核心。lspRelay 不落盘，每次加载
-  // 重新推导——两条路径永不分叉。
-  annotateReadRelay(messages);
   return messages;
 }
 

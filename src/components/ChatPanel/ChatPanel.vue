@@ -27,10 +27,6 @@ import type { PlusOpenTool } from "./composerPlus";
 import { DEFAULT_CHAT_MODE, type ChatMode } from "./modes";
 import ChatInputBox from "./ChatInputBox.vue";
 import { pickWorkingVerb } from "./workingVerbs";
-import { applyLspChoice, lspLangsToAsk, pendingLspAsk } from "./lspSendGate";
-import LspSendPrompt from "./LspSendPrompt.vue";
-import { sameRoot, useLsp } from "@/composables/useLsp";
-import type { PreflightLang } from "@aide/sdk/types/lspPacks";
 import ModelSwitchConfirm from "./ModelSwitchConfirm.vue";
 import type { UsageTip } from "./usageTips";
 import { useUsageTips } from "@/composables/useUsageTips";
@@ -367,38 +363,6 @@ async function onPermissionRespond(
   emit("respond-permission", { id, approved, answers, nextMode, reason, planExecution }, sessionRules);
 }
 
-/** 新会话发出首条消息时的语言服务器询问（输入框上方那条，LspSendPrompt）。**不阻塞发送**：
- *  消息照发，这条留着等用户选。询问记在工作区上（`pendingLspAsk`，见 lspSendGate.ts）：本面板是工程
- *  模式且同一工作区就显示；不理它 / 点 × = 不记录，下次新会话还会问。 */
-const lspAsk = pendingLspAsk;
-const lspAskBusy = ref(false);
-const lspState = useLsp();
-const showLspAsk = computed(() => {
-  const ask = lspAsk.value;
-  return (
-    !!ask &&
-    props.mode === "project" &&
-    !!props.workspacePath &&
-    sameRoot(props.workspacePath, ask.workspaceRoot) &&
-    // 别的会话 / 客户端已经替这个工作区选了（lsp-switch-changed）：不再显示
-    !lspState.isLspDecided(ask.workspaceRoot)
-  );
-});
-
-async function resolveLspAsk(choice: "enable" | "skip" | "dismiss") {
-  const ask = lspAsk.value;
-  if (!ask || lspAskBusy.value) return;
-  if (choice !== "dismiss") {
-    lspAskBusy.value = true;
-    try {
-      await applyLspChoice(ask.workspaceRoot, ask.langs, choice === "enable");
-    } finally {
-      lspAskBusy.value = false;
-    }
-  }
-  lspAsk.value = null;
-}
-
 /** 发送坐实信号：门控通过/确认后递增，ChatInputBox 据此清空输入（取消确认不递增，
  *  输入保留——与旧实现「取消时内容回退对话框」语义一致）。 */
 const sendConfirmedNonce = ref(0);
@@ -436,17 +400,6 @@ async function gateAndSend(prompt: string, opts: SendOptions & { effectiveProvid
       };
       return;
     }
-  }
-  // 新会话（工程模式）即将启动：这个工作区还没决定开不开语言服务器 → 问一句。
-  // 只在这一刻问——打开 / 浏览已有会话不问；日常模式不问（日常目录不是工程）。
-  // **后台判定、不等**：未决定的工作区 Host 要遍历目录探测语言，大项目要好几秒；以前 await 在这里，
-  // 输入框不清空、看着像没发出去，用户补张截图再按回车就发成了两条（2026-10-19 工作机）。
-  // 询问记在工作区上（pendingLspAsk），面板换会话号也不丢，所以回执晚到照样挂上。
-  if ((!sidForGate || isPendingSession(sidForGate)) && props.mode === "project" && props.workspacePath) {
-    const ws = props.workspacePath;
-    void lspLangsToAsk(ws).then((langs) => {
-      if (langs) pendingLspAsk.value = { workspaceRoot: ws, langs };
-    });
   }
   // 空白面板（sid 为空）：没有会话可落盘，spawn 时由 useChatSession.sendMessage
   // 拿到 tempId 后坐实（见 store.spawnProviderOf / finalizeSpawn）。
@@ -547,12 +500,11 @@ const pausedCount = computed(() => {
   return n === undefined ? null : n;
 });
 
-/** 作答槽仲裁：本会话权限队列（含发送前确认）> 子会话等批准 > 语言服务器询问；一次只出一张。 */
+/** 作答槽仲裁：本会话权限队列（含发送前确认）> 子会话等批准；一次只出一张。 */
 const answer = computed(() =>
   pickAnswer({
     permission: !!displayedPermission.value,
     permissionCount: sendConfirm.value ? 1 : (props.permissionQueueCount ?? (props.permission ? 1 : 0)),
-    lsp: showLspAsk.value,
     subsessionWaiting: waitingChildren.value.length,
   }),
 );
@@ -898,8 +850,7 @@ function onOpenBgDock(taskId: string) {
     <!-- 底部组成（2026-10-16 重排）：作答槽 → 活动抽屉 → 活动带 → 输入框，整列与消息内容同宽居中。 -->
     <div class="chat-col chat-bottom">
       <!-- 作答槽：「需要你回应」的只有这一个位置，一次一张卡（answerSlot.ts 仲裁），其余计入「还有 N 条」。
-           权限 / 提问 / 发送前确认占真实布局空间而不是悬浮遮挡，出现时输入框收起（inputStow；有草稿则不收）。
-           语言服务器询问不阻塞（消息已发出），保持轻量一行，权限卡在时让位。 -->
+           权限 / 提问 / 发送前确认占真实布局空间而不是悬浮遮挡，出现时输入框收起（inputStow；有草稿则不收）。 -->
       <PermissionDialog
         :permission="answer.kind === 'permission' ? displayedPermission : null"
         :queue-count="answer.total"
@@ -920,15 +871,6 @@ function onOpenBgDock(taskId: string) {
         :child="waitingChildren[0]"
         :others="answer.total - 1"
       />
-      <LspSendPrompt
-        v-else-if="answer.kind === 'lsp' && lspAsk"
-        :langs="lspAsk.langs"
-        :busy="lspAskBusy"
-        @enable="resolveLspAsk('enable')"
-        @skip="resolveLspAsk('skip')"
-        @dismiss="resolveLspAsk('dismiss')"
-      />
-
       <!-- 模型切换成本确认：Teleport 到 body 的模态框，由用户刚点的切换直接触发，不进作答槽 -->
       <ModelSwitchConfirm
         v-if="props.sessionId && !isPendingSession(props.sessionId)"

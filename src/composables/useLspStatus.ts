@@ -32,7 +32,7 @@ function sameRoot(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-const PHASE_STATUS: Record<LspBoardStatus["phase"], LspServerStatus> = {
+export const PHASE_STATUS: Record<LspBoardStatus["phase"], LspServerStatus> = {
   off: "idle",
   disabled: "idle",
   missing: "missing",
@@ -98,7 +98,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * 每语言 LSP server 状态跟踪（标题栏 LSP 面板用）。
+ * 每语言 LSP server 状态跟踪（文件树「语言环境」面板用）。
  * 语义：detect 项目语言 → 逐个 ensure；按文件启动的额外语言由 Host 状态板补入。
  * ensure → ok（已就绪）/ indexing（握手成功但 jdtls 索引中，
  * 仅 Java）/ missing（未安装）/ failed（spawn/握手失败）。ensure 对已启动 server 幂等。

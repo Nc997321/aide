@@ -42,7 +42,7 @@ import type {
 } from "./types";
 import type { ModelOption, PermissionModeOption, UserMessageBlock, MetaField, SessionMetaPatch, SessionWorkspacePatch, SessionWorkspaceRef, IdentityDrift, SubsessionListItem } from "./types/chat";
 import type { PermissionRuleDraft } from "./types/permissions";
-import type { LspBoardStatus, LspPreflight } from "./types/lspPacks";
+import type { LspBoardStatus } from "./types/lspPacks";
 
 /** send_message 的完整负载（IPC 边界 DTO）。可空字段 null = Rust None。 */
 export interface SendMessageParams {
@@ -1004,11 +1004,7 @@ export const api = {
   lspStatus(workspaceRoot: string): Promise<LspBoardStatus[]> {
     return getTransport().invoke("lsp_status", { workspaceRoot });
   },
-  /** 会话启动前：这个工作区要不要问用户「开不开语言服务器」（按会话自持的工作区判定）。 */
-  lspSessionPreflight(workspaceRoot: string): Promise<LspPreflight> {
-    return getTransport().invoke("lsp_session_preflight", { workspaceRoot });
-  },
-  /** 工作区 LSP 开关的权威值（Host state）：`decided` = 用户做过选择，不必再询问。 */
+  /** 工作区 LSP 开关的权威值（Host state）。 */
   workspaceGetLspSwitch(workspaceRoot: string): Promise<{ enabled: boolean; decided: boolean }> {
     return getTransport().invoke("workspace_get_lsp_switch", { workspaceRoot });
   },

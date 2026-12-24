@@ -17,6 +17,7 @@ import ProviderSettings from "./ProviderSettings.vue";
 import ThemedSelect from "./ThemedSelect.vue";
 import FontSelect from "./FontSelect.vue";
 import Icon from "./Icon.vue";
+import JdkSettings from "./lsp/JdkSettings.vue";
 
 const themeOptions = [
   { value: "warm-dark", label: "Warm Dark" },
@@ -53,7 +54,7 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-type Tab = "general" | "appearance" | "editor" | "providers" | "extensions" | "diagnostics" | "about";
+type Tab = "general" | "appearance" | "editor" | "java" | "providers" | "extensions" | "diagnostics" | "about";
 
 const activeTab = ref<Tab>((props.initialTab as Tab) || "general");
 
@@ -242,10 +243,10 @@ function removeVimBinding(mode: keyof VimBindings, index: number) {
 // 全部搬进侧栏「连接移动端」卡片（LinkConnectPopover → LinkConnectCard）。中继地址不再内置默认，
 // 由用户填（Host 密钥库 `link/relayUrl`）；权限模式落盘仍在 settings.remote.permissionMode。
 
-// ── JDK 注册表（已搬走）──
-// 2026-08-08：JDK 管理（注册表扫描/手动添加/移除 + 工作区 JDK 选择）整体迁入
-// 标题栏 LspIndicator 面板的 JDK 区块；JDK 语义同时从 per-config 升级为工作区级
-// （state.json workspace_jdks）。本面板不再承载 Java tab。
+// ── JDK 注册表（Java / 运行 tab）──
+// 2026-08-08：JDK 管理（注册表扫描/手动添加/移除 + 工作区 JDK 选择）迁入标题栏 LSP 面板；
+// 2026-12-24 语言环境入口改版：标题栏面板撤掉，JDK 回到本面板「Java / 运行」tab
+// （组件 components/lsp/JdkSettings.vue，state.json workspace_jdks 工作区级语义不变）。
 
 // ── Keybindings ──
 
@@ -393,7 +394,7 @@ const {
 
 onMounted(() => { loadAll(); });
 
-// LSP 设置已搬到标题栏（LspIndicator）：开关 + 排除目录在标题栏面板操作。
+// LSP 设置不在本面板：开关 + 排除目录 + 路径覆盖在文件树顶部「语言环境」入口。
 
 function handleCreate(data: Partial<CustomizationItem>) {
   if (activeType.value) createItem(activeType.value, data);
@@ -477,6 +478,14 @@ function onOverlayClick(e: MouseEvent) {
             >
               <Icon class="nav-icon" name="bracket" :size="16" />
               <span class="nav-label">编辑器</span>
+            </button>
+            <button
+              class="nav-item"
+              :class="{ active: activeTab === 'java' }"
+              @click="activeTab = 'java'"
+            >
+              <Icon class="nav-icon" name="java" :size="16" />
+              <span class="nav-label">Java / 运行</span>
             </button>
             <button
               class="nav-item"
@@ -792,6 +801,11 @@ function onOverlayClick(e: MouseEvent) {
               </div>
             </div>
 
+            <!-- ── Java / 运行 Tab（工作区 JDK + 机器级 JDK 注册表；2026-12-24 从语言环境面板迁回）── -->
+            <div v-else-if="activeTab === 'java'" class="tab-general">
+              <JdkSettings />
+            </div>
+
             <!-- ── 模型 Tab ── -->
             <div v-else-if="activeTab === 'providers'" class="tab-providers">
               <ProviderSettings />
@@ -892,7 +906,7 @@ function onOverlayClick(e: MouseEvent) {
   align-items: center;
   justify-content: center;
   /* 1100：高于应用弹窗 AppDialog(1000)——对话框开着时打开设置，设置覆盖其上。
-   * （JDK 跳转流程 2026-08-08 已随 Java tab 迁往标题栏 LspIndicator，此处仅保留
+   * （JDK 跳转流程 2026-12-24 已迁回 设置 › Java / 运行，此处仅保留
    * 层级关系本身。） */
   z-index: 1100;
   animation: fadeIn 0.12s ease;

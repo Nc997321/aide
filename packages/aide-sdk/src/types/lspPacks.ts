@@ -24,22 +24,6 @@ export interface InstalledLanguagePack {
   updateAvailable: boolean;
 }
 
-/** 会话前询问卡片上的一种语言（后端 `lsp::workspace_langs::PreflightLang`）。 */
-export interface PreflightLang {
-  lang: string;
-  /** 语言服务器已可用（覆盖 / 语言包 / 捆绑 / PATH 任一）。 */
-  installed: boolean;
-  /** 未安装但语言包目录里有：可「安装并开启」。 */
-  packId?: string;
-}
-
-/** 会话启动前「要不要问开不开语言服务器」（后端 `lsp_session_preflight`）。 */
-export type LspPreflight =
-  | { kind: "untrusted" }
-  | { kind: "decided"; enabled: boolean }
-  | { kind: "nothing" }
-  | { kind: "ask"; langs: PreflightLang[] };
-
 /** Host 语言服务器状态板的一份（`lsp-status` 事件 / `lsp_status` 快照，后端 `lsp::status_board::LangStatus`）。
  *  「就绪」只认 Host 的实测探针：`nav` = 跳转可用，`symbols` = 按名查询可用。 */
 export interface LspBoardStatus {

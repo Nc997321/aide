@@ -21,6 +21,7 @@ import { isHtmlFilePath } from "../../utils/fileLink";
 import { openHtmlInBuiltinBrowser } from "../../composables/useOpenHtml";
 import { marked, handleMarkdownAnchorClick } from "../../utils/markdown";
 import { lspLangFor } from "../../utils/lspLang";
+import FileLanguageStatus from "../lsp/FileLanguageStatus.vue";
 
 const props = defineProps<{
   win: FileWindowState;
@@ -536,7 +537,12 @@ function runClipboardAction(p: Promise<void> | undefined): void {
       </button>
       <span v-if="dirty" class="fw-dirty" v-tooltip="'有未保存的修改'">●</span>
       <span class="fw-title">{{ win.fileName }}</span>
-      <span class="fw-lang">{{ languageLabel }}</span>
+      <FileLanguageStatus
+        v-if="!win.virtual && !win.imageUrl && lspLangFor(win.filePath)"
+        :file-path="win.filePath"
+        :workspace-root="projectRoot"
+      />
+      <span v-else class="fw-lang">{{ languageLabel }}</span>
       <span v-if="win.readonly && !isImage" class="fw-readonly-badge">只读</span>
       <span class="fw-path" v-tooltip="win.filePath">{{ win.filePath }}</span>
 
