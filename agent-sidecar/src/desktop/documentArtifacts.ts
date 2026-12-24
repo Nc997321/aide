@@ -6,9 +6,9 @@ include one top-level fenced code block with language aide-document in your fina
 \`\`\`aide-document
 {"version":1,"path":"docs/design.md","title":"Design proposal","summary":"A short description"}
 \`\`\`
-The UI turns it into a compact file card opening the existing file popup. Use a real
-path on this session's Host (relative to its working directory, or absolute).
-Supported: .md, .markdown, .txt. summary is optional. Never use URLs, line numbers,
+The UI turns it into a compact file card opening the existing file popup (HTML opens
+in the built-in browser). Use a real path on this session's Host (relative to its
+working directory, or absolute). Supported: .md, .markdown, .txt, .html. summary is optional. Never use URLs, line numbers,
 read-only references, source/config files, failed writes, or uncreated files as deliverables.
 Emit once per delivered file, outside lists/quotes/other code fences. Do not repeat
 the document body in chat. Ordinary answers stay ordinary text. Other clients may

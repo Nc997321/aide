@@ -18,15 +18,23 @@ export function parseDocumentArtifact(json: string): DocumentArtifact | null {
     if (!v || v.version !== 1 || typeof v.path !== "string" || typeof v.title !== "string") return null;
     const path = v.path.trim();
     const title = v.title.trim();
-    // 只支持已有文本弹窗的文档格式；拒绝 URL、行号、控制字符与非文件目标。
+    // 只支持文本弹窗或内置浏览器能打开的文档格式；拒绝 URL、行号、控制字符与非文件目标。
     if (!title || title.length > 200 || !path || path.length > 4096 || /[\u0000-\u001f\u007f]/.test(path)) return null;
     if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null;
-    if (!/\.(md|markdown|txt)$/i.test(path) || /[?#]/.test(path)) return null;
+    if (!/\.(md|markdown|txt|html?)$/i.test(path) || /[?#]/.test(path)) return null;
     if (v.summary !== undefined && (typeof v.summary !== "string" || v.summary.length > 500)) return null;
     return { version: 1, path, title, ...(v.summary?.trim() ? { summary: v.summary.trim() } : {}) };
   } catch {
     return null;
   }
+}
+
+export type DocumentArtifactKind = "markdown" | "text" | "html";
+
+/** 文档类型只看扩展名（调用方据此选图标、文案与打开方式）。 */
+export function documentArtifactKind(path: string): DocumentArtifactKind {
+  if (/\.html?$/i.test(path)) return "html";
+  return /\.txt$/i.test(path) ? "text" : "markdown";
 }
 
 /** 规范化身份仅用于当前消息内去重；Host 隔离由消息所属窗口保证。

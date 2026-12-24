@@ -1,7 +1,24 @@
 import { ChatMessage, ContentBlock, TextBlock, ThinkingBlock } from './ChatBlocks';
-import { ArtifactTextSource, DocumentArtifact, DocumentPresentation, collectDocumentArtifacts } from './DocumentArtifacts';
+import { ArtifactTextSource, DocumentArtifact, DocumentPresentation, collectDocumentArtifacts, documentArtifactKind } from './DocumentArtifacts';
 import { MarkdownText } from './MarkdownText';
+import { extBadgeColor } from './ChatWire';
 import { chatModel } from '../ChatModel';
+
+function documentExt(path: string): string {
+  const i: number = path.lastIndexOf('.');
+  return i < 0 || i === path.length - 1 ? '' : path.substring(i + 1).toLowerCase();
+}
+
+function documentKindLabel(path: string): string {
+  const kind: string = documentArtifactKind(path);
+  if (kind === 'html') {
+    return 'HTML';
+  }
+  if (kind === 'text') {
+    return '纯文本';
+  }
+  return 'Markdown';
+}
 
 /** 只用于 assistant 聊天正文。文件预览、用户引用与普通 Markdown 不解释成果协议。 */
 @ComponentV2
@@ -51,9 +68,18 @@ export struct DocumentMessageContent {
   documentCard(document: DocumentArtifact) {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 12 }) {
-        SymbolGlyph($r('sys.symbol.doc'))
-          .fontSize(24)
-          .fontColor([$r('app.color.accent')])
+        Row() {
+          Text(documentExt(document.path).toUpperCase())
+            .fontSize(9.5)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
+        }
+        .width(32)
+        .height(32)
+        .borderRadius(8)
+        .backgroundColor(extBadgeColor(documentExt(document.path)))
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
         Column({ space: 4 }) {
           Text(document.title)
             .fontSize(14)
@@ -71,7 +97,7 @@ export struct DocumentMessageContent {
               .fontColor($r('app.color.text_secondary'))
               .width('100%')
           }
-          Text(/\.txt$/i.test(document.path) ? '纯文本 · 打开文档' : 'Markdown · 打开文档')
+          Text(`${documentKindLabel(document.path)} · 打开文档`)
             .fontSize(11)
             .fontColor($r('app.color.text_secondary'))
         }

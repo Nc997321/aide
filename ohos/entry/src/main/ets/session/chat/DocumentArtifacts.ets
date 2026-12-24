@@ -29,7 +29,7 @@ export function parseDocumentArtifact(json: string): DocumentArtifact | null {
     const title: string = (v['title'] as string).trim();
     if (title === '' || title.length > 200 || path === '' || path.length > 4096 || /[\u0000-\u001f\u007f]/.test(path)) return null;
     if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null;
-    if (!/\.(md|markdown|txt)$/i.test(path) || /[?#]/.test(path)) return null;
+    if (!/\.(md|markdown|txt|html?)$/i.test(path) || /[?#]/.test(path)) return null;
     const summary: Object | undefined = v['summary'];
     if (summary !== undefined && (typeof summary !== 'string' || (summary as string).length > 500)) return null;
     const result: DocumentArtifact = new DocumentArtifact();
@@ -40,6 +40,12 @@ export function parseDocumentArtifact(json: string): DocumentArtifact | null {
   } catch {
     return null;
   }
+}
+
+/** 文档类型只看扩展名（与 SDK documentArtifactKind 同口径）。 */
+export function documentArtifactKind(path: string): string {
+  if (/\.html?$/i.test(path)) return 'html';
+  return /\.txt$/i.test(path) ? 'text' : 'markdown';
 }
 
 function identity(path: string, workspacePath: string): string {

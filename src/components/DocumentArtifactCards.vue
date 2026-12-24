@@ -1,14 +1,25 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { DocumentArtifact } from "@aide/sdk/utils/documentArtifacts";
+import { documentArtifactKind, type DocumentArtifact, type DocumentArtifactKind } from "@aide/sdk/utils/documentArtifacts";
 import { resolveFileLinkPath } from "@aide/sdk/utils/fileLink";
 import { useFileViewer } from "@/composables/useFileViewer";
-import Icon from "./Icon.vue";
+import { openHtmlInBuiltinBrowser } from "@/composables/useOpenHtml";
+import FileTypeIcon from "./FileTypeIcon.vue";
 
 const props = defineProps<{ documents: DocumentArtifact[]; workspacePath?: string }>();
 const viewer = useFileViewer();
 const opening = ref<string | null>(null);
 const error = ref("");
+const KIND_LABEL: Record<DocumentArtifactKind, string> = { markdown: "Markdown", text: "纯文本", html: "HTML" };
+
+function kindLabel(document: DocumentArtifact): string {
+  return KIND_LABEL[documentArtifactKind(document.path)];
+}
+
+function actionLabel(document: DocumentArtifact): string {
+  if (opening.value === document.path) return "正在打开…";
+  return documentArtifactKind(document.path) === "html" ? "在浏览器中打开" : "打开文档";
+}
 
 async function openDocument(document: DocumentArtifact) {
   if (opening.value) return;
@@ -20,7 +31,9 @@ async function openDocument(document: DocumentArtifact) {
   opening.value = document.path;
   try {
     // 明确的交付路径不做同名模糊搜索，避免误开另一个文件。错误由现有弹窗显示。
-    await viewer.open(resolveFileLinkPath(document.path, props.workspacePath), { refreshIfClean: true });
+    const target = resolveFileLinkPath(document.path, props.workspacePath);
+    if (documentArtifactKind(document.path) === "html") await openHtmlInBuiltinBrowser(target);
+    else await viewer.open(target, { refreshIfClean: true });
   } catch (e) {
     error.value = `打开文档失败：${String(e)}`;
   } finally {
@@ -41,12 +54,12 @@ async function openDocument(document: DocumentArtifact) {
       :disabled="opening !== null"
       @click="openDocument(document)"
     >
-      <span class="document-artifact-icon" aria-hidden="true"><Icon name="instruction" :size="20" /></span>
+      <span class="document-artifact-icon" aria-hidden="true"><FileTypeIcon :name="document.path" :size="20" /></span>
       <span class="document-artifact-content">
         <span class="document-artifact-title">{{ document.title }}</span>
         <span class="document-artifact-path">{{ document.path }}</span>
         <span v-if="document.summary" class="document-artifact-summary">{{ document.summary }}</span>
-        <span class="document-artifact-kind">{{ /\.txt$/i.test(document.path) ? "纯文本" : "Markdown" }} · {{ opening === document.path ? "正在打开…" : "打开文档" }}</span>
+        <span class="document-artifact-kind">{{ kindLabel(document) }} · {{ actionLabel(document) }}</span>
       </span>
       <span class="document-artifact-arrow" aria-hidden="true">↗</span>
     </button>
@@ -60,7 +73,7 @@ async function openDocument(document: DocumentArtifact) {
 .document-artifact:hover { background: var(--aide-surface-hover); border-color: var(--aide-border-strong); }
 .document-artifact:focus-visible { outline: 2px solid var(--aide-text-secondary); outline-offset: 2px; }
 .document-artifact:disabled { cursor: wait; }
-.document-artifact-icon { flex-shrink: 0; padding: calc(var(--aide-space-unit) * 2); border-radius: var(--aide-radius-sm); background: var(--aide-surface-default); color: var(--aide-agent-accent); }
+.document-artifact-icon { flex-shrink: 0; padding: calc(var(--aide-space-unit) * 2); border-radius: var(--aide-radius-sm); background: var(--aide-surface-default); }
 .document-artifact-content { display: grid; flex: 1; min-width: 0; gap: var(--aide-space-unit); overflow-wrap: anywhere; }
 .document-artifact-title { font-size: 13px; font-weight: 600; }
 .document-artifact-path { font: 11px/1.6 var(--aide-font-mono); color: var(--aide-text-muted); }

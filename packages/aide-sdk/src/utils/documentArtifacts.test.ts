@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectDocumentArtifacts, parseDocumentArtifact } from "./documentArtifacts";
+import { collectDocumentArtifacts, documentArtifactKind, parseDocumentArtifact } from "./documentArtifacts";
 
 const document = { version: 1, path: "docs/design.md", title: "设计方案", summary: "交互与实现" };
 const fence = (v: unknown) => `\`\`\`aide-document\n${JSON.stringify(v)}\n\`\`\`\n`;
@@ -41,13 +41,23 @@ describe("文档成果展示协议 v1", () => {
     expect(collectDocumentArtifacts([text(fence({ ...document, path: "/work/A.md" }) + fence({ ...document, path: "/work/a.md" }))]).documents).toHaveLength(2);
   });
 
-  it("接收中文空格路径和纯文本，拒绝 URI、控制字符和未支持格式", () => {
+  it("接收中文空格路径、纯文本和 HTML，拒绝 URI、控制字符和未支持格式", () => {
     expect(parseDocumentArtifact(JSON.stringify({ ...document, path: "文档/设计 方案.markdown" }))).not.toBeNull();
     expect(parseDocumentArtifact(JSON.stringify({ ...document, path: "notes.txt" }))).not.toBeNull();
-    for (const path of ["https://example.com/doc.md", "file:///tmp/a.md", "javascript:doc.md", "doc.md:12", "bad\nname.md", "report.pdf", "a.md?x", "a.md#part"]) {
+    expect(parseDocumentArtifact(JSON.stringify({ ...document, path: "docs/prototypes/a.html" }))).not.toBeNull();
+    expect(parseDocumentArtifact(JSON.stringify({ ...document, path: "docs/prototypes/a.HTM" }))).not.toBeNull();
+    for (const path of ["https://example.com/doc.md", "file:///tmp/a.md", "javascript:doc.md", "doc.md:12", "bad\nname.md", "report.pdf", "a.md?x", "a.md#part", "a.html?v=1"]) {
       expect(parseDocumentArtifact(JSON.stringify({ ...document, path }))).toBeNull();
     }
     expect(parseDocumentArtifact(JSON.stringify({ ...document, summary: 42 }))).toBeNull();
+  });
+
+  it("按扩展名区分文档类型，供卡片选图标与打开方式", () => {
+    expect(documentArtifactKind("docs/a.md")).toBe("markdown");
+    expect(documentArtifactKind("docs/a.markdown")).toBe("markdown");
+    expect(documentArtifactKind("notes.txt")).toBe("text");
+    expect(documentArtifactKind("docs/prototypes/a.html")).toBe("html");
+    expect(documentArtifactKind("docs/prototypes/a.HTM")).toBe("html");
   });
 
   it("兼容 CRLF 与波浪围栏", () => {
