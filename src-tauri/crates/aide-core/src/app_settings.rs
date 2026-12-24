@@ -240,6 +240,10 @@ pub struct AppSettings {
     /// 滑出、覆盖内容），true = 常驻 dock 推开内容。纯 UI 状态，Rust 只存取。
     #[serde(default)]
     pub left_sidebar_pinned: bool,
+    /// 右侧窄标签列宽度（px）；0 = 未设，前端用默认（宽屏 340、窄屏 210）。
+    /// 拖出来的界面状态，落 state.json（见 [`UI_STATE_KEYS`]）。
+    #[serde(default)]
+    pub narrow_dock_width: u32,
     /// 侧栏会话列表样式："card"（渐变卡片，默认）/ "row"（行式）。
     /// 纯 UI 皮肤开关，Rust 只存取。
     #[serde(default = "default_session_list_style")]
@@ -337,6 +341,7 @@ impl Default for AppSettings {
             jdk_registry: Vec::new(),
             jdk_prompt_dismissed: Vec::new(),
             left_sidebar_pinned: false,
+            narrow_dock_width: 0,
             session_list_style: default_session_list_style(),
             onboarded: false,
             lsp: LspSettings::default(),
@@ -477,6 +482,8 @@ pub const UI_STATE_KEYS: &[&str] = &[
     "workbenchHeight",
     // 侧栏钉住与否：界面当前形态
     "leftSidebarPinned",
+    // 右侧窄标签列宽度：拖出来的
+    "narrowDockWidth",
     // 「检测到 Java 项目」提示点过「稍后」的工作区
     "jdkPromptDismissed",
     // 首次引导走完没有（与 state.json 里的 claudeMigrationDone 同类）
@@ -670,6 +677,20 @@ mod tests {
         let mut view = serde_json::json!({"onboarded": true, "leftSidebarPinned": false, "theme": "glass"});
         overlay_ui_state(&mut view, &serde_json::json!({"ui": {"leftSidebarPinned": true, "theme": "x"}}));
         assert_eq!(view, serde_json::json!({"onboarded": true, "leftSidebarPinned": true, "theme": "glass"}));
+    }
+
+    #[test]
+    fn narrow_dock_width_is_ui_state_and_round_trips_camel_case() {
+        let mut incoming = serde_json::json!({"narrowDockWidth": 360, "theme": "glass"});
+        let ui = split_ui_state(incoming.as_object_mut().unwrap());
+        assert_eq!(ui.get("narrowDockWidth"), Some(&serde_json::json!(360)));
+        assert_eq!(incoming, serde_json::json!({"theme": "glass"}));
+
+        // Rust 结构体漏声明会让 serde 静默丢字段（重启回默认）——必须 round-trip 得住。
+        let s: AppSettings = serde_json::from_str(r#"{"narrowDockWidth":360}"#).unwrap();
+        assert_eq!(s.narrow_dock_width, 360);
+        let out = serde_json::to_string(&s).unwrap();
+        assert!(out.contains("\"narrowDockWidth\":360"), "{out}");
     }
 
     #[test]

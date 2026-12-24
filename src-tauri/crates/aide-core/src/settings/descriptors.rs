@@ -64,9 +64,9 @@ impl SettingDescriptor {
 }
 
 static DESCRIPTORS: Lazy<Vec<SettingDescriptor>> = Lazy::new(|| {
-    // 界面状态（paneLayouts / workbenchHeight / leftSidebarPinned / jdkPromptDismissed /
-    // onboarded）已搬到 state.json（见 `app_settings::UI_STATE_KEYS`）。它们的描述符只为
-    // 读得进旧文档而留——新的界面状态不要再往这张表里加。
+    // 界面状态（paneLayouts / workbenchHeight / leftSidebarPinned / narrowDockWidth /
+    // jdkPromptDismissed / onboarded）已搬到 state.json（见 `app_settings::UI_STATE_KEYS`）。
+    // 它们的描述符只为读得进旧文档而留——新的界面状态不要再往这张表里加。
     vec![
         ui("settings.fontSize", json!(14), SettingValueKind::Number),
         ui("settings.fontFamily", json!("-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Ubuntu', 'Droid Sans', 'Helvetica Neue', Arial, sans-serif"), SettingValueKind::String),

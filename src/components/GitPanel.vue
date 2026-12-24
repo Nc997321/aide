@@ -586,28 +586,30 @@ defineExpose({ reload });
         <span v-if="aheadBehind.ahead > 0" class="section-badge push-count-badge">↑{{ aheadBehind.ahead }}</span>
         <span v-else-if="hasUnpushed" class="section-badge push-count-badge">{{ unpushedCount }}</span>
         <span v-if="commits.length > 0" class="section-badge commits-badge">{{ commits.length }}</span>
-        <span
-          class="section-header-action fetch-action"
-          :class="{ fetching }"
-          v-tooltip="'git fetch --prune'"
-          @click.stop="onFetch"
-        >
-          {{ fetching ? "Fetching..." : "Fetch ⟳" }}
-        </span>
-        <span
-          class="section-header-action pull-action"
-          :class="{ pulling }"
-          @click.stop="onPull"
-        >
-          {{ pulling ? "Pulling..." : aheadBehind.behind > 0 ? `Pull ↓${aheadBehind.behind}` : "Pull ↓" }}
-        </span>
-        <span
-          v-if="aheadBehind.ahead > 0 || hasUnpushed"
-          class="section-header-action push-action"
-          :class="{ pushing }"
-          @click.stop="onPush"
-        >
-          {{ pushing ? "Pushing..." : aheadBehind.ahead > 0 ? `Push ↑${aheadBehind.ahead}` : "Push ↑" }}
+        <span class="commits-actions">
+          <span
+            class="section-header-action fetch-action"
+            :class="{ fetching }"
+            v-tooltip="'git fetch --prune'"
+            @click.stop="onFetch"
+          >
+            {{ fetching ? "Fetching..." : "Fetch ⟳" }}
+          </span>
+          <span
+            class="section-header-action pull-action"
+            :class="{ pulling }"
+            @click.stop="onPull"
+          >
+            {{ pulling ? "Pulling..." : aheadBehind.behind > 0 ? `Pull ↓${aheadBehind.behind}` : "Pull ↓" }}
+          </span>
+          <span
+            v-if="aheadBehind.ahead > 0 || hasUnpushed"
+            class="section-header-action push-action"
+            :class="{ pushing }"
+            @click.stop="onPush"
+          >
+            {{ pushing ? "Pushing..." : aheadBehind.ahead > 0 ? `Push ↑${aheadBehind.ahead}` : "Push ↑" }}
+          </span>
         </span>
       </button>
       <div v-if="parsedFetchError" class="fetch-error">
@@ -954,6 +956,14 @@ defineExpose({ reload });
 .section-header-staged .section-title { color: var(--aide-success); }
 .section-header-unstaged .section-title { color: var(--aide-warning); }
 .section-header-commits .section-title { color: var(--aide-accent); }
+
+/* Commits 头操作组：窄列放不下时整组折到第二行右对齐，不被面板右缘裁掉。 */
+.section-header-commits { flex-wrap: wrap; row-gap: 4px; }
+.commits-actions {
+  margin-left: auto; display: inline-flex; align-items: center; justify-content: flex-end;
+  flex-wrap: wrap; gap: 6px;
+}
+.commits-actions .section-header-action { margin-left: 0; }
 
 .staged-badge { background: color-mix(in srgb, var(--aide-success) 18%, transparent); color: var(--aide-success); }
 .unstaged-badge { background: color-mix(in srgb, var(--aide-warning) 15%, transparent); color: var(--aide-warning); }

@@ -46,6 +46,7 @@ const defaults: AppSettings = {
   jdkRegistry: [],
   jdkPromptDismissed: [],
   leftSidebarPinned: true,
+  narrowDockWidth: 0,
   sessionListStyle: "card",
   onboarded: false,
   editor: { indentSize: 4, vimMode: false, vimKeybindings: { normal: [], insert: [], visual: [] } },
@@ -114,6 +115,7 @@ export function useSettings() {
       settings.jdkRegistry = s.jdkRegistry ?? defaults.jdkRegistry;
       settings.jdkPromptDismissed = s.jdkPromptDismissed ?? defaults.jdkPromptDismissed;
       settings.leftSidebarPinned = s.leftSidebarPinned ?? defaults.leftSidebarPinned;
+      settings.narrowDockWidth = s.narrowDockWidth ?? defaults.narrowDockWidth;
       settings.sessionListStyle = s.sessionListStyle ?? defaults.sessionListStyle;
       settings.onboarded = s.onboarded ?? defaults.onboarded;
       // 旧配置缺 editor → 整块补默认（默认 4 空格缩进）；vimKeybindings 嵌套逐层补空
@@ -152,6 +154,7 @@ export function useSettings() {
     if (partial.recentLimit !== undefined) settings.recentLimit = partial.recentLimit;
     if (partial.paneLayouts !== undefined) settings.paneLayouts = partial.paneLayouts;
     if (partial.leftSidebarPinned !== undefined) settings.leftSidebarPinned = partial.leftSidebarPinned;
+    if (partial.narrowDockWidth !== undefined) settings.narrowDockWidth = partial.narrowDockWidth;
     if (partial.sessionListStyle !== undefined) settings.sessionListStyle = partial.sessionListStyle;
     if (partial.onboarded !== undefined) settings.onboarded = partial.onboarded;
     // editor 整块替换：后端 set_settings 按 top-level key 整体覆盖，故前端发完整对象

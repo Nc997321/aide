@@ -189,6 +189,9 @@ export interface AppSettings {
   /** 左侧会话栏「钉子」固定状态：false（默认）= QQ 式自动隐藏（贴左边缘悬浮
    *  滑出、覆盖内容），true = 常驻 dock 推开内容。 */
   leftSidebarPinned?: boolean;
+  /** 右侧窄标签列宽度（px）；0/未设 = 用默认（宽屏 340、窄屏 210）。界面状态，
+   *  落 state.json 的 ui（与 paneLayouts / leftSidebarPinned 同类）。 */
+  narrowDockWidth?: number;
   /** 侧栏会话列表样式（卡片/行式），默认 "card"。纯 UI 皮肤，设置「主题样式」tab 切换。 */
   sessionListStyle?: SessionListStyle;
   /** 全局 LSP 设置：按语言 id 覆盖 server 二进制路径（对应后端 LspSettings）。 */

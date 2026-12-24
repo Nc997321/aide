@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * 右侧窄标签列（spec 2026-12-16）：文件树/变更/Git/权限/调用层级/窄应用。
- * 只有存在窄标签时才渲染；固定宽度由 App 的网格轨道给（268px，窄屏 210px）。
- * 没有竖向图标 rail、没有折叠开关——全部手动关闭后整列收起。
+ * 只有存在窄标签时才渲染；宽度由 App 的网格轨道给（`--aide-narrow-w`，可拖左缘把手，
+ * 默认宽屏 340px / 窄屏 210px）。没有竖向图标 rail、没有折叠开关——全部手动关闭后整列收起。
  */
 import { nextTick, ref, watch } from "vue";
 import { useNarrowTabs, narrowTabTitle } from "../../composables/useNarrowTabs";
