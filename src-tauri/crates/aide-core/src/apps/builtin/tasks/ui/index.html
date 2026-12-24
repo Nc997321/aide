@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>项目任务</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="rcd">
+    <div id="main-body" class="rcd-body">
+      <aside class="rcd-left">
+        <div class="rcd-toolbar">
+          <button id="btn-add" class="rcd-tool" type="button" title="新建">＋</button>
+          <button id="btn-del" class="rcd-tool rcd-tool-danger" type="button" title="删除">－</button>
+        </div>
+        <div id="config-list" class="rcd-list"></div>
+        <div class="rcd-list-footer">
+          <button id="btn-detect" class="rcd-detect-btn" type="button">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+            </svg>
+            <span id="detect-label">识别项目任务</span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="rcd-right">
+        <div id="form-empty" class="rcd-empty-state">识别项目任务，或点击 ＋ 新建</div>
+        <form id="form" class="rcd-form" autocomplete="off" hidden>
+          <div id="form-title" class="rcd-form-title"></div>
+          <span id="running-hint" class="rcd-hint" hidden>进程运行中</span>
+          <div class="rcd-task-actions">
+            <button id="btn-run" type="button" class="rcd-btn-primary">运行</button>
+            <button id="btn-stop" type="button" class="rcd-btn-ghost" hidden>停止</button>
+            <button id="btn-package" type="button" class="rcd-btn-ghost" hidden>打包</button>
+            <button id="btn-clean" type="button" class="rcd-btn-ghost" hidden>清理</button>
+          </div>
+          <p id="form-error" class="rcd-error" role="alert" hidden></p>
+
+          <label class="rcd-field">
+            <span class="rcd-label">名称</span>
+            <input id="f-name" type="text" placeholder="service-auth">
+          </label>
+          <label class="rcd-field">
+            <span class="rcd-label">工作目录</span>
+            <input id="f-cwd" type="text" placeholder="/path/to/module">
+          </label>
+          <label class="rcd-field">
+            <span class="rcd-label">运行命令</span>
+            <input id="f-command" type="text" placeholder="mvn spring-boot:run">
+            <span class="rcd-hint">在工作目录中执行的 shell 命令</span>
+          </label>
+
+          <details class="rcd-task-details" id="f-details">
+            <summary>构建命令与启动环境</summary>
+            <label class="rcd-field">
+              <span class="rcd-label">打包命令</span>
+              <input id="f-package" type="text">
+            </label>
+            <label class="rcd-field">
+              <span class="rcd-label">清理命令</span>
+              <input id="f-clean" type="text">
+            </label>
+            <label class="rcd-field">
+              <span class="rcd-label">环境文件</span>
+              <input id="f-envfile" type="text" placeholder=".env.local（相对工作目录）">
+              <span class="rcd-hint">每次执行重新读取。支持单行 KEY=VALUE，变量值按字面传入。</span>
+            </label>
+            <label class="rcd-field">
+              <span class="rcd-label">必填环境变量</span>
+              <input id="f-required" type="text" placeholder="MODEL_ENDPOINT, DATABASE_URL">
+            </label>
+            <label class="rcd-field">
+              <span class="rcd-label">环境变量覆盖</span>
+              <textarea id="f-env" rows="3" spellcheck="false" placeholder="每行一个 KEY=VALUE"></textarea>
+              <span class="rcd-hint">覆盖值保存在当前 Host 的任务配置中。密钥可通过环境文件提供。</span>
+            </label>
+            <p id="f-sources" class="rcd-hint" hidden></p>
+          </details>
+
+          <div class="rcd-field">
+            <span class="rcd-label">JDK（工作区级）</span>
+            <div class="rcd-jdk-readonly">
+              <span id="jdk-val" class="jdk-val shared"></span>
+            </div>
+            <div id="jdk-hint" class="rcd-jdk-hint rcd-hint"></div>
+          </div>
+
+          <div class="rcd-save-row">
+            <button id="btn-save" type="button" class="rcd-btn-primary">保存更改</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div id="detect-overlay" class="rcd-detect-overlay" hidden>
+      <div class="rcd-detect-header">确认项目任务</div>
+      <p id="detect-warning" class="rcd-hint" role="status" hidden></p>
+      <details id="detect-pending-wrap" class="rcd-scan-directories" hidden>
+        <summary id="detect-pending-summary"></summary>
+        <div id="detect-pending" class="rcd-task-actions"></div>
+      </details>
+      <form id="detect-scan-form" class="rcd-task-actions" hidden>
+        <input id="detect-scan-input" type="text" aria-label="工作区相对子目录" placeholder="工作区相对子目录，如 code/frontend">
+        <button id="detect-scan-btn" type="submit" class="rcd-btn-ghost">继续识别子目录</button>
+      </form>
+      <p id="detect-error" class="rcd-error" role="alert" hidden></p>
+      <p id="detect-empty" class="rcd-hint" hidden>未发现项目任务</p>
+      <div id="detect-list" class="rcd-detect-list"></div>
+      <div class="rcd-detect-actions">
+        <button id="detect-close" type="button" class="rcd-btn-ghost">关闭</button>
+        <button id="detect-confirm" type="button" class="rcd-btn-primary">保存选中任务</button>
+      </div>
+    </div>
+  </div>
+  <script src="/aide-app.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -12,7 +12,7 @@ import { useTabOpeners } from "./useTabOpeners";
 import { useSessionWorkspaces } from "./useSessionWorkspaces";
 import { useSessionNames } from "./useSessionNames";
 import { useApps } from "./useApps";
-import { useProjectTasksDialog } from "./useProjectTasksDialog";
+import { useAppDialog } from "./useAppDialog";
 import { listGroups } from "./paneLayout/tree";
 
 const WS_A = { wsKey: "k-a", wsPath: "C:/aide" };
@@ -20,7 +20,7 @@ const WS_B = { wsKey: "k-b", wsPath: "C:/knowledge-server" };
 
 const app = (id: string, name: string, over: Partial<AppInfo> = {}): AppInfo => ({
   id, name, version: "1", icon: null, placement: "right", entry: "index.html", permissions: [],
-  hasServer: false, source: "user", enabled: true, consented: true, grant: "", revision: 1,
+  hasServer: false, entries: [], source: "user", enabled: true, consented: true, grant: "", revision: 1,
   readOnlyTools: [], installed: false, alwaysVisible: false, error: null, ...over,
 });
 
@@ -103,17 +103,33 @@ describe("会话内 ＋ 菜单打开（归这个会话）", () => {
     expect(changes[0].scope.sessionId).toBe("s-a");
   });
 
-  it("项目任务：按该会话所属工作区打开对话框，不新开标签", () => {
+  it("应用声明的入口（open-app:<id>）：按该会话所属工作区打开应用弹窗，不新开标签", () => {
     const pl = usePaneLayout();
     useSessionWorkspaces().setWorkspace("s-a", WS_A);
     pl.openSession("s-a");
     const sid = allTabs().find((t) => t.sessionId === "s-a")!.id;
-    const dialog = useProjectTasksDialog();
+    useApps().apps.value = [
+      app("tasks", "项目任务", {
+        placement: "dialog",
+        permissions: ["tasks"],
+        source: "builtin",
+        entries: [{ slot: "composer-plus", label: "项目任务", icon: null }],
+      }),
+    ];
+    const dialog = useAppDialog();
     dialog.close();
-    useTabOpeners().openFromSession(sid, "tasks");
-    expect(dialog.target.value).toMatchObject({ wsKey: "k-a", wsPath: "C:/aide" });
+    useTabOpeners().openFromSession(sid, "open-app:tasks");
+    expect(dialog.dialog.value).toMatchObject({
+      appId: "tasks",
+      label: "项目任务",
+      ws: { wsKey: "k-a", wsPath: "C:/aide" },
+    });
     expect(allTabs()).toHaveLength(1);
     dialog.close();
+    // 禁用的应用入口不打开
+    useApps().apps.value = [{ ...useApps().apps.value[0], enabled: false }];
+    useTabOpeners().openFromSession(sid, "open-app:tasks");
+    expect(dialog.dialog.value).toBeNull();
   });
 
   it("两个工作区的会话各开各的窄标签；关闭会话不自动关任何窄标签", async () => {

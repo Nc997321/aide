@@ -22,12 +22,19 @@ import { tabLabelOf } from "../utils/browser";
 import { genSessionId } from "./workbenchTerminalState";
 import { useCallHierarchy } from "./useCallHierarchy";
 import { useFileTreeReveal } from "./useFileTreeReveal";
-import { useProjectTasksDialog } from "./useProjectTasksDialog";
+import { useAppDialog } from "./useAppDialog";
 
-export type SessionOpenAction = "terminal" | "page" | "files" | "changes" | "git" | "tasks" | "permissions";
+export type SessionOpenAction =
+  | "terminal"
+  | "page"
+  | "files"
+  | "changes"
+  | "git"
+  | "permissions"
+  | `open-app:${string}`;
 export type NewSessionOpenAction = "terminal" | "page" | "files";
 
-const WORKSPACE_PERMISSIONS = ["workspace:read", "workspace:write", "process"];
+const WORKSPACE_PERMISSIONS = ["workspace:read", "workspace:write", "process", "tasks"];
 
 export function hasWorkspacePermissions(app: Pick<AppInfo, "permissions">): boolean {
   return app.permissions.some((p) => WORKSPACE_PERMISSIONS.includes(p));
@@ -171,15 +178,32 @@ function openApp(appId: string, opts: { ownerTabId?: string | null; fromSidebar?
   );
 }
 
+/** 应用声明的「打开」入口（`entries[].slot = "composer-plus"`）：按该会话所属工作区打开应用弹窗。 */
+function openAppFromSession(ownerTabId: string, appId: string): void {
+  const pl = usePaneLayout();
+  const hit = pl.findTab(ownerTabId);
+  if (!hit) return;
+  const app = useApps().apps.value.find((a) => a.id === appId);
+  if (!app || !app.enabled || app.error) return;
+  const entry = app.entries.find((e) => e.slot === "composer-plus");
+  const ws = tabWorkspaceOf(hit.tab) ?? groupWorkspaceOf(hit.group) ?? pl.recentWorkspace.value;
+  if (hasWorkspacePermissions(app) && !ws) return;
+  useAppDialog().open(app.id, ws ?? null, entry?.label || app.name);
+}
+
 function openFromSession(ownerTabId: string, action: SessionOpenAction): string | null {
   const pl = usePaneLayout();
   const hit = pl.findTab(ownerTabId);
   if (!hit) return null;
+  if (action.startsWith("open-app:")) {
+    if (hit.tab.sessionId) openAppFromSession(ownerTabId, action.slice("open-app:".length));
+    return null;
+  }
   const owner = hit.tab;
   if (!owner.sessionId) {
     // 还没开始的空白会话没有归属：按新会话页语义走（正常入口不会显示「打开」分组）
-    if (action === "tasks") return null;
-    return openFromNewSession(ownerTabId, action === "git" || action === "changes" || action === "permissions" ? "files" : action);
+    if (action === "terminal" || action === "page" || action === "files") return openFromNewSession(ownerTabId, action);
+    return openFromNewSession(ownerTabId, "files");
   }
   const ws = tabWorkspaceOf(owner);
   const groupId = hit.group.id;
@@ -198,13 +222,8 @@ function openFromSession(ownerTabId: string, action: SessionOpenAction): string 
     case "changes":
       openNarrowChangesForTab(owner);
       return null;
-    case "tasks": {
-      const target = ws ?? groupWorkspaceOf(hit.group) ?? pl.recentWorkspace.value;
-      if (!target) return null;
-      useProjectTasksDialog().open(target);
-      return null;
-    }
   }
+  return null;
 }
 
 function openFromNewSession(ownerTabId: string | null, action: NewSessionOpenAction): string | null {
@@ -387,6 +406,7 @@ export function useTabOpeners() {
     openFromNewSession,
     openPageUrl,
     openApp,
+    openAppFromSession,
     openView,
     openPermissionsNarrow,
     openCallHierarchyNarrow,

@@ -12,7 +12,23 @@ pub enum Placement {
     Right,
     /// 左侧栏导航组里的一行，点开占主区。
     Main,
+    /// 只从声明的入口（`entries`）打开，不占右栏 rail / 侧栏 / 命令面板（例如会话 ＋ 菜单的弹窗）。
+    Dialog,
 }
+
+/// 应用声明的宿主入口。位置由宿主提供，应用只说想在哪个槽位开一个入口。
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub slot: String,
+    pub label: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+/// 宿主提供的入口槽位。第一批只有会话输入框 ＋ 菜单的「打开」分组。
+const ENTRY_SLOTS: &[&str] = &["composer-plus"];
+const MAX_ENTRY_LABEL: usize = 40;
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +57,8 @@ pub struct Manifest {
     pub permissions: Vec<String>,
     #[serde(default)]
     pub server: Option<Server>,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
 }
 
 /// 不带参数的权限名。`net` 另可写成 `net:<主机>` 限定到一台主机。
@@ -53,6 +71,7 @@ const PERMISSIONS: &[&str] = &[
     "session:read",
     "composer",
     "process",
+    "tasks",
 ];
 
 const MAX_ID: usize = 40;
@@ -82,6 +101,18 @@ pub fn parse(text: &str, dir_name: &str) -> Result<Manifest, String> {
     for p in &m.permissions {
         if !valid_permission(p) {
             return Err(format!("未知权限「{p}」"));
+        }
+    }
+    for entry in &m.entries {
+        if !ENTRY_SLOTS.contains(&entry.slot.as_str()) {
+            return Err(format!("未知入口槽位「{}」", entry.slot));
+        }
+        let label = entry.label.trim();
+        if label.is_empty() || label.chars().count() > MAX_ENTRY_LABEL || label.chars().any(char::is_control) {
+            return Err(format!("入口 label 不能为空、不能含控制字符，最长 {MAX_ENTRY_LABEL} 个字符"));
+        }
+        if let Some(icon) = &entry.icon {
+            safe_rel(icon).map_err(|e| format!("entry.icon {e}"))?;
         }
     }
     Ok(m)
@@ -191,6 +222,24 @@ mod tests {
         for p in ["fs", "net:", "net:*.example.com", "net:a.com/path", "net:a.com:443", "workspace"] {
             let text = format!(r#"{{"id":"a","name":"A","version":"1","panel":{{"entry":"i.html"}},"permissions":["{p}"]}}"#);
             assert!(parse(&text, "a").is_err(), "permission {p:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn entries_declare_known_slots_with_safe_paths() {
+        let ok = r#"{"id":"a","name":"A","version":"1","panel":{"entry":"i.html","placement":"dialog"},
+            "entries":[{"slot":"composer-plus","label":"项目任务","icon":"ui/plus.svg"}]}"#;
+        let m = parse(ok, "a").unwrap();
+        assert_eq!(m.panel.placement, Placement::Dialog);
+        assert_eq!(m.entries.len(), 1);
+        assert_eq!(m.entries[0].label, "项目任务");
+
+        for bad in [
+            r#"{"id":"a","name":"A","version":"1","panel":{"entry":"i.html"},"entries":[{"slot":"nope","label":"x"}]}"#,
+            r#"{"id":"a","name":"A","version":"1","panel":{"entry":"i.html"},"entries":[{"slot":"composer-plus","label":" "}]}"#,
+            r#"{"id":"a","name":"A","version":"1","panel":{"entry":"i.html"},"entries":[{"slot":"composer-plus","label":"x","icon":"../x.svg"}]}"#,
+        ] {
+            assert!(parse(bad, "a").is_err(), "{bad}");
         }
     }
 

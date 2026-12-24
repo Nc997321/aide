@@ -94,7 +94,8 @@ onBeforeUnmount(() => { disposed = true; });
     <article v-for="app in visibleApps" v-show="!loading" :key="app.id" class="app-card">
       <div>
         <strong>{{ app.name }}</strong>
-        <span v-if="app.installedVersion" class="version">已安装 {{ app.installedVersion }}</span>
+        <span v-if="app.builtin" class="version">内置 {{ app.localVersion }} · 随 Aide 更新</span>
+        <span v-else-if="app.installedVersion" class="version">已安装 {{ app.installedVersion }}</span>
         <span v-else-if="app.installed" class="version">本地安装 {{ app.localVersion }}</span>
         <span v-else-if="app.shadowed" class="version">开发版 {{ app.localVersion }}</span>
         <span v-else class="version">{{ app.availableVersion }}</span>
@@ -103,14 +104,14 @@ onBeforeUnmount(() => { disposed = true; });
         <p v-if="app.enabled === false" class="hint">已禁用</p>
       </div>
       <div class="app-actions">
-        <button v-if="app.availableVersion && (!app.installed || app.canUpdate)" type="button" class="btn"
+        <button v-if="!app.builtin && app.availableVersion && (!app.installed || app.canUpdate)" type="button" class="btn"
           :class="{ primary: !app.canUpdate }"
           :disabled="pending !== null" @click="run(app, 'install')">
           {{ app.canUpdate ? `更新到 ${app.availableVersion}` : "安装" }}
         </button>
         <button v-if="app.enabled != null" type="button" class="btn" :class="{ primary: !app.enabled }" :disabled="pending !== null"
           @click="run(app, 'toggle')">{{ app.enabled ? "禁用" : "启用" }}</button>
-        <button v-if="app.installed || app.shadowed" type="button" class="btn danger" :disabled="pending !== null"
+        <button v-if="!app.builtin && (app.installed || app.shadowed)" type="button" class="btn danger" :disabled="pending !== null"
           @click="run(app, 'uninstall')">{{ removalLabel(app) }}</button>
         <span v-if="pending === app.id" class="hint" role="status">正在处理…</span>
       </div>

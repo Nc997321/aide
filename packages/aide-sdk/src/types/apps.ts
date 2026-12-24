@@ -1,3 +1,12 @@
+/** 应用声明的宿主入口（例如会话输入框 ＋ 菜单的「打开」分组）。 */
+export interface AppEntry {
+  /** 宿主提供的槽位名；第一批只有 `composer-plus`。 */
+  slot: string;
+  label: string;
+  /** 入口图标（应用目录内的相对路径）；缺省用应用图标。 */
+  icon: string | null;
+}
+
 /** 侧栏应用（Aide App）。字段与 Host 的 `apps::store::AppInfo` 同形（camelCase）。 */
 export interface AppInfo {
   id: string;
@@ -5,15 +14,18 @@ export interface AppInfo {
   version: string;
   /** 应用目录内的图标路径（未经同意也可取）。 */
   icon: string | null;
-  /** right = 右栏 rail 的一个 tab；main = 左侧栏导航组里的一行，点开占主区。
+  /** right = 右栏 rail 的一个 tab；main = 左侧栏导航组里的一行，点开占主区；
+   *  dialog = 只从清单声明的入口（entries）打开（例如会话 ＋ 菜单里打开的弹窗）。
    *  清单给初值，用户在面板上挪过就是用户挪到的那个。 */
-  placement: "right" | "main";
+  placement: "right" | "main" | "dialog";
   /** 界面入口（应用目录内的相对路径）。 */
   entry: string;
   permissions: string[];
   hasServer: boolean;
-  /** user = 已安装（`~/.aide/apps`）；workspace = 受信任工作区里的开发态。 */
-  source: "user" | "workspace";
+  /** 清单声明的宿主入口。 */
+  entries: AppEntry[];
+  /** user = 已安装（`~/.aide/apps`）；workspace = 受信任工作区里的开发态；builtin = Aide 内置（随版本更新）。 */
+  source: "user" | "workspace" | "builtin";
   enabled: boolean;
   /** 用户已同意**当前这份**权限与后端入口。 */
   consented: boolean;

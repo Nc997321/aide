@@ -66,16 +66,19 @@ pub struct ListRunConfigsArgs {
 
 async fn list_run_configs(_core: Arc<Core>, a: ListRunConfigsArgs) -> Result<Vec<RunConfig>, String> {
     let ListRunConfigsArgs { ws_key } = a;
-    blocking(move || -> Result<Vec<RunConfig>, String> {
-    let path = configs_path(&ws_key);
+    blocking(move || load_configs(&ws_key)).await
+}
+
+/// 读某工作区的任务配置（含存量 JDK 迁移）。[`list_run_configs`] 与应用桥共用。
+pub(crate) fn load_configs(ws_key: &str) -> Result<Vec<RunConfig>, String> {
+    let path = configs_path(ws_key);
     if !path.exists() {
         return Ok(Vec::new());
     }
     let data = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let mut configs: Vec<RunConfig> = serde_json::from_str(&data).map_err(|e| e.to_string())?;
-    migrate_per_config_java_home(&ws_key, &mut configs, &path);
+    migrate_per_config_java_home(ws_key, &mut configs, &path);
     Ok(configs)
-}).await
 }
 
 /// 存量迁移（2026-08-08）：JDK 选择从 per-config（env.JAVA_HOME）升级为工作区级
@@ -123,16 +126,30 @@ pub struct SaveRunConfigsArgs {
 
 async fn save_run_configs(_core: Arc<Core>, a: SaveRunConfigsArgs) -> Result<(), String> {
     let SaveRunConfigsArgs { ws_key, configs } = a;
-    blocking(move || -> Result<(), String> {
-        let path = configs_path(&ws_key);
-        let parent = path.parent().ok_or("任务配置目录无效")?;
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-        serde_json::to_writer_pretty(&mut temp, &configs).map_err(|e| e.to_string())?;
-        temp.flush().map_err(|e| e.to_string())?;
-        temp.persist(path).map_err(|e| e.to_string())?;
-        Ok(())
-    }).await
+    blocking(move || save_configs(&ws_key, &configs)).await
+}
+
+/// 写某工作区的任务配置。[`save_run_configs`] 与应用桥共用。
+pub(crate) fn save_configs(ws_key: &str, configs: &[RunConfig]) -> Result<(), String> {
+    let path = configs_path(ws_key);
+    let parent = path.parent().ok_or("任务配置目录无效")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(&mut temp, configs).map_err(|e| e.to_string())?;
+    temp.flush().map_err(|e| e.to_string())?;
+    temp.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 应用桥的 `tasks.discover`：复用 [`project_tasks::discover`]（本地规则 + Host 模型运行时），
+/// 返回与 `discover_project_tasks` 命令同样的 JSON 形状。调用方已校验权限与工作区。
+pub(crate) async fn discover_project_tasks_for_app(
+    core: Arc<Core>,
+    cwd: String,
+    subdirectory: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let discovery = project_tasks::discover(core, project_tasks::DiscoverArgs { cwd, subdirectory }).await?;
+    serde_json::to_value(discovery).map_err(|e| e.to_string())
 }
 
 #[derive(Deserialize)]

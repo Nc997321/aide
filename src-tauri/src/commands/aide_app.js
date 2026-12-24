@@ -106,6 +106,24 @@
     ui: {
       toast: (text) => call("ui.toast", { text: String(text) }),
       setBadge: (count) => call("ui.setBadge", { count: Number(count) || 0 }),
+      // 关掉承载本应用的弹窗（不在弹窗里时什么也不做）
+      close: () => call("ui.close"),
+    },
+    // 项目任务（需要 tasks 权限）：配置读写 / 识别由 Host 做，运行 / 停止复用 Aide 的运行配置与终端
+    tasks: {
+      // 当前工作区的任务配置（形状与 run_configs 一致）
+      list: () => call("tasks.list"),
+      save: (configs) => call("tasks.save", { configs }),
+      // 识别项目任务（本地规则 + 模型分析，可能较久）。opts: { subdirectory }
+      discover: (opts) => call("tasks.discover", { subdirectory: opts && opts.subdirectory }),
+      // 运行一条任务：request = { id, action?: "run" | "package" | "clean", restart? }
+      run: (request) => call("tasks.run", request),
+      stop: (id) => call("tasks.stop", { id }),
+      // 当前运行状态快照（按 configId）；状态变化时另推 tasks:state 事件
+      state: () => call("tasks.state"),
+      onState: (fn) => on("tasks:state", fn),
+      // 工作区级 JDK（只读展示）：{ jdk: { home, label } }
+      context: () => call("tasks.context"),
     },
     storage: {
       get: (key) => call("storage.get", { key }),

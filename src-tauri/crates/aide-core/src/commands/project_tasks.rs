@@ -145,8 +145,8 @@ pub(super) async fn check(_core: Arc<Core>, args: CheckArgs) -> Result<(), Strin
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DiscoverArgs {
-    cwd: String,
-    subdirectory: Option<String>,
+    pub(super) cwd: String,
+    pub(super) subdirectory: Option<String>,
 }
 
 #[derive(Serialize)]

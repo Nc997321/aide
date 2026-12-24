@@ -62,13 +62,16 @@ Aide 应用 = 一个文件夹：清单 \`app.json\` + 网页界面（+ 可选后
 - \`icon\`：侧栏入口上的图标，**每个应用都要给一个**（不给就是和别的应用一样的默认图标，用户分不清）。
   首选单色 SVG：\`viewBox="0 0 24 24"\`、线条画、不要背景——Aide 只取它的形状，按主题色着色，
   所以颜色写什么都行，但别画成一整块实心方块。想要彩色就用 PNG（原样显示）。不超过 256KB。
-- \`placement\`：\`right\`（默认，右侧窄面板，适合小工具、小游戏）或 \`main\`（左侧导航里一行，点开占满主区，适合要空间的工具）。
+- \`placement\`：\`right\`（默认，右侧窄面板，适合小工具、小游戏）、\`main\`（左侧导航里一行，点开占满主区，适合要空间的工具）
+  或 \`dialog\`（不占侧栏 / rail，只从 \`entries\` 声明的入口打开，以弹窗呈现）。
   **每次都按这个应用要多大地方来选，别无脑用默认**：表格、多栏、编辑器、要对照着看的东西 → \`main\`。
   这只是初始位置：用户在面板上挪过之后以他挪的为准，你再改清单里的这一项不会把它挪回去。
+- \`entries\`：可选，声明宿主入口：\`[{ "slot": "composer-plus", "label": "项目任务" }]\`——在会话输入框 ＋ 菜单的「打开」分组里多一项（第一批只支持这个槽位）。弹窗里的应用用 \`aide.ui.close()\` 关闭自己。
 - \`permissions\`：只申请用得到的。每多一项，用户就要重新同意一次。
   \`storage\` 存自己的数据 · \`secrets\` 存密码令牌 · \`net\` 访问任意地址 · \`net:<主机名>\` 只访问一台主机 ·
   \`workspace:read\` / \`workspace:write\` 读写工作区文件（读还包括搜索、文件变化通知、在编辑器里打开）·
-  \`process\` 在工作区里运行命令 · \`session:read\` 看 agent 的活动 · \`composer\` 往用户的输入框里填内容。
+  \`process\` 在工作区里运行命令 · \`tasks\` 读写 / 识别当前工作区的项目任务配置并启停（\`aide.tasks.*\`）·
+  \`session:read\` 看 agent 的活动 · \`composer\` 往用户的输入框里填内容。
 - \`server\`：可选，见下文「后端」。
 - 所有路径都是应用文件夹内的相对路径，用正斜杠。
 
@@ -100,6 +103,11 @@ aide.session.onEvent((e) => { /* tool.start / tool.end / subagent.* / turn.start
 await aide.composer.fill("帮我分析这个响应：…");         // 填进用户的输入框，不会替用户发送
 aide.ui.toast("已保存");  aide.ui.setBadge(3);
 const info = await aide.host.info();           // { os, source, host: "local" | "wsl" | "ssh" }
+// 项目任务（需要 tasks 权限）：配置同运行配置对话框；运行复用 Aide 的终端中标签
+const configs = await aide.tasks.list();       // save(configs) / discover({ subdirectory? })
+await aide.tasks.run({ id: "rc_1", action: "run" });   // action: run | package | clean
+await aide.tasks.stop("rc_1");
+aide.tasks.onState((s) => { /* { [configId]: "running" | "stopped" | "crashed" } */ });
 \`\`\`
 
 没申请对应权限的调用会被拒绝（Promise reject，原因写明缺哪项权限）。

@@ -12,6 +12,11 @@ function host(over: Partial<BridgeHost> = {}): BridgeHost {
     openFile: vi.fn(async () => {}),
     hostKind: async () => "wsl" as const,
     hostCall: vi.fn(async () => "from-host"),
+    closeDialog: vi.fn(),
+    runTask: vi.fn(async () => {}),
+    stopTask: vi.fn(async () => {}),
+    taskState: () => ({ rc_1: "running" }),
+    taskContext: async () => ({ jdk: { home: "", label: "" }, workspaceRoot: "C:/ws" }),
     ...over,
   };
 }
@@ -185,5 +190,37 @@ describe("projectTreeChange", () => {
     expect(projectTreeChange([], "/ws/a")).toEqual({ full: true });
     expect(projectTreeChange(["/other/x"], "/ws/a")).toBeNull();
     expect(projectTreeChange([], "")).toBeNull();
+  });
+});
+
+describe("项目任务桥（tasks）", () => {
+  it("运行 / 停止 / 状态 / 上下文由 GUI 答，不经 Host，且要 tasks 权限", async () => {
+    const h = host();
+    expect((await handleBridgeMessage(msg("tasks.run", { id: "rc_1", action: "run", restart: true }), h))?.ok).toBe(true);
+    expect(h.runTask).toHaveBeenCalledWith({ id: "rc_1", action: "run", restart: true });
+    expect((await handleBridgeMessage(msg("tasks.run", { id: "rc_1", action: "package" }), h))?.ok).toBe(true);
+    expect(h.runTask).toHaveBeenLastCalledWith({ id: "rc_1", action: "package", restart: false });
+    expect((await handleBridgeMessage(msg("tasks.stop", { id: "rc_1" }), h))?.ok).toBe(true);
+    expect(h.stopTask).toHaveBeenCalledWith("rc_1");
+    expect(await handleBridgeMessage(msg("tasks.state"), h)).toMatchObject({ result: { rc_1: "running" } });
+    expect(await handleBridgeMessage(msg("tasks.context"), h)).toMatchObject({ result: { workspaceRoot: "C:/ws" } });
+    expect(h.hostCall).not.toHaveBeenCalled();
+
+    const denied = host({ hasPermission: () => false });
+    for (const m of ["tasks.run", "tasks.stop", "tasks.state", "tasks.context"]) {
+      const reply = await handleBridgeMessage(msg(m, { id: "rc_1" }), denied);
+      expect(reply).toMatchObject({ ok: false });
+      expect(reply && !reply.ok && reply.error).toContain("tasks");
+    }
+  });
+
+  it("tasks.list / save / discover 转给 Host；ui.close 关弹窗", async () => {
+    const h = host();
+    expect((await handleBridgeMessage(msg("tasks.list"), h))?.ok).toBe(true);
+    expect(h.hostCall).toHaveBeenCalledWith("tasks.list", {});
+    expect((await handleBridgeMessage(msg("tasks.discover", { subdirectory: "web" }), h))?.ok).toBe(true);
+    expect(h.hostCall).toHaveBeenCalledWith("tasks.discover", { subdirectory: "web" });
+    expect((await handleBridgeMessage(msg("ui.close"), h))?.ok).toBe(true);
+    expect(h.closeDialog).toHaveBeenCalled();
   });
 });

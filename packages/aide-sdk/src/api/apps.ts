@@ -26,6 +26,8 @@ export interface MarketApp {
   installed: boolean;
   canUpdate: boolean;
   shadowed: boolean;
+  /** Aide 内置应用：随版本更新，不可卸载，可禁用。 */
+  builtin: boolean;
 }
 
 interface MarketListing {

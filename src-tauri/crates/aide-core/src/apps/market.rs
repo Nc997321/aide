@@ -59,6 +59,8 @@ pub(super) struct MarketApp {
     installed: bool,
     can_update: bool,
     shadowed: bool,
+    /// Aide 内置应用（随版本更新，不可卸载，可禁用）。
+    builtin: bool,
 }
 
 #[derive(Serialize)]
@@ -163,9 +165,12 @@ fn list_with_catalog(
 ) -> Result<MarketListing, String> {
     let mut entries = std::collections::BTreeMap::new();
     let mut ids = store::market_recovery_ids(roots);
+    // 市场目录不得覆盖内置应用：同 id 的目录条目一律忽略（本地列表里仍会列出内置应用）
+    let builtin_ids: std::collections::BTreeSet<String> =
+        store::list(roots).into_iter().filter(|a| a.source == store::Source::Builtin).map(|a| a.id).collect();
     if let Ok(catalog) = &catalog {
         for entry in &catalog.apps {
-            if entry.compatible() {
+            if entry.compatible() && !builtin_ids.contains(&entry.id) {
                 entries.insert(entry.id.as_str(), entry);
                 ids.insert(entry.id.clone());
             }
@@ -194,12 +199,14 @@ fn list_with_catalog(
                 enabled: None,
                 available_version: entry.map(|entry| entry.version.clone()),
                 shadowed,
+                builtin: false,
             },
         );
     }
-    // 扫描开发版和恢复成功的安装版，补齐本地状态。
+    // 扫描开发版、安装版和内置版，补齐本地状态。
     for local in store::list(roots) {
         let shadowed = local.source == store::Source::Workspace;
+        let builtin = local.source == store::Source::Builtin;
         let local_version =
             (!local.version.is_empty() && (!shadowed || !local.installed)).then_some(local.version);
         let app = apps.entry(local.id.clone()).or_insert_with(|| MarketApp {
@@ -213,9 +220,11 @@ fn list_with_catalog(
             installed: local.installed,
             can_update: false,
             shadowed,
+            builtin,
         });
         app.local_version = local_version;
         app.enabled = local.error.is_none().then_some(local.enabled);
+        app.builtin = builtin;
         if app.available_version.is_none() || (app.installed_version.is_none() && local.installed) {
             app.name = local.name;
         }
@@ -232,6 +241,9 @@ pub(super) fn install(
     version: &str,
     previous: Option<&str>,
 ) -> Result<(), String> {
+    if roots.builtin_apps.join(id).join(manifest::MANIFEST_FILE).is_file() {
+        return Err(format!("「{id}」是 Aide 内置应用，不能从市场安装"));
+    }
     let catalog = fetch_catalog()?;
     let release = catalog
         .apps
@@ -319,6 +331,7 @@ mod tests {
             data: temp.path().join("app-data"),
             workspace_apps: Some(workspace.clone()),
             daily_apps: None,
+            builtin_apps: temp.path().join("builtin-apps"),
             workspace_root: None,
             workspace_trusted: false,
         };
@@ -367,6 +380,7 @@ mod tests {
             data: temp.path().join("app-data"),
             workspace_apps: None,
             daily_apps: None,
+            builtin_apps: temp.path().join("builtin-apps"),
             workspace_root: None,
             workspace_trusted: false,
         };

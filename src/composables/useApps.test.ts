@@ -20,6 +20,7 @@ const app = (id: string, over: Partial<AppInfo> = {}): AppInfo => ({
   entry: "ui/index.html",
   permissions: [],
   hasServer: false,
+  entries: [],
   source: "user",
   enabled: true,
   consented: true,

@@ -891,7 +891,7 @@ function onOverlayClick(e: MouseEvent) {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* 1100：高于 RunConfigsDialog(1000)——对话框开着时打开设置，设置覆盖其上。
+  /* 1100：高于应用弹窗 AppDialog(1000)——对话框开着时打开设置，设置覆盖其上。
    * （JDK 跳转流程 2026-08-08 已随 Java tab 迁往标题栏 LspIndicator，此处仅保留
    * 层级关系本身。） */
   z-index: 1100;

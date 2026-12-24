@@ -29,18 +29,26 @@ import { useFileResolver } from "../../composables/useFileResolver";
 import AppProcessList from "./AppProcessList.vue";
 import { useComposerInserter } from "../../composables/useComposerInserter";
 import { useNotifications } from "../../composables/useNotifications";
+import { useRunProcess } from "../../composables/useRunProcess";
+import { useAppDialog } from "../../composables/useAppDialog";
+import { useSettings } from "@aide/sdk/composables/useSettings";
+import { api } from "@aide/sdk";
 import { errorText } from "../../utils/errors";
 import { describePermission } from "./appPermissions";
 
 const props = defineProps<{
   app: AppInfo;
-  /** 窗口当前显示的工作区根（空串 = 没有打开工作区）。 */
+  /** 面板所在的工作区根（空串 = 没有打开工作区）。 */
   workspaceRoot?: string;
+  /** 面板所在的工作区的 key（弹窗里的应用来自某个会话，带上它；缺省时退回工作区根）。 */
+  workspaceKey?: string;
+  /** 不画自带的顶条（弹窗外壳已有标题栏与关闭）。 */
+  bare?: boolean;
 }>();
 
-/** 这个应用够得着工作区吗（读写文件、起进程）。够不着的应用与工作区无关：切工作区不重载它，
+/** 这个应用够得着工作区吗（读写文件、起进程、项目任务）。够不着的应用与工作区无关：切工作区不重载它，
  *  它的后端也只起一个。 */
-const WORKSPACE_PERMISSIONS = ["workspace:read", "workspace:write", "process"];
+const WORKSPACE_PERMISSIONS = ["workspace:read", "workspace:write", "process", "tasks"];
 const workspace = computed(() =>
   props.workspaceRoot && props.app.permissions.some((p) => WORKSPACE_PERMISSIONS.includes(p)) ? props.workspaceRoot : null,
 );
@@ -104,11 +112,59 @@ const host: BridgeHost = {
   openFile: (path, line) => openResolved(path, workspace.value ?? undefined, line),
   hostKind: async () => hostKindOf((await hostApi.identity()).key),
   hostCall: (method, params) => appsApi.call(props.app.id, method, params, workspace.value),
+  closeDialog: () => useAppDialog().close(props.app.id),
+  runTask: (request) => runTask(request.id, request.action, request.restart),
+  stopTask: (id) => tasks.stop(id),
+  taskState: () => ({ ...runStates.value }),
+  taskContext: async () => {
+    const home = await api.workspaceGetJdk(props.workspaceRoot ?? "").catch(() => "");
+    return { jdk: { home, label: jdkLabel(home) }, workspaceRoot: props.workspaceRoot ?? "" };
+  },
 };
 
 function post(event: string, payload: unknown) {
   frame.value?.contentWindow?.postMessage({ aideApp: 1, event, payload }, "*");
 }
+
+// ── 项目任务（tasks 权限）：配置读写 / 识别在 Host 桥；运行 / 停止复用运行配置 + 终端中标签 ──
+const tasks = useRunProcess();
+const { runStates } = tasks;
+const { settings } = useSettings();
+
+function jdkLabel(home: string): string {
+  if (!home) return "";
+  const entry = (settings.jdkRegistry ?? []).find((e) => e.path === home);
+  return entry ? `${entry.name} · Java ${entry.version}` : `${home}（不在注册表）`;
+}
+
+/** 任务的 wsKey：弹窗带来的会话工作区 key；缺省退回工作区根。 */
+function taskWorkspaceKey(): string {
+  return props.workspaceKey || props.workspaceRoot || "";
+}
+
+async function runTask(id: string, action: "run" | "package" | "clean", restart: boolean): Promise<void> {
+  const wsPath = props.workspaceRoot ?? "";
+  if (!wsPath) throw new Error("没有打开的工作区");
+  // 运行配置按工作区路径存（与旧对话框 / App.vue 同一口径）；终端标签归属用工作区 key
+  const config = (await api.listRunConfigs(wsPath)).find((c) => c.id === id);
+  if (!config) throw new Error("任务配置不存在，请刷新后重试");
+  const jdkHome = await api.workspaceGetJdk(wsPath).catch(() => "");
+  const ctx = { wsKey: taskWorkspaceKey(), wsPath, jdkHome };
+  if (action === "run") {
+    if (restart) await tasks.restart(config, ctx);
+    else await tasks.start(config, ctx);
+  } else {
+    await tasks.runAction(config, action, ctx);
+  }
+}
+
+// 运行状态变了就推给申请了 tasks 权限的应用（模块级 runStates 在窗口内跨弹窗保留）
+watch(
+  runStates,
+  (state) => {
+    if (props.app.permissions.includes("tasks")) post("tasks:state", { ...state });
+  },
+);
 
 async function onMessage(e: MessageEvent) {
   const target = frame.value?.contentWindow;
@@ -236,7 +292,7 @@ const devNotice = computed(() => {
 
 <template>
   <div class="app-panel">
-    <div class="app-bar">
+    <div v-if="!props.bare" class="app-bar">
       <span class="app-name">{{ app.name }}</span>
       <span v-if="app.source === 'workspace'" class="app-tag" v-tooltip="'来自当前工作区的 .aide/apps，文件一改就重载'">开发中</span>
       <div v-if="myProcesses.length > 0" ref="procsEl" class="app-procs">
@@ -255,7 +311,7 @@ const devNotice = computed(() => {
         </div>
       </div>
       <span class="app-spacer" />
-      <button v-if="!app.error" class="app-btn" :disabled="busy" v-tooltip="relocation.tip" @click="relocate">
+      <button v-if="!app.error && app.placement !== 'dialog'" class="app-btn" :disabled="busy" v-tooltip="relocation.tip" @click="relocate">
         {{ relocation.label }}
       </button>
       <button v-if="app.enabled || app.error" class="app-btn" @click="manage">管理应用</button>

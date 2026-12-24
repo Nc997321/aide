@@ -22,6 +22,16 @@ export interface BridgeHost {
   hostKind(): Promise<HostKind>;
   /** 交给 Host（`app_call`）：权限在那边按清单裁决。 */
   hostCall(method: string, params: unknown): Promise<unknown>;
+  /** 关掉承载这个应用的弹窗（`ui.close`）；不在弹窗里时什么也不做。 */
+  closeDialog(): void;
+  /** 运行 / 重启 / 打包 / 清理一条项目任务（复用运行配置与终端中标签）。 */
+  runTask(request: { id: string; action: "run" | "package" | "clean"; restart: boolean }): Promise<void>;
+  /** 停止一条正在跑的项目任务。 */
+  stopTask(id: string): Promise<void>;
+  /** 项目任务当前的运行状态快照：`{ [configId]: "running" | "stopped" | "crashed" }`。 */
+  taskState(): Record<string, string>;
+  /** 只读展示用的工作区级 JDK 与工作区路径：`{ jdk: { home, label }, workspaceRoot }`。 */
+  taskContext(): Promise<{ jdk: { home: string; label: string }; workspaceRoot: string }>;
 }
 
 export type HostKind = "local" | "wsl" | "ssh";
@@ -117,6 +127,12 @@ export async function handleBridgeMessage(data: unknown, host: BridgeHost): Prom
   }
 }
 
+function requirePermission(host: BridgeHost, permission: string, method: string): void {
+  if (!host.hasPermission(permission)) {
+    throw new Error(`应用没有申请权限「${permission}」，不能调用 ${method}`);
+  }
+}
+
 async function dispatch(method: string, params: Record<string, unknown>, host: BridgeHost): Promise<unknown> {
   switch (method) {
     case "theme.get":
@@ -132,15 +148,40 @@ async function dispatch(method: string, params: Record<string, unknown>, host: B
       host.setBadge(Number.isFinite(count) ? Math.max(0, Math.min(MAX_BADGE, Math.floor(count))) : 0);
       return null;
     }
+    case "ui.close":
+      host.closeDialog();
+      return null;
+    // 项目任务：配置读写与识别在 Host 桥（权限在那边判）；运行 / 停止 / 状态是屏幕与终端的事，GUI 答
+    case "tasks.run": {
+      requirePermission(host, "tasks", method);
+      const id = typeof params.id === "string" ? params.id : "";
+      if (!id) throw new Error("tasks.run 需要 id");
+      const action = params.action === "package" || params.action === "clean" ? params.action : "run";
+      await host.runTask({ id, action, restart: params.restart === true });
+      return null;
+    }
+    case "tasks.stop": {
+      requirePermission(host, "tasks", method);
+      const id = typeof params.id === "string" ? params.id : "";
+      if (!id) throw new Error("tasks.stop 需要 id");
+      await host.stopTask(id);
+      return null;
+    }
+    case "tasks.state":
+      requirePermission(host, "tasks", method);
+      return host.taskState();
+    case "tasks.context":
+      requirePermission(host, "tasks", method);
+      return host.taskContext();
     case "composer.fill": {
-      if (!host.hasPermission("composer")) throw new Error("应用没有申请权限「composer」，不能调用 composer.fill");
+      requirePermission(host, "composer", method);
       const text = typeof params.text === "string" ? params.text : "";
       if (!text.trim()) throw new Error("composer.fill 需要 text");
       host.fillComposer(text.slice(0, MAX_COMPOSER_CHARS));
       return null;
     }
     case "editor.open": {
-      if (!host.hasPermission("workspace:read")) throw new Error("应用没有申请权限「workspace:read」，不能调用 editor.open");
+      requirePermission(host, "workspace:read", method);
       const path = typeof params.path === "string" ? params.path : "";
       if (!isSafeRelPath(path)) throw new Error("editor.open 需要 path（工作区内的相对路径）");
       const line = Number(params.line);

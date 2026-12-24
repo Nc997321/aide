@@ -8,13 +8,14 @@ import { defineAsyncComponent } from "vue";
 const FileViewer = defineAsyncComponent(() => import("./components/FileViewer.vue"));
 const SettingsPanel = defineAsyncComponent(() => import("./components/SettingsPanel.vue"));
 const OnboardingWizard = defineAsyncComponent(() => import("./components/onboarding/OnboardingWizard.vue"));
-const RunConfigsDialog = defineAsyncComponent(() => import("./components/RunConfigsDialog.vue"));
+const AppDialog = defineAsyncComponent(() => import("./components/AppDialog.vue"));
 import PaneLayout from "./components/PaneLayout.vue";
 import { OPEN_SETTINGS_KEY } from "./components/panelayout/keys";
 import { chromeOverlayOpen } from "./directives/overlayLayer";
 import { useAutomation } from "./composables/useAutomation";
 import { useMarketplace } from "./composables/useMarketplace";
 import { useApps } from "./composables/useApps";
+import { useAppDialog } from "./composables/useAppDialog";
 import { useNarrowTabs } from "./composables/useNarrowTabs";
 import { useTabOpeners } from "./composables/useTabOpeners";
 import type { NarrowTabKind } from "./composables/paneLayout/catalog";
@@ -50,7 +51,6 @@ import { useGit } from "./composables/useGit";
 import { useProviders } from "./composables/useProviders";
 import { useGitWatcher } from "./composables/useGitWatcher";
 import { useWorkspaceJdk } from "./composables/useWorkspaceJdk";
-import { useProjectTasksDialog } from "./composables/useProjectTasksDialog";
 import { matchShortcut } from "./utils/shortcut";
 import { applyTheme, themes } from "./themes";
 import { listen } from "./api";
@@ -86,10 +86,13 @@ const leftResize = useResizable({
   direction: "left",
   source: staticWidthSource({ initial: 280, min: 220, max: 450 }),
 });
+const NARROW_MIN_PX = 200;
+const NARROW_MAX_PX = 560;
 
 // 侧栏应用状态（左侧栏「应用」区 + 中标签/窄标签里的 AppPanel 共用）。
 const sidebarApps = useApps();
 sidebarApps.start();
+const { dialog: appDialog } = useAppDialog();
 // 应用起的进程：标题栏徽标与面板顶条共用。「去那个工作区」走侧栏的切换入口（唯一入口，不另开一条）。
 const appProcesses = useAppProcesses();
 appProcesses.start();
@@ -104,7 +107,7 @@ const gridTemplateColumns = computed(() => {
     : leftCollapsed.value
       ? "10px"
       : "var(--aide-left-w, 280px)";
-  const narrowCol = hasNarrowTabs.value ? "var(--aide-narrow-w, 268px)" : "0px";
+  const narrowCol = hasNarrowTabs.value ? "1px var(--aide-narrow-w, 340px)" : "0px 0px";
   return `${left} 1px minmax(400px, 1fr) ${narrowCol}`;
 });
 
@@ -206,6 +209,40 @@ const { push: pushNotification, registerActionHandler } = useNotifications();
 const { activeKey: activeWorkspaceKey } = useWorkspaces();
 const workspacePath = ref("");
 const { settings, update: updateSettings, dismissJdkPrompt: persistJdkDismissal } = useSettings();
+
+// 右侧窄标签列宽度：拖动即时写 CSS 变量，松手后防抖落盘（settings.narrowDockWidth，state.json）。
+const narrowWidth = ref(0);
+watch(
+  () => settings.narrowDockWidth,
+  (v) => {
+    narrowWidth.value = v ?? 0;
+  },
+  { immediate: true },
+);
+let narrowWidthSaveTimer: ReturnType<typeof setTimeout> | null = null;
+const narrowResize = useResizable({
+  cssVar: "--aide-narrow-w",
+  direction: "right",
+  source: {
+    active: () => "default",
+    limits: () => ({
+      initial: () => (window.innerWidth <= 820 ? 210 : 340),
+      min: NARROW_MIN_PX,
+      // 给主区留出 400px 下限；窗口更窄时按 min 收（useResizable 自带收敛）。
+      max: () => Math.max(NARROW_MIN_PX, Math.min(NARROW_MAX_PX, window.innerWidth - 420)),
+    }),
+    get: () => narrowWidth.value,
+    set: (_name, px) => {
+      narrowWidth.value = px;
+      if (narrowWidthSaveTimer) clearTimeout(narrowWidthSaveTimer);
+      narrowWidthSaveTimer = setTimeout(() => {
+        narrowWidthSaveTimer = null;
+        void updateSettings({ narrowDockWidth: px });
+      }, 200);
+    },
+  },
+});
+
 // 首次引导：onMounted 里 open()，未 onboarded 时弹全屏向导（OnboardingWizard 在 Task 3 挂载）
 const onboarding = useOnboarding();
 
@@ -216,7 +253,6 @@ let unlistenOpenSessionFromNotification: (() => void) | null = null;
 let unlistenHostOpenFolder: (() => void) | null = null;
 const wb = useWorkbenchTerminal();
 const wbHostEl = ref<HTMLDivElement | null>(null);
-const { target: projectTasksTarget, close: closeProjectTasks } = useProjectTasksDialog();
 // 工作区级 JDK 单例：工作区切换时 loadFor 刷新（提示判定 / 只读展示同源）
 const { jdkHome: workspaceJdk, loadFor: loadWorkspaceJdk } = useWorkspaceJdk();
 
@@ -466,6 +502,7 @@ function jumpCommandItems(): JumpCommand[] {
     { id: "cmd-automation", label: "打开自动化", description: "中标签", icon: "automation", action: () => openers.openView("automation") },
   ];
   for (const app of sidebarApps.apps.value) {
+    if (app.placement === "dialog") continue;
     items.push({
       id: `cmd-app-${app.id}`,
       label: `打开应用：${app.name}`,
@@ -836,7 +873,7 @@ onUnmounted(() => {
 
     <div
       class="app-layout"
-      :class="{ 'is-dragging': leftResize.isDragging.value }"
+      :class="{ 'is-dragging': leftResize.isDragging.value || narrowResize.isDragging.value }"
       :style="{ gridTemplateColumns }"
     >
       <!-- 贴边热区：未固定时鼠标贴左边缘滑出侧栏（QQ 式自动隐藏）。
@@ -890,6 +927,14 @@ onUnmounted(() => {
         <PaneLayout :workspace-path="workspacePath" class="h-full" />
       </div>
 
+      <!-- 窄标签列左缘拖拽把手（仅窄标签列存在时出现） -->
+      <div
+        v-show="hasNarrowTabs"
+        class="resize-handle resize-handle-right"
+        :class="{ active: narrowResize.isDragging.value }"
+        @mousedown="narrowResize.onMousedown"
+      />
+
       <!-- 右侧窄标签列（文件树/变更/Git/权限/调用层级/窄应用）：有标签才出现，全部手动关闭后收起 -->
       <div v-if="hasNarrowTabs" class="panel-narrow">
         <NarrowDock />
@@ -912,11 +957,8 @@ onUnmounted(() => {
       />
       <SettingsPanel v-if="settingsVisible" :initial-tab="settingsInitialTab" @close="settingsVisible = false" />
       <OnboardingWizard v-if="onboarding.visible.value" @workspace-selected="onSidebarWsChanged" />
-      <RunConfigsDialog
-        v-if="projectTasksTarget"
-        :workspace="projectTasksTarget"
-        @close="closeProjectTasks"
-      />
+      <AppDialog v-if="appDialog" />
+      <!-- 终端 xterm 的离屏宿主容器：新会话先落在这里，标签挂载后搬进标签容器 -->
       <!-- 终端 xterm 的离屏宿主容器：新会话先落在这里，标签挂载后搬进标签容器 -->
       <div ref="wbHostEl" class="wb-host" aria-hidden="true" />
     </div>
@@ -949,17 +991,8 @@ onUnmounted(() => {
   cursor: col-resize;
 }
 
-/* 窄标签列固定宽度（窄屏响应 210px）；有窄标签才占轨道（见 gridTemplateColumns）。 */
-.app-layout {
-  --aide-narrow-w: 268px;
-}
-@media (max-width: 820px) {
-  .app-layout {
-    --aide-narrow-w: 210px;
-  }
-}
-
-/* 四个轨道靠 grid-column 显式钉住（左侧栏 / 分隔线 / 主区 / 窄标签列）。 */
+/* 五个轨道靠 grid-column 显式钉住（左侧栏 / 分隔线 / 主区 / 窄列把手 / 窄标签列）。
+   窄标签列宽度由 useResizable 写到 :root 的 --aide-narrow-w（默认值见 App 的窄列 source）。 */
 .panel-left {
   grid-column: 1;
   height: 100%;
@@ -1026,7 +1059,7 @@ onUnmounted(() => {
 }
 
 .panel-narrow {
-  grid-column: 4;
+  grid-column: 5;
   height: 100%;
   min-width: 0;
   overflow: hidden;
@@ -1044,6 +1077,10 @@ onUnmounted(() => {
 
 .resize-handle-left {
   grid-column: 2;
+}
+
+.resize-handle-right {
+  grid-column: 4;
 }
 
 .resize-handle::after {

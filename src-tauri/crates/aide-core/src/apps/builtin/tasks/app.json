@@ -1,0 +1,11 @@
+{
+  "id": "tasks",
+  "name": "项目任务",
+  "version": "1.0.0",
+  "icon": "ui/icon.svg",
+  "panel": { "entry": "ui/index.html", "placement": "dialog" },
+  "entries": [
+    { "slot": "composer-plus", "label": "项目任务" }
+  ],
+  "permissions": ["tasks"]
+}

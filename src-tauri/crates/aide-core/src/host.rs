@@ -57,6 +57,8 @@ pub fn start(core: &Arc<Core>) {
         });
     }
     core.automation.start(core);
+    // 内置应用：随 Host 二进制分发，启动时落到管理目录（内容没变不重写）
+    crate::apps::builtin::seed();
     // 侧栏应用：盯着应用目录（开发态应用的出现 / 热加载 / 开发日志都靠它，不靠界面轮询）
     crate::apps::start(core);
     // 内置插件：确保已安装 / 版本更新（git 网络 IO，后台；用户卸载 / 禁用的不复活）。

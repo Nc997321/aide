@@ -23,7 +23,7 @@ import { useSessionState } from "@/composables/useSessionState";
 import { pickAnswer } from "./answerSlot";
 import HeroWelcome from "./hero/HeroWelcome.vue";
 import OpenCards from "./hero/OpenCards.vue";
-import type { PlusOpenKind } from "./composerPlus";
+import type { PlusOpenTool } from "./composerPlus";
 import { DEFAULT_CHAT_MODE, type ChatMode } from "./modes";
 import ChatInputBox from "./ChatInputBox.vue";
 import { pickWorkingVerb } from "./workingVerbs";
@@ -143,8 +143,8 @@ const emit = defineEmits<{
   "rollback-text-consumed": [];
   /** 排队条上点了 ×：撤回这条排队消息 */
   "withdraw-queued": [queueId: string];
-  /** 输入框 ＋ 菜单「打开」分组：终端 / 页面 / 文件树 / 变更 / Git */
-  "open-tool": [kind: PlusOpenKind];
+  /** 输入框 ＋ 菜单「打开」分组：终端 / 页面 / 文件树 / 变更 / Git / 应用入口 */
+  "open-tool": [kind: PlusOpenTool];
   /** 新会话页「打开」卡片：终端 / 页面 / 文件树 */
   "open-card": [kind: "terminal" | "page" | "files"];
 }>();
@@ -1013,7 +1013,7 @@ function onOpenBgDock(taskId: string) {
         @permission-mode-changed="permissionMode = $event"
         :subsession="plusSubsession"
         @new-subsession="spawnFromPlus"
-        @open-tool="(k: PlusOpenKind) => emit('open-tool', k)"
+        @open-tool="(k: PlusOpenTool) => emit('open-tool', k)"
       />
       <OpenCards v-if="isHero" :mode="props.mode" @open="(k) => emit('open-card', k)" />
     </div>

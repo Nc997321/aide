@@ -11,16 +11,20 @@ import { computed, ref } from "vue";
 import Icon from "../Icon.vue";
 import ComposerPopover from "./ComposerPopover.vue";
 import type { PlusAction } from "./composerPlus";
+import { useApps } from "../../composables/useApps";
+import { hasWorkspacePermissions } from "../../composables/useTabOpeners";
 
 const props = defineProps<{
   chatOnly?: boolean;
   subsession?: { running: number; max: number } | null;
-  /** 已有会话才显示「打开」分组（终端/页面/文件树/变更/Git）；新会话页只留输入三项 */
+  /** 已有会话才显示「打开」分组（终端/页面/文件树/变更/Git/应用入口）；新会话页只留输入三项 */
   canOpen?: boolean;
   /** 当前上下文是否有工作区（日常/无工作区时隐藏文件树与 Git） */
   workspaceAvailable?: boolean;
 }>();
 const emit = defineEmits<{ pick: [action: PlusAction] }>();
+
+const { apps, icons } = useApps();
 
 const OPEN_ITEMS = [
   { kind: "terminal", label: "终端", needsWs: false, icon: '<rect x="1.8" y="3" width="12.4" height="10" rx="1.8" stroke="currentColor" stroke-width="1.2"/><path d="m4.6 6.4 2 1.7-2 1.7M8.4 10h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>' },
@@ -28,11 +32,26 @@ const OPEN_ITEMS = [
   { kind: "files", label: "文件树", needsWs: true, icon: '<path d="M2.4 4.4A1.4 1.4 0 0 1 3.8 3h2.5l1.3 1.5h4.6a1.4 1.4 0 0 1 1.4 1.4v5.7a1.4 1.4 0 0 1-1.4 1.4H3.8a1.4 1.4 0 0 1-1.4-1.4V4.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>' },
   { kind: "changes", label: "变更", needsWs: false, icon: '<rect x="3" y="2.2" width="10" height="11.6" rx="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5.5 5.6h5M5.5 8h5M5.5 10.4h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' },
   { kind: "git", label: "Git", needsWs: true, icon: '<circle cx="5" cy="3.6" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="5" cy="12.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><circle cx="11" cy="6.4" r="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M5 5.2v5.6M11 8v.6c0 1.6-2 1.8-3.4 2.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' },
-  { kind: "tasks", label: "项目任务", needsWs: true, icon: '<path d="M5.2 3.3v9.4L12.5 8Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>' },
 ] as const;
 
 const visibleOpenItems = computed(() =>
   OPEN_ITEMS.filter((item) => !item.needsWs || props.workspaceAvailable !== false),
+);
+
+/** 「打开」分组里由应用声明的入口（`entries[].slot = "composer-plus"`），接在静态项后面。 */
+const appOpenItems = computed(() =>
+  apps.value
+    .filter((app) => app.enabled && !app.error && app.entries.some((e) => e.slot === "composer-plus"))
+    .filter((app) => !hasWorkspacePermissions(app) || props.workspaceAvailable !== false)
+    .map((app) => {
+      const entry = app.entries.find((e) => e.slot === "composer-plus")!;
+      return {
+        appId: app.id,
+        label: entry.label,
+        iconUrl: icons[app.id]?.url ?? null,
+        mask: icons[app.id]?.kind === "mask",
+      };
+    }),
 );
 
 const subFull = computed(() => !!props.subsession && props.subsession.running >= props.subsession.max);
@@ -108,6 +127,27 @@ function pick(action: PlusAction) {
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" v-html="item.icon" />
           <span class="cplus-label">{{ item.label }}</span>
         </button>
+        <button
+          v-for="item in appOpenItems"
+          :key="`app-${item.appId}`"
+          type="button"
+          role="menuitem"
+          class="cplus-item"
+          :data-open-app="item.appId"
+          @click="pick(`open-app:${item.appId}` as PlusAction)"
+        >
+          <span
+            v-if="item.mask && item.iconUrl"
+            class="cplus-app-icon cplus-app-icon--mask"
+            :style="{ '--app-icon': `url(${item.iconUrl})` }"
+            aria-hidden="true"
+          />
+          <img v-else-if="item.iconUrl" class="cplus-app-icon" :src="item.iconUrl" alt="" aria-hidden="true" />
+          <svg v-else viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M5.2 3.3v9.4L12.5 8Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+          </svg>
+          <span class="cplus-label">{{ item.label }}</span>
+        </button>
       </template>
     </div>
   </ComposerPopover>
@@ -161,6 +201,18 @@ function pick(action: PlusAction) {
 }
 .cplus-label {
   flex: 1;
+}
+.cplus-app-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  color: var(--aide-text-muted);
+}
+.cplus-app-icon--mask {
+  background: currentColor;
+  -webkit-mask: var(--app-icon) center / contain no-repeat;
+  mask: var(--app-icon) center / contain no-repeat;
 }
 .cplus-key {
   font-size: 11px;

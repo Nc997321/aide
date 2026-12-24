@@ -32,7 +32,7 @@ import { usePaneLayout, __resetPaneLayoutForTest } from "../composables/usePaneL
 
 const app = (id: string, name: string, placement: AppInfo["placement"]): AppInfo => ({
   id, name, version: "1", icon: null, placement, entry: "index.html", permissions: [],
-  hasServer: false, source: "user", enabled: true, consented: true, grant: "", revision: 1,
+  hasServer: false, entries: [], source: "user", enabled: true, consented: true, grant: "", revision: 1,
   readOnlyTools: [], installed: false, alwaysVisible: false, error: null,
 });
 

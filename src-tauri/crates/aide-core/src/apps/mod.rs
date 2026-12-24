@@ -5,6 +5,7 @@
 //! 这些命令**不进 `aide-link` 暴露目录**：面板只在桌面。
 
 pub mod bridge;
+pub mod builtin;
 pub mod manifest;
 mod market;
 pub mod net;
@@ -85,6 +86,7 @@ fn roots(core: &Core) -> Roots {
         user_apps: base.join("apps"),
         workspace_apps,
         daily_apps,
+        builtin_apps: base.join(builtin::DIR),
         workspace_root: None,
         workspace_trusted: false,
         data: base.join("app-data"),
@@ -292,6 +294,32 @@ pub struct AppCallArgs {
 }
 
 async fn app_call(core: Arc<Core>, a: AppCallArgs) -> Result<Value, String> {
+    // 识别项目任务要走模型运行时（异步、可能较久）：权限与工作区校验仍在桥一处做完，
+    // 再交给异步分支；其余方法照旧走同步分发。
+    if a.method == "tasks.discover" {
+        let c = Arc::clone(&core);
+        let workspace = a.workspace.clone();
+        let app_id = a.app_id.clone();
+        let root = blocking(move || -> Result<PathBuf, String> {
+            let roots = roots_at(&c, workspace.as_deref())?;
+            bridge::authorize(&roots, &app_id, "tasks.discover")?;
+            let root = roots.workspace_root.ok_or("没有打开的工作区")?;
+            root.canonicalize().map_err(|e| format!("工作区不可用：{e}"))
+        })
+        .await?;
+        let subdirectory = a
+            .params
+            .get("subdirectory")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string);
+        return crate::commands::run_configs::discover_project_tasks_for_app(
+            core,
+            root.to_string_lossy().into_owned(),
+            subdirectory,
+        )
+        .await;
+    }
     blocking(move || {
         let roots = roots_at(&core, a.workspace.as_deref())?;
         let ctx = bridge::Ctx {

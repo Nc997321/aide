@@ -67,6 +67,9 @@ const METHODS: &[(&str, Need)] = &[
     ("process.kill", Need::Permission("process")),
     ("process.list", Need::Permission("process")),
     ("process.attach", Need::Permission("process")),
+    ("tasks.list", Need::Permission("tasks")),
+    ("tasks.save", Need::Permission("tasks")),
+    ("tasks.discover", Need::Permission("tasks")),
     ("tools.list", Need::Server),
     ("tools.call", Need::Server),
 ];
@@ -74,8 +77,9 @@ const METHODS: &[(&str, Need)] = &[
 /// 同一进程内串行化 KV 的读改写（两个面板同时写不丢更新）。
 static STORAGE_LOCK: Mutex<()> = Mutex::new(());
 
-pub fn call(ctx: &Ctx, id: &str, method: &str, params: &Value) -> Result<Value, String> {
-    let roots = ctx.roots;
+/// 定位应用、核对方法存在、按清单判权限。**权限检查只在这里**——同步的 [`call`] 与
+/// `app_call` 的异步分支（`tasks.discover`）共用同一道门。
+pub(super) fn authorize(roots: &Roots, id: &str, method: &str) -> Result<Located, String> {
     let app = store::locate(roots, id)?;
     app.usable(roots)?;
     let Some(&(_, need)) = METHODS.iter().find(|(name, _)| *name == method) else {
@@ -94,6 +98,12 @@ pub fn call(ctx: &Ctx, id: &str, method: &str, params: &Value) -> Result<Value, 
         }
         _ => {}
     }
+    Ok(app)
+}
+
+pub fn call(ctx: &Ctx, id: &str, method: &str, params: &Value) -> Result<Value, String> {
+    let roots = ctx.roots;
+    let app = authorize(roots, id, method)?;
     let workspace = roots.workspace_root.as_deref();
     match method {
         "host.info" => Ok(json!({ "os": std::env::consts::OS, "source": app.source })),
@@ -148,6 +158,27 @@ pub fn call(ctx: &Ctx, id: &str, method: &str, params: &Value) -> Result<Value, 
             let since = params.get("since").and_then(Value::as_u64).unwrap_or(0);
             ctx.processes.attach(id, process_workspace(roots)?, run_id(params)?, since)
         }
+        // 项目任务的配置读写：复用 Host 的 run_configs（同一份文件、同一套迁移逻辑）。
+        // 面板带来的工作区根按 path_to_key 算 wsKey，与前端 wsKey / 工作区 JDK 同口径。
+        "tasks.list" => {
+            let ws_key = tasks_workspace_key(roots)?;
+            let configs = crate::commands::run_configs::load_configs(&ws_key)?;
+            serde_json::to_value(configs).map_err(|e| e.to_string())
+        }
+        "tasks.save" => {
+            let ws_key = tasks_workspace_key(roots)?;
+            let configs: Vec<crate::commands::run_configs::RunConfig> = params
+                .get("configs")
+                .cloned()
+                .ok_or_else(|| "tasks.save 需要 configs".to_string())
+                .and_then(|v| serde_json::from_value(v).map_err(|e| format!("configs 不合法：{e}")))?;
+            let root = workspace.ok_or("没有打开的工作区")?.canonicalize().map_err(|e| format!("工作区不可用：{e}"))?;
+            for config in &configs {
+                ensure_config_cwd_inside(&root, config)?;
+            }
+            crate::commands::run_configs::save_configs(&ws_key, &configs)?;
+            Ok(Value::Null)
+        }
         "tools.list" => backend(ctx, &app, "tools/list", json!({})),
         "tools.call" => {
             let name = params.get("name").and_then(Value::as_str).ok_or("tools.call 需要 name")?;
@@ -175,6 +206,34 @@ fn backend(ctx: &Ctx, app: &Located, method: &str, params: Value) -> Result<Valu
         app.dev_log(&format!("server {method} failed: {e}"));
     }
     result
+}
+
+/// 任务配置的键：由面板带来的工作区根推出（`path_to_key` 与前端 wsKey 同口径）。
+fn tasks_workspace_key(roots: &Roots) -> Result<String, String> {
+    let workspace = roots.workspace_root.as_deref().ok_or("没有打开的工作区")?;
+    let text = workspace.to_string_lossy();
+    if text.trim().is_empty() {
+        return Err("没有打开的工作区".into());
+    }
+    Ok(crate::commands::workspace::path_to_key(&text))
+}
+
+/// 任务配置的工作目录必须真实存在且落在面板所在的工作区内（应用边界不放松）。
+fn ensure_config_cwd_inside(root: &std::path::Path, config: &crate::commands::run_configs::RunConfig) -> Result<(), String> {
+    let cwd = config.cwd.trim();
+    if cwd.is_empty() {
+        return Err(format!("任务「{}」缺少工作目录", config.name));
+    }
+    let real = std::path::Path::new(cwd)
+        .canonicalize()
+        .map_err(|_| format!("任务「{}」的工作目录不存在：{cwd}", config.name))?;
+    if !real.starts_with(root) {
+        return Err(format!("任务「{}」的工作目录在工作区之外：{cwd}", config.name));
+    }
+    if !real.is_dir() {
+        return Err(format!("任务「{}」的工作目录不是目录：{cwd}", config.name));
+    }
+    Ok(())
 }
 
 /// 起进程的地方：得有工作区，而且是受信任的——应用跑的多半是工程自己定义的脚本
@@ -421,5 +480,24 @@ mod tests {
         let grant = store::list(&roots)[0].grant.clone();
         store::consent(&roots, "db", &grant).unwrap();
         assert!(call(&roots, "db", "tools.list", &json!({})).unwrap_err().contains("没有 Node"));
+    }
+
+    #[test]
+    fn task_config_cwds_must_stay_inside_the_workspace() {
+        let roots = consented("taskcwd", &["tasks"]);
+        let root = roots.workspace_root.as_ref().unwrap().canonicalize().unwrap();
+        let sub = root.join("mod");
+        std::fs::create_dir_all(&sub).unwrap();
+        let outside = std::env::temp_dir().canonicalize().unwrap();
+        let cfg = |name: &str, cwd: &str| -> crate::commands::run_configs::RunConfig {
+            serde_json::from_value(json!({ "id": "rc_1", "name": name, "cwd": cwd, "command": "echo hi" })).unwrap()
+        };
+        ensure_config_cwd_inside(&root, &cfg("ok", &sub.to_string_lossy())).unwrap();
+        assert!(ensure_config_cwd_inside(&root, &cfg("root", &root.to_string_lossy())).is_ok());
+        assert!(ensure_config_cwd_inside(&root, &cfg("out", &outside.to_string_lossy()))
+            .unwrap_err().contains("工作区之外"));
+        assert!(ensure_config_cwd_inside(&root, &cfg("gone", &sub.join("nope").to_string_lossy()))
+            .unwrap_err().contains("不存在"));
+        assert!(ensure_config_cwd_inside(&root, &cfg("empty", "")).unwrap_err().contains("缺少工作目录"));
     }
 }

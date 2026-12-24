@@ -18,7 +18,9 @@ const emit = defineEmits<{
 }>();
 
 const { installedPlugins, sources, refreshSource } = useMarketplace();
-const { apps, badges, icons } = useApps();
+const { apps: allApps, badges, icons } = useApps();
+/** dialog 形态的应用只从自己的入口打开（例如会话 ＋ 菜单），不占左侧栏位置。 */
+const apps = computed(() => allApps.value.filter((a) => a.placement !== "dialog"));
 const pl = usePaneLayout();
 const openers = useTabOpeners();
 const { show } = useContextMenu();
@@ -49,8 +51,8 @@ function onDockMenu(e: MouseEvent) {
   );
 }
 
-function appKindLabel(placement: "right" | "main"): string {
-  return placement === "right" ? "窄" : "中";
+function appKindLabel(placement: "right" | "main" | "dialog"): string {
+  return placement === "right" ? "窄" : placement === "main" ? "中" : "";
 }
 </script>
 

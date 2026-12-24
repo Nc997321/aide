@@ -1,7 +1,21 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
+import type { AppInfo } from "@aide/sdk/types/apps";
 import ComposerPlusMenu from "./ComposerPlusMenu.vue";
+import { useApps } from "../../composables/useApps";
+
+const tasksApp: AppInfo = {
+  id: "tasks", name: "项目任务", version: "1.0.0", icon: null, placement: "dialog",
+  entry: "ui/index.html", permissions: ["tasks"], hasServer: false,
+  entries: [{ slot: "composer-plus", label: "项目任务", icon: null }],
+  source: "builtin", enabled: true, consented: true, grant: "", revision: 1,
+  readOnlyTools: [], installed: false, alwaysVisible: true, error: null,
+};
+
+beforeEach(() => {
+  useApps().apps.value = [];
+});
 
 function open(props: Record<string, unknown>) {
   const w = mount(ComposerPlusMenu, {
@@ -59,29 +73,47 @@ describe("ComposerPlusMenu · 打开分组（标签与浏览器融合）", () =>
     w.unmount();
   });
 
-  it("已有会话：有「打开」分组六项，点击发出对应 open-* 动作", async () => {
+  it("已有会话：有「打开」分组静态五项，点击发出对应 open-* 动作", async () => {
     const w = open({ canOpen: true, workspaceAvailable: true });
     await w.find(".cplus").trigger("click");
     expect(document.querySelector(".cplus-section")?.textContent).toContain("打开");
     const kinds = [...document.querySelectorAll<HTMLButtonElement>("[data-open-kind]")].map((b) => b.dataset.openKind);
-    expect(kinds).toEqual(["terminal", "page", "files", "changes", "git", "tasks"]);
+    expect(kinds).toEqual(["terminal", "page", "files", "changes", "git"]);
 
     document.querySelector<HTMLButtonElement>('[data-open-kind="terminal"]')!.click();
     expect(w.emitted("pick")?.[0]).toEqual(["open-terminal"]);
     await w.find(".cplus").trigger("click");
     document.querySelector<HTMLButtonElement>('[data-open-kind="changes"]')!.click();
     expect(w.emitted("pick")?.[1]).toEqual(["open-changes"]);
-    await w.find(".cplus").trigger("click");
-    document.querySelector<HTMLButtonElement>('[data-open-kind="tasks"]')!.click();
-    expect(w.emitted("pick")?.[2]).toEqual(["open-tasks"]);
     w.unmount();
   });
 
-  it("无工作区（日常）时隐藏文件树、Git 与项目任务，终端/页面/变更仍在", async () => {
+  it("应用声明的入口列在「打开」分组末尾，点击发出 open-app:<id>", async () => {
+    useApps().apps.value = [tasksApp];
+    const w = open({ canOpen: true, workspaceAvailable: true });
+    await w.find(".cplus").trigger("click");
+    const appItem = document.querySelector<HTMLButtonElement>('[data-open-app="tasks"]');
+    expect(appItem?.textContent).toContain("项目任务");
+    appItem!.click();
+    expect(w.emitted("pick")?.[0]).toEqual(["open-app:tasks"]);
+    w.unmount();
+  });
+
+  it("禁用的应用不在 ＋ 菜单里出现", async () => {
+    useApps().apps.value = [{ ...tasksApp, enabled: false }];
+    const w = open({ canOpen: true, workspaceAvailable: true });
+    await w.find(".cplus").trigger("click");
+    expect(document.querySelector('[data-open-app="tasks"]')).toBeNull();
+    w.unmount();
+  });
+
+  it("无工作区（日常）时隐藏文件树、Git 与需要工作区的应用入口，终端/页面/变更仍在", async () => {
+    useApps().apps.value = [tasksApp];
     const w = open({ canOpen: true, workspaceAvailable: false });
     await w.find(".cplus").trigger("click");
     const kinds = [...document.querySelectorAll<HTMLButtonElement>("[data-open-kind]")].map((b) => b.dataset.openKind);
     expect(kinds).toEqual(["terminal", "page", "changes"]);
+    expect(document.querySelector('[data-open-app="tasks"]')).toBeNull();
     w.unmount();
   });
 });

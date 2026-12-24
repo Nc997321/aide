@@ -5,7 +5,7 @@ import ThemedSelect from "../ThemedSelect.vue";
 import ChatSendButton from "../ChatSendButton.vue";
 import ModelEffortPicker from "./ModelEffortPicker.vue";
 import ComposerPlusMenu from "./ComposerPlusMenu.vue";
-import type { PlusAction, PlusOpenKind } from "./composerPlus";
+import type { PlusAction, PlusOpenTool } from "./composerPlus";
 import { useAutoGrow } from "@/composables/useAutoGrow";
 import ContextUsageRing from "./ContextUsageRing.vue";
 import ContextUsagePanel from "./ContextUsagePanel.vue";
@@ -120,8 +120,8 @@ const emit = defineEmits<{
   "permission-mode-changed": [mode: string];
   /** ＋ 菜单「新建子会话」：浮窗由 ChatPanel 开（与消息里选中「派给子会话」同一张） */
   "new-subsession": [];
-  /** ＋ 菜单「打开」分组：终端 / 页面 / 文件树 / 变更 / Git（由宿主按当前会话归属打开） */
-  "open-tool": [kind: PlusOpenKind];
+  /** ＋ 菜单「打开」分组：终端 / 页面 / 文件树 / 变更 / Git / 应用声明的入口（由宿主按当前会话归属打开） */
+  "open-tool": [kind: PlusOpenTool];
 }>();
 
 const rootEl = ref<HTMLElement | null>(null);
@@ -1283,6 +1283,10 @@ function insertTrigger(ch: "@" | "/") {
 }
 
 function onPlusAction(action: PlusAction) {
+  if (action.startsWith("open-app:")) {
+    emit("open-tool", action as `open-app:${string}`);
+    return;
+  }
   switch (action) {
     case "files":
       filePickerEl.value?.click();
@@ -1310,9 +1314,6 @@ function onPlusAction(action: PlusAction) {
       return;
     case "open-git":
       emit("open-tool", "git");
-      return;
-    case "open-tasks":
-      emit("open-tool", "tasks");
       return;
   }
 }

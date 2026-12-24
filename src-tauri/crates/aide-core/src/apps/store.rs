@@ -29,6 +29,8 @@ pub enum Source {
     User,
     /// 开发态：受信任工作区的 `.aide/apps/<id>/`
     Workspace,
+    /// 内置：随 Host 二进制分发，启动时落到 `~/.aide/builtin-apps/<id>/`（`apps::builtin`）。
+    Builtin,
 }
 
 #[derive(Clone, Debug)]
@@ -39,6 +41,8 @@ pub struct Roots {
     /// 日常目录的应用目录（恒受信任）。会话可以住在日常目录而窗口开着别的工作区——agent 把应用写在
     /// 自己的 cwd 里，只扫活动工作区就永远看不到它。与 `workspace_apps` 相同时只扫一遍。
     pub daily_apps: Option<PathBuf>,
+    /// 内置应用的落盘目录（Host 启动时由 `apps::builtin` 重写）。优先级最低。
+    pub builtin_apps: PathBuf,
     /// 这次调用所在的工作区（`fs.*` / `process.*` 的边界），由面板带来、Host 校验过；
     /// 不是 Host 当下的活动工作区。列清单这类不属于任何工作区的操作里是 `None`。
     pub workspace_root: Option<PathBuf>,
@@ -49,12 +53,13 @@ pub struct Roots {
 }
 
 impl Roots {
-    /// 按优先级从高到低：活动工作区的开发态 > 日常目录的开发态 > 已安装。
+    /// 按优先级从高到低：活动工作区的开发态 > 日常目录的开发态 > 已安装 > 内置。
     pub fn app_dirs(&self) -> Vec<(Source, &Path)> {
         let dev = [self.workspace_apps.as_deref(), self.daily_apps.as_deref()];
         let mut dirs: Vec<(Source, &Path)> = dev.into_iter().flatten().map(|d| (Source::Workspace, d)).collect();
         dirs.dedup();
         dirs.push((Source::User, &self.user_apps));
+        dirs.push((Source::Builtin, &self.builtin_apps));
         dirs
     }
 
@@ -80,6 +85,8 @@ pub struct AppInfo {
     pub entry: String,
     pub permissions: Vec<String>,
     pub has_server: bool,
+    /// 清单声明的宿主入口（会话 ＋ 菜单等）。
+    pub entries: Vec<manifest::Entry>,
     pub source: Source,
     pub enabled: bool,
     /// 用户已同意**当前这份**权限与后端入口。
@@ -117,6 +124,7 @@ fn state_key(source: Source, app_dir: &Path) -> String {
     match source {
         Source::User => format!("user:{}", file_name(app_dir)),
         Source::Workspace => format!("workspace:{}", app_dir.display()),
+        Source::Builtin => format!("builtin:{}", file_name(app_dir)),
     }
 }
 
@@ -208,7 +216,8 @@ pub fn list(roots: &Roots) -> Vec<AppInfo> {
             }
             let mut info = describe(&app_dir, source, &state);
             info.installed = roots.user_apps.join(file_name(&app_dir)).join(MANIFEST_FILE).is_file();
-            info.always_visible = source == Source::User || roots.daily_apps.as_deref() == Some(dir);
+            info.always_visible = matches!(source, Source::User | Source::Builtin)
+                || roots.daily_apps.as_deref() == Some(dir);
             by_id.insert(info.id.clone(), info);
         }
     }
@@ -239,7 +248,8 @@ fn describe(app_dir: &Path, source: Source, state: &State) -> AppInfo {
         Ok(m) => {
             let grant = m.grant();
             AppInfo {
-                consented: state.grants.get(&key) == Some(&grant),
+                // 内置应用随 Aide 发布，视为已同意（权限仍经桥按清单裁决）
+                consented: source == Source::Builtin || state.grants.get(&key) == Some(&grant),
                 placement: state.placements.get(&m.id).copied().unwrap_or(m.panel.placement),
                 id: m.id,
                 name: m.name.trim().to_string(),
@@ -248,6 +258,7 @@ fn describe(app_dir: &Path, source: Source, state: &State) -> AppInfo {
                 entry: m.panel.entry,
                 permissions: m.permissions,
                 has_server: m.server.is_some(),
+                entries: m.entries,
                 source,
                 enabled,
                 grant,
@@ -267,6 +278,7 @@ fn describe(app_dir: &Path, source: Source, state: &State) -> AppInfo {
             entry: String::new(),
             permissions: Vec::new(),
             has_server: false,
+            entries: Vec::new(),
             source,
             enabled,
             consented: false,
@@ -339,7 +351,8 @@ impl Located {
         if state.disabled.contains(&self.key) {
             return Err(format!("应用「{}」已禁用", self.manifest.id));
         }
-        if state.grants.get(&self.key) != Some(&self.manifest.grant()) {
+        // 内置应用随 Aide 发布，视为已同意；仍受禁用开关与桥的权限裁决约束
+        if self.source != Source::Builtin && state.grants.get(&self.key) != Some(&self.manifest.grant()) {
             return Err(format!("应用「{}」还没有得到用户同意", self.manifest.id));
         }
         Ok(())
@@ -469,6 +482,9 @@ pub fn uninstall(roots: &Roots, id: &str) -> Result<Source, String> {
     let Some((source, dir)) = shown else {
         return Err(format!("没有应用「{id}」"));
     };
+    if source == Source::Builtin {
+        return Err(format!("应用「{id}」是 Aide 内置应用，不能卸载（可以禁用）"));
+    }
     let mut doomed = vec![(source, dir)];
     if source == Source::User && market_version(&doomed[0].1, id).is_none() {
         let copies = roots.app_dirs().into_iter().filter(|(s, _)| *s == Source::Workspace);
@@ -653,6 +669,9 @@ pub(super) fn install_market_app(
     staging: &Path,
 ) -> Result<(), String> {
     let _guard = INSTALL_LOCK.lock().map_err(|e| e.to_string())?;
+    if roots.builtin_apps.join(id).join(MANIFEST_FILE).is_file() {
+        return Err(format!("「{id}」是 Aide 内置应用，不能从市场覆盖安装"));
+    }
     let target = roots.user_apps.join(id);
     recover_market_update(roots, id, &target)?;
     fs::write(staging.join(MARKET_RECEIPT), version).map_err(|e| e.to_string())?;
@@ -746,12 +765,14 @@ pub(crate) mod tests {
             user_apps: base.join("user"),
             workspace_apps: Some(base.join("wsroot").join(".aide").join("apps")),
             daily_apps: None,
+            builtin_apps: base.join("builtin"),
             workspace_root: Some(base.join("wsroot")),
             workspace_trusted: true,
             data: base.join("data"),
         };
         fs::create_dir_all(&roots.user_apps).unwrap();
         fs::create_dir_all(roots.workspace_apps.as_ref().unwrap()).unwrap();
+        fs::create_dir_all(&roots.builtin_apps).unwrap();
         fs::create_dir_all(roots.workspace_root.as_ref().unwrap()).unwrap();
         roots
     }
@@ -825,7 +846,7 @@ pub(crate) mod tests {
         let mut in_daily = roots.clone();
         in_daily.workspace_apps = in_daily.daily_apps.clone();
         assert!(one(&in_daily, "snake").always_visible);
-        assert_eq!(in_daily.app_dirs().len(), 2);
+        assert_eq!(in_daily.app_dirs().len(), 3);
         assert_eq!(locate(&roots, "snake").unwrap().dir, roots.workspace_apps.as_ref().unwrap().join("snake"));
         assert_eq!(list(&roots).len(), 2);
     }
@@ -1133,5 +1154,28 @@ pub(crate) mod tests {
         std::os::unix::fs::symlink(roots.user_apps.join("secret.txt"), dir.join("ui/leak.txt")).unwrap();
 
         assert!(asset(&roots, "snake", "ui/leak.txt").unwrap_err().contains("之外"));
+    }
+
+    #[test]
+    fn builtin_apps_are_auto_consented_can_be_disabled_and_are_shadowed_by_user_copies() {
+        let roots = temp_roots("builtin");
+        write_app(&roots.builtin_apps, "tasks", &["tasks"]);
+        let app = one(&roots, "tasks");
+        assert_eq!(app.source, Source::Builtin);
+        assert!(app.consented, "内置应用随 Aide 发布，不需要同意记录");
+        assert!(app.always_visible);
+        // 没有同意记录也能用；禁用开关照常生效
+        locate(&roots, "tasks").unwrap().usable(&roots).unwrap();
+        set_enabled(&roots, "tasks", false).unwrap();
+        assert!(!one(&roots, "tasks").enabled);
+        assert!(locate(&roots, "tasks").unwrap().usable(&roots).unwrap_err().contains("禁用"));
+        set_enabled(&roots, "tasks", true).unwrap();
+        // 内置应用不能卸载（可以禁用）
+        assert!(uninstall(&roots, "tasks").unwrap_err().contains("内置"));
+        assert!(roots.builtin_apps.join("tasks").is_dir());
+        // 同 id 的用户安装盖过内置版
+        write_app(&roots.user_apps, "tasks", &["tasks"]);
+        assert_eq!(one(&roots, "tasks").source, Source::User);
+        assert_eq!(locate(&roots, "tasks").unwrap().source, Source::User);
     }
 }
