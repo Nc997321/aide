@@ -324,7 +324,12 @@ function registerSessionWs(list: Session[], wsKey: string) {
   if (!wsPath) return;
   sessionWs.setMany(list, { wsKey, wsPath });
 }
-const { updateAvailable, latestVersion, downloadUrl, dismissUpdate } = useUpdate();
+const { updateAvailable, latestVersion, downloadUrl, checking, checked, checkUpdate } = useUpdate();
+const updateLabel = computed(() => {
+  if (checking.value) return "检查更新中…";
+  if (updateAvailable.value) return `有可用更新 ${latestVersion.value}`;
+  return checked.value ? "已是最新" : "检查更新";
+});
 const { setCurrentWs } = useRecent();
 
 // 从（可能非活动的）工作区打开会话：只打开，不切换活动工作区。
@@ -339,8 +344,21 @@ function selectSessionFromWorkspace(_wsKey: string, sessionId: string) {
   emit("session-changed", sessionId);
 }
 
-function openUpdate() {
-  if (downloadUrl.value) openExternal(downloadUrl.value);
+/** 底栏更新入口：有新版本 → 打开下载链接；否则手动检查一次并 toast 结果。 */
+async function onUpdateClick() {
+  if (updateAvailable.value) {
+    if (downloadUrl.value) openExternal(downloadUrl.value);
+    return;
+  }
+  if (checking.value) return;
+  const outcome = await checkUpdate(appVersion.value);
+  if (outcome === "available") {
+    showToast(`发现新版本 ${latestVersion.value}，再次点击下载`, "success");
+  } else if (outcome === "latest") {
+    showToast("已是最新版本", "info");
+  } else if (outcome === "error") {
+    showToast("检查更新失败，请稍后重试", "danger");
+  }
 }
 
 function switchWorkspace(ws: WorkspaceInfo) {
@@ -599,8 +617,7 @@ onMounted(async () => {
 
   try {
     appVersion.value = await api.appVersion();
-    const { checkUpdate } = useUpdate();
-    await checkUpdate(appVersion.value);
+    void checkUpdate(appVersion.value); // 启动静默检查，失败不打扰
   } catch (_) { /* non-critical */ }
 });
 
@@ -839,17 +856,22 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
 
     </div>
 
-    <!-- Update banner -->
-    <div v-if="updateAvailable" class="update-banner" @click="openUpdate">
-      <div class="update-banner-body">
-        <span class="update-dot">●</span>
-        <span class="update-text">新版本 {{ latestVersion }}</span>
-      </div>
-      <button class="update-dismiss" v-tooltip="'忽略'" @click.stop="dismissUpdate">✕</button>
-    </div>
-
-    <!-- Status bar: actions（供应商切换已搬到标题栏 ProviderSwitcher；pin 已挪到品牌行右侧） -->
+    <!-- Status bar: 左侧更新入口 + 右侧 actions（供应商切换已搬到标题栏 ProviderSwitcher；pin 已挪到品牌行右侧） -->
     <div class="status-bar">
+      <button
+        class="update-status"
+        :class="{ available: updateAvailable, checking }"
+        :disabled="checking"
+        v-tooltip="updateAvailable ? `点击下载 ${latestVersion}` : '点击检查更新'"
+        @click="onUpdateClick"
+      >
+        <svg class="update-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        <span>{{ updateLabel }}</span>
+      </button>
       <div class="status-bar-actions">
 <LinkConnectPopover @open-settings="emit('open-settings')" />
         <button class="status-bar-btn" v-tooltip="'设置'" @click="emit('open-settings')">
@@ -1431,58 +1453,50 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
   50% { opacity: 0.7; }
 }
 
-/* ── Update banner ── */
+/* ── 更新入口（底栏左侧） ── */
 
-.update-banner {
+.update-status {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 12px;
-  margin: 0 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--aide-info) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--aide-info) 22%, transparent);
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--aide-radius-sm);
+  color: var(--aide-text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.12s;
 }
 
-.update-banner:hover {
-  background: color-mix(in srgb, var(--aide-info) 18%, transparent);
-  border-color: color-mix(in srgb, var(--aide-info) 35%, transparent);
+.update-status:hover:not(:disabled) {
+  color: var(--aide-text-primary);
+  background: var(--aide-surface-default);
 }
 
-.update-banner-body {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.update-status:disabled {
+  cursor: default;
+  opacity: 0.7;
 }
 
-.update-dot {
-  font-size: 8px;
-  color: var(--aide-accent);
-}
-
-.update-text {
-  font-size: 12px;
+.update-status.available {
   color: var(--aide-accent);
   font-weight: 500;
+  background: var(--aide-accent-subtle);
+  border-color: color-mix(in srgb, var(--aide-accent) 30%, transparent);
 }
 
-.update-dismiss {
-  background: none;
-  border: none;
-  color: var(--aide-text-muted);
-  cursor: pointer;
-  font-size: 11px;
-  padding: 2px 5px;
-  border-radius: 3px;
-  font-family: inherit;
-  transition: all 0.1s;
+.update-status.available:hover {
+  color: var(--aide-accent);
+  background: color-mix(in srgb, var(--aide-accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--aide-accent) 50%, transparent);
 }
 
-.update-dismiss:hover {
-  background: color-mix(in srgb, var(--aide-info) 20%, transparent);
-  color: var(--aide-text-primary);
+.update-icon {
+  flex-shrink: 0;
 }
 
 /* ── Status bar (actions) ── */
