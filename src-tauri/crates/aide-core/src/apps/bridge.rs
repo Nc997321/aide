@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::process::{Listener, ProcessPool, RunRequest};
+use super::jobs::JobPool;
 use super::servers::{Notify, ServerPool};
 use super::store::{self, Located, Roots};
 use super::{net, wsfs};
@@ -25,6 +26,7 @@ pub struct Ctx<'a> {
     pub secrets: &'a dyn SecretStore,
     pub servers: &'a ServerPool,
     pub processes: &'a ProcessPool,
+    pub jobs: &'a JobPool,
     /// 后端推的事件、进程的动静从这里出去。
     pub listener: Arc<dyn Listener>,
     /// 找到跑后端用的 Node；找不到就如实报错。
@@ -70,6 +72,8 @@ const METHODS: &[(&str, Need)] = &[
     ("tasks.list", Need::Permission("tasks")),
     ("tasks.save", Need::Permission("tasks")),
     ("tasks.discover", Need::Permission("tasks")),
+    ("jobs.cancel", Need::Nothing),
+    ("jobs.result", Need::Nothing),
     ("tools.list", Need::Server),
     ("tools.call", Need::Server),
 ];
@@ -179,6 +183,11 @@ pub fn call(ctx: &Ctx, id: &str, method: &str, params: &Value) -> Result<Value, 
             crate::commands::run_configs::save_configs(&ws_key, &configs)?;
             Ok(Value::Null)
         }
+        // Host 作业：取消自己名下的作业、取它的结果（正文不进事件总线）。
+        "jobs.cancel" => {
+            ctx.jobs.cancel(id, job_id(params)?).map(|_| Value::Null)
+        }
+        "jobs.result" => ctx.jobs.result(id, job_id(params)?),
         "tools.list" => backend(ctx, &app, "tools/list", json!({})),
         "tools.call" => {
             let name = params.get("name").and_then(Value::as_str).ok_or("tools.call 需要 name")?;
@@ -250,6 +259,10 @@ fn run_id(params: &Value) -> Result<&str, String> {
     params.get("runId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| "需要 runId".to_string())
 }
 
+fn job_id(params: &Value) -> Result<&str, String> {
+    params.get("jobId").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| "需要 jobId".to_string())
+}
+
 /// 密钥在 Host 密钥库里的键：按应用隔开，应用只说得出自己名下的。
 fn secret_key(id: &str, params: &Value) -> Result<String, String> {
     match params.get("key").and_then(Value::as_str) {
@@ -308,18 +321,22 @@ mod tests {
     fn call(roots: &Roots, id: &str, method: &str, params: &Value) -> Result<Value, String> {
         thread_local! { static SECRETS: MemorySecretStore = MemorySecretStore::default(); }
         thread_local! { static PROCESSES: ProcessPool = ProcessPool::default(); }
+        thread_local! { static JOBS: JobPool = JobPool::default(); }
         let servers = ServerPool::default();
         SECRETS.with(|secrets| {
             PROCESSES.with(|processes| {
-                let ctx = Ctx {
-                    roots,
-                    secrets,
-                    servers: &servers,
-                    processes,
-                    listener: Arc::new(Quiet),
-                    node: &|| Err("这台机器上没有 Node".into()),
-                };
-                super::call(&ctx, id, method, params)
+                JOBS.with(|jobs| {
+                    let ctx = Ctx {
+                        roots,
+                        secrets,
+                        servers: &servers,
+                        processes,
+                        jobs,
+                        listener: Arc::new(Quiet),
+                        node: &|| Err("这台机器上没有 Node".into()),
+                    };
+                    super::call(&ctx, id, method, params)
+                })
             })
         })
     }

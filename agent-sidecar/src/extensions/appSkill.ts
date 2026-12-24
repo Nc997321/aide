@@ -104,10 +104,15 @@ await aide.composer.fill("帮我分析这个响应：…");         // 填进用
 aide.ui.toast("已保存");  aide.ui.setBadge(3);
 const info = await aide.host.info();           // { os, source, host: "local" | "wsl" | "ssh" }
 // 项目任务（需要 tasks 权限）：配置同运行配置对话框；运行复用 Aide 的终端中标签
-const configs = await aide.tasks.list();       // save(configs) / discover({ subdirectory? })
+const configs = await aide.tasks.list();       // save(configs)
 await aide.tasks.run({ id: "rc_1", action: "run" });   // action: run | package | clean
 await aide.tasks.stop("rc_1");
 aide.tasks.onState((s) => { /* { [configId]: "running" | "stopped" | "crashed" } */ });
+// 长任务会出现在 Aide 的「应用活动」清单里（标题栏徽标）：作业有进度、可取消
+const { jobId } = await aide.tasks.discover({ subdirectory: "web" });
+aide.on(\`job:\${jobId}\`, (e) => { /* { type:"progress", label, ratio? } | { type:"done" } | { type:"error", error } | { type:"cancelled" } */ });
+const { status, result } = await aide.jobs.result(jobId);   // 完成后取正文（不进事件总线）
+await aide.jobs.cancel(jobId);
 \`\`\`
 
 没申请对应权限的调用会被拒绝（Promise reject，原因写明缺哪项权限）。

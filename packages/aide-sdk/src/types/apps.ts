@@ -43,22 +43,33 @@ export interface AppInfo {
   error: string | null;
 }
 
-/** 应用在工作区里起的一个进程。字段与 Host 的 `apps::process::ProcessInfo` 同形。 */
+/** 应用活动清单的一项：应用起的 OS 进程（`apps::process::ProcessInfo`），或 Host 替它做的作业
+ *  （`apps::jobs::JobInfo`，例如项目任务识别），或宿主代跑的任务（运行配置的终端运行）。 */
 export interface AppProcess {
   runId: string;
   appId: string;
   /** 所属工作区的根路径。 */
   workspace: string;
-  /** 给人看的命令行。 */
+  /** 给人看的命令行（作业填标题）。 */
   command: string;
   /** 相对工作区根；空串 = 根。 */
   cwd: string;
   /** 毫秒时间戳。 */
   startedAt: number;
   running: boolean;
-  /** 退出码；还在跑、或被信号结束的是 `null`。 */
+  /** 退出码；还在跑、或被信号结束、或是取消的作业是 `null`。 */
   code: number | null;
-  /** 是被结束的（用户点了结束 / 应用被停用），不是自己跑完的。 */
+  /** 是被结束 / 取消的（用户点了结束 / 应用被停用），不是自己跑完的。 */
   killed: boolean;
   endedAt: number | null;
+  /** `process` = OS 进程；`job` = Host 作业 / 宿主代跑的任务（带进度、可取消）。缺省当 process。 */
+  kind?: "process" | "job";
+  /** 作业的显示名（进程为空）。 */
+  title?: string;
+  /** 进行中的进度（作业可选）：`{ label, ratio? }`。 */
+  progress?: { label: string; ratio?: number } | null;
+  /** 作业能否取消（running 时有意义）。 */
+  cancellable?: boolean;
+  /** 作业结果：done / failed / cancelled（running 时为 null）。 */
+  outcome?: "done" | "failed" | "cancelled" | null;
 }

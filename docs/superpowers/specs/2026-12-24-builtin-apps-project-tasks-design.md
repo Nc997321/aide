@@ -164,7 +164,9 @@
 |---|---|---|---|---|
 | `tasks.list` | Host 桥 | `tasks` | `commands::run_configs::list_run_configs`；由面板带来的工作区根按 `path_to_key` 算 wsKey（与前端 wsKey、workspace JDK 同一口径） | 无工作区即报错 |
 | `tasks.save` | Host 桥 | `tasks` | `save_run_configs`（同样的文件与迁移逻辑） | 结构校验同现有；每个 `cwd` 规范化后必须落在工作区根内，否则拒 |
-| `tasks.discover` | Host 桥（**异步分支**） | `tasks` | `commands::project_tasks::discover`（本地规则 + 模型运行时） | `cwd` 固定为工作区根；`subdirectory` 限工作区内，沿用现有排除范围与上限；返回形状与现在一致（candidates / warning / scanLimited / pendingDirectories） |
+| `tasks.discover` | Host 桥（作业） | `tasks` | 登记 `apps::jobs::JobPool` 应用作业并立即返回 `{ jobId }`；后台跑 `commands::project_tasks::discover`（带进度 / 取消钩子）；进度与终态经 `job:<id>` 事件推给应用，正文由 `jobs.result(jobId)` 取；作业带进度、可取消，出现在应用活动清单（标题栏徽标 / 面板顶条） | `cwd` 固定为工作区根；`subdirectory` 限工作区内，沿用现有排除范围与上限；结果形状与原来一致（candidates / warning / scanLimited / pendingDirectories） |
+| `jobs.cancel` / `jobs.result` | Host 桥 | 无（只认自己名下的作业） | `apps::jobs::JobPool`：置取消标志；取结果 `{ status, result?, error? }` | `jobId` 必填；别的应用的作业按「没有这个任务」拒 |
+| `tasks.run / stop` 的活动登记 | GUI | `tasks` | `useRunProcess` 启动终端运行成功时登记进应用活动清单（`useAppProcesses().trackLocal`，`kind: "job"`），退出时按 `pty-exit` 收尾；清单上的「取消」走 `run_process_stop` | 复用现有终端中标签，不改运行配置链路 |
 | `tasks.run` | GUI | `tasks` | `useRunProcess().start/restart/runAction`（内部仍调 `check_project_task` + `run_process_start`，开 / 复用 `run__<id>` 中标签终端） | 动作 `run` / `package` / `clean`；重启走 `restart`；弹窗关掉任务照跑（终端中标签在） |
 | `tasks.stop` | GUI | `tasks` | `useRunProcess().stop` | 按 configId（含 `__package` / `__clean` 变体） |
 | `tasks.state` | GUI | `tasks` | `useRunProcess().runStates` 快照 | 返回 `{ [runId]: "running" \| "stopped" \| "crashed" }`；状态变化时 GUI 往该应用推 `tasks:state` 事件 |
@@ -174,13 +176,13 @@
 
 - **运行仍走现有终端链路，不用应用进程池。** 这样行为与现在完全一致：终端中标签、真实 PTY 尺寸、JDK / envFile / requiredEnv 注入、退出状态、打包清理变体都原样；应用进程池只留给需要「面板内日志」的应用。应用进程池、`process` 权限都不参与本次迁移。
 - **GUI 侧方法与现有 `editor.open` / `composer.fill` 同一套口径**：在 `appBridge.ts` 里按清单权限判，然后调外壳现成的能力。敏感的「起进程」最终仍由 Host 的 `run_process_start` 执行，Host 侧还会重新解析并校验 env（现有逻辑）。
-- **异步探测**：从 `bridge::call` 抽出「定位应用 + 校验方法 + 判权限」为共用函数；`app_call` 对 `tasks.discover` 走 async 分支（`discover` 本身是 async、内部 `blocking` 扫盘 + 等模型运行时），其余方法照旧走同步表。权限判定仍只有桥一处。
-- **探测耗时**：前端调用没有超时限制；面板还在就一直等结果，弹窗关闭 / 重载则丢掉这次应答（无副作用，可重试）——与现在点「识别项目任务」的体验一致。
+- **作业化探测（2026-12-24 补充）**：`tasks.discover` 不再同步等到结果——从 `bridge::call` 抽出「定位应用 + 校验方法 + 判权限」为共用函数，`app_call` 校验后登记一个 Host 作业（`apps::jobs::JobPool`，与进程池并列合成「应用活动清单」：`app_process_list` 返回 `kind: process | job` 的条目，标题栏徽标、应用面板顶条、`AppProcessList` 读同一份）。作业立即返回 `jobId`，后台跑 `discover`（带进度 / 取消钩子：扫描工程文件 → 模型分析 N/M → 整理结果）；进度与终态经 `job:<id>` 事件推给应用，正文由 `jobs.result` 取（不进事件总线）；取消走 `jobs.cancel`（或清单里的「取消」→ `app_process_kill` 兜底），作业在下一个检查点收尾。应用被禁用 / 卸载 / 退出时一并取消其作业。
+- **运行 / 打包 / 清理的登记**：仍走终端中标签；`useRunProcess` 在启动成功时把这次运行登记进前端活动清单（`useAppProcesses().trackLocal`，`kind: "job"`，只在本窗口），退出按 `pty-exit` 收尾，清单上的「取消」走 `run_process_stop`。Host 进程 / 作业是 Host 级（跨窗口），宿主代跑的终端运行是窗口级——两者共用同一份展示。
 - **环境变量里的密钥**：`tasks.save` 会把配置里的 env 原样交给应用界面显示编辑，这是旧对话框的既有行为；文案继续提示密钥走环境文件。第三方应用若申请 `tasks`，同意卡片已写明含环境变量。
 
 ### 6.3 `aide-app.js` 暴露
 
-`aide.tasks.list / save / discover / run / stop / state / context` 与 `aide.ui.close`；`aide.on("tasks:state", ...)`。技能文档 `appSkill.ts` 补一句 `tasks` 权限与新方法（主要给将来写同类应用的人看，内置应用不走 agent 生成）。
+`aide.tasks.list / save / discover / run / stop / state / context`、`aide.jobs.cancel / result` 与 `aide.ui.close`；`aide.on("tasks:state", ...)`、`aide.on("job:<id>", ...)`。技能文档 `appSkill.ts` 补一句 `tasks` 权限与作业接口（主要给将来写同类应用的人看，内置应用不走 agent 生成）。
 
 ## 7. 改动点清单
 
@@ -190,7 +192,8 @@
 | `aide-core/src/apps/store.rs` | `Source::Builtin`；`Roots.builtin_apps`；`app_dirs` 末尾追加内置目录；`describe` 对内置 `consented=true`、`always_visible=true`、`installed` 语义；`AppInfo` 加 `builtin: bool`（或看 `source`）；state 键 `builtin:<id>` |
 | `aide-core/src/apps/builtin.rs`（新）+ `builtin/tasks/**` | 静态文件表（`include_bytes!`）、`materialize(dir)` 落盘、清单自检测试 |
 | `aide-core/src/host.rs` | 启动时调 `apps::builtin::materialize`（桌面与 `aide-host serve` 同一条路） |
-| `aide-core/src/apps/mod.rs` | `roots` 填 `builtin_apps`；`app_call` 对 `tasks.discover` 走 async 分支；列表命令透出 `builtin` |
+| `aide-core/src/apps/mod.rs` | `roots` 填 `builtin_apps`；`app_call` 对 `tasks.discover` 走作业分支；`app_process_list` 返回进程 + 作业（活动清单）；`app_process_kill` 兜底取消作业；`app_jobs` 接入停用/卸载/退出清理；列表命令透出 `builtin` |
+| `aide-core/src/apps/jobs.rs`（新） | Host 作业池：登记 / 进度 / 完成 / 取消 / 结果，与进程池合流进应用活动清单 |
 | `aide-core/src/apps/bridge.rs` | 方法表加 `tasks.list / save / discover`；抽共用鉴权函数；`tasks.save` 的 cwd 范围校验（复用 wsfs 的规范化 / 越界判定） |
 | `src-tauri/src/commands/aide_app.js` | `aide.tasks.*`、`aide.ui.close` |
 | `src/composables/appBridge.ts` | `tasks.run / stop / state / context`、`ui.close` 的 GUI 侧处理（按清单判权限）；转发 `tasks:state` |

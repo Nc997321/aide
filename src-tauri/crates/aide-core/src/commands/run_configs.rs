@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 #[path = "project_tasks.rs"]
 mod project_tasks;
+pub(crate) use project_tasks::DiscoverHooks;
 pub(super) use project_tasks::{resolve_task_env, TaskEnvironment};
 
 pub static COMMANDS: &[HostCommand] = &[
@@ -143,12 +144,14 @@ pub(crate) fn save_configs(ws_key: &str, configs: &[RunConfig]) -> Result<(), St
 
 /// 应用桥的 `tasks.discover`：复用 [`project_tasks::discover`]（本地规则 + Host 模型运行时），
 /// 返回与 `discover_project_tasks` 命令同样的 JSON 形状。调用方已校验权限与工作区。
+/// `hooks` 给应用作业报进度、查取消（`discover_project_tasks` 命令那条路不传）。
 pub(crate) async fn discover_project_tasks_for_app(
     core: Arc<Core>,
     cwd: String,
     subdirectory: Option<String>,
+    hooks: Option<project_tasks::DiscoverHooks>,
 ) -> Result<serde_json::Value, String> {
-    let discovery = project_tasks::discover(core, project_tasks::DiscoverArgs { cwd, subdirectory }).await?;
+    let discovery = project_tasks::discover_with(core, project_tasks::DiscoverArgs { cwd, subdirectory }, hooks).await?;
     serde_json::to_value(discovery).map_err(|e| e.to_string())
 }
 

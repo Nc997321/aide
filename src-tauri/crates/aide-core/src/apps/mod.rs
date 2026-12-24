@@ -6,6 +6,7 @@
 
 pub mod bridge;
 pub mod builtin;
+pub mod jobs;
 pub mod manifest;
 mod market;
 pub mod net;
@@ -64,10 +65,11 @@ impl process::Listener for CoreListener {
     }
 }
 
-/// Host 退出前收掉应用名下的一切子进程（给界面用的后端、应用起的进程）。**每扇前门退出时都要调**。
+/// Host 退出前收掉应用名下的一切子进程（给界面用的后端、应用起的进程、Host 作业）。**每扇前门退出时都要调**。
 pub fn shutdown(core: &Core) {
     core.apps.stop_all();
     core.app_procs.kill_all_now();
+    core.app_jobs.cancel_all();
 }
 
 /// 真实布局（不属于任何工作区的那一份：列清单、同意、启停）。开发态目录只认**受信任**的活动工作区——不受信任的仓库里放一个
@@ -239,8 +241,10 @@ pub fn start(core: &Arc<Core>) {
             let roots = roots(&core);
             let apps = store::list(&roots);
             log_manifest_problems(&roots, &apps);
-            // 应用不在了（卸载、禁用、开发态应用随它的工作区切走）：它起的进程一并结束
-            core.app_procs.stop_where(&|id, _| !apps.iter().any(|a| a.id == id && a.error.is_none() && a.enabled && a.consented));
+            // 应用不在了（卸载、禁用、开发态应用随它的工作区切走）：它起的进程与作业一并结束
+            let gone = |id: &str| !apps.iter().any(|a| a.id == id && a.error.is_none() && a.enabled && a.consented);
+            core.app_procs.stop_where(&|id, _| gone(id));
+            core.app_jobs.stop_where(&gone);
             let now = serde_json::to_string(&apps).unwrap_or_default();
             if now != before {
                 // 第一轮只是记下起点：界面挂载时自己会 list 一次
@@ -293,18 +297,36 @@ pub struct AppCallArgs {
     workspace: Option<String>,
 }
 
+/// 把一个作业事件推给应用（经 Host 事件总线，载荷小：进度 / 终态；正文由 `jobs.result` 取），
+/// 同时通知界面刷新「应用活动清单」。
+fn push_job_event(core: &Core, app_id: &str, workspace: &str, job_id: &str, payload: Value) {
+    core.emit(
+        APP_EVENT,
+        json!({
+            "appId": app_id,
+            "workspace": workspace,
+            "channel": format!("job:{job_id}"),
+            "payload": payload,
+        }),
+    );
+    core.emit(APP_PROCESSES_CHANGED, json!({}));
+}
+
 async fn app_call(core: Arc<Core>, a: AppCallArgs) -> Result<Value, String> {
     // 识别项目任务要走模型运行时（异步、可能较久）：权限与工作区校验仍在桥一处做完，
-    // 再交给异步分支；其余方法照旧走同步分发。
+    // 再登记为应用作业并立即返回 jobId；进度与终态经 `job:<id>` 事件推给应用。
     if a.method == "tasks.discover" {
         let c = Arc::clone(&core);
         let workspace = a.workspace.clone();
         let app_id = a.app_id.clone();
-        let root = blocking(move || -> Result<PathBuf, String> {
+        // 扫盘用规范化路径；作业与事件里的工作区留着面板带来的原样写法——GUI 按它匹配面板
+        // （Windows 上 canonicalize 会带 `\\?\`，与前端传的路径对不上）。
+        let (root, ws_raw) = blocking(move || -> Result<(PathBuf, PathBuf), String> {
             let roots = roots_at(&c, workspace.as_deref())?;
             bridge::authorize(&roots, &app_id, "tasks.discover")?;
-            let root = roots.workspace_root.ok_or("没有打开的工作区")?;
-            root.canonicalize().map_err(|e| format!("工作区不可用：{e}"))
+            let ws = roots.workspace_root.ok_or("没有打开的工作区")?;
+            let root = ws.canonicalize().map_err(|e| format!("工作区不可用：{e}"))?;
+            Ok((root, ws))
         })
         .await?;
         let subdirectory = a
@@ -313,12 +335,54 @@ async fn app_call(core: Arc<Core>, a: AppCallArgs) -> Result<Value, String> {
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string);
-        return crate::commands::run_configs::discover_project_tasks_for_app(
-            core,
-            root.to_string_lossy().into_owned(),
-            subdirectory,
-        )
-        .await;
+        let title = match &subdirectory {
+            Some(sub) => format!("识别项目任务 · {}", sub.trim()),
+            None => "识别项目任务".to_string(),
+        };
+        let workspace_text = ws_raw.to_string_lossy().into_owned();
+        let job = core.app_jobs.start(&a.app_id, &ws_raw, title, true);
+        let job_id = job.id().to_string();
+        core.emit(APP_PROCESSES_CHANGED, json!({}));
+
+        let c = Arc::clone(&core);
+        let app_id = a.app_id.clone();
+        let hooks = crate::commands::run_configs::DiscoverHooks {
+            progress: Arc::new({
+                let (c, app_id, workspace_text, job_id, job) =
+                    (Arc::clone(&c), app_id.clone(), workspace_text.clone(), job_id.clone(), job.clone());
+                move |label: &str, ratio: Option<f64>| {
+                    job.progress(label, ratio);
+                    push_job_event(&c, &app_id, &workspace_text, &job_id, json!({ "type": "progress", "label": label, "ratio": ratio }));
+                }
+            }),
+            cancelled: Arc::new({
+                let job = job.clone();
+                move || job.is_cancelled()
+            }),
+        };
+        let job_id_for_task = job_id.clone();
+        let root_text = root.to_string_lossy().into_owned();
+        tokio::spawn(async move {
+            let result = crate::commands::run_configs::discover_project_tasks_for_app(
+                Arc::clone(&c),
+                root_text,
+                subdirectory,
+                Some(hooks),
+            )
+            .await;
+            let cancelled = job.is_cancelled();
+            let failure = result.as_ref().err().cloned();
+            job.finish(result);
+            let payload = if cancelled {
+                json!({ "type": "cancelled" })
+            } else if let Some(error) = failure {
+                json!({ "type": "error", "error": error })
+            } else {
+                json!({ "type": "done" })
+            };
+            push_job_event(&c, &app_id, &workspace_text, &job_id_for_task, payload);
+        });
+        return Ok(json!({ "jobId": job_id }));
     }
     blocking(move || {
         let roots = roots_at(&core, a.workspace.as_deref())?;
@@ -327,6 +391,7 @@ async fn app_call(core: Arc<Core>, a: AppCallArgs) -> Result<Value, String> {
             secrets: core.settings.secrets().as_ref(),
             servers: &core.apps,
             processes: &core.app_procs,
+            jobs: &core.app_jobs,
             listener: Arc::new(CoreListener(core.events())),
             node: &|| node(&core, false),
         };
@@ -374,6 +439,7 @@ async fn app_set_enabled(core: Arc<Core>, a: AppSetEnabledArgs) -> Result<(), St
         if !a.enabled {
             c.apps.stop(&a.app_id);
             c.app_procs.stop_app(&a.app_id);
+            c.app_jobs.stop_app(&a.app_id);
         }
         sync_mcp_file(&c, &roots);
         Ok(())
@@ -451,6 +517,7 @@ async fn app_uninstall(core: Arc<Core>, a: AppIdArgs) -> Result<(), String> {
         let roots = roots(&c);
         c.apps.stop(&a.app_id);
         c.app_procs.stop_app(&a.app_id);
+        c.app_jobs.stop_app(&a.app_id);
         store::uninstall(&roots, &a.app_id)?;
         sync_mcp_file(&c, &roots);
         Ok::<(), String>(())
@@ -461,10 +528,27 @@ async fn app_uninstall(core: Arc<Core>, a: AppIdArgs) -> Result<(), String> {
 }
 
 
-/// 所有应用、所有工作区正在跑（和刚结束）的进程：Aide 自己的「正在运行」清单用，
-/// 让用户不依赖应用的界面也能看到并结束它们。
-async fn app_process_list(core: Arc<Core>, _a: crate::commands::NoArgs) -> Result<Vec<process::ProcessInfo>, String> {
-    Ok(core.app_procs.list_all())
+/// 所有应用、所有工作区正在跑（和刚结束）的进程与 Host 作业：Aide 自己的「应用活动」清单用，
+/// 让用户不依赖应用的界面也能看到并结束 / 取消它们。条目用 `kind` 区分 `process` / `job`。
+async fn app_process_list(core: Arc<Core>, _a: crate::commands::NoArgs) -> Result<Vec<Value>, String> {
+    let mut items: Vec<Value> = core
+        .app_procs
+        .list_all()
+        .into_iter()
+        .filter_map(|p| {
+            let mut value = serde_json::to_value(p).ok()?;
+            value.as_object_mut()?.insert("kind".into(), json!("process"));
+            Some(value)
+        })
+        .collect();
+    items.extend(
+        core.app_jobs
+            .list_all()
+            .into_iter()
+            .filter_map(|j| serde_json::to_value(j).ok()),
+    );
+    items.sort_by_key(|v| v.get("startedAt").and_then(Value::as_u64).unwrap_or(0));
+    Ok(items)
 }
 
 #[derive(Deserialize)]
@@ -474,5 +558,12 @@ pub struct AppProcessKillArgs {
 }
 
 async fn app_process_kill(core: Arc<Core>, a: AppProcessKillArgs) -> Result<(), String> {
-    blocking(move || core.app_procs.kill_any(&a.run_id)).await
+    blocking(move || {
+        // 进程在进程池里；否则当作业取消（同一个 id 空间不会撞）。
+        match core.app_procs.kill_any(&a.run_id) {
+            Ok(()) => Ok(()),
+            Err(process_err) => core.app_jobs.cancel_any(&a.run_id).map_err(|_| process_err),
+        }
+    })
+    .await
 }

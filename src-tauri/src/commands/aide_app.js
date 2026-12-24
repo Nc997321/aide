@@ -114,7 +114,9 @@
       // 当前工作区的任务配置（形状与 run_configs 一致）
       list: () => call("tasks.list"),
       save: (configs) => call("tasks.save", { configs }),
-      // 识别项目任务（本地规则 + 模型分析，可能较久）。opts: { subdirectory }
+      // 识别项目任务（本地规则 + 模型分析）：立即返回 { jobId }；进度与终态经 job:<jobId> 事件来
+      // （aide.on(`job:${jobId}`, fn)：{ type:"progress", label, ratio? } | { type:"done" } | { type:"error", error } | { type:"cancelled" }），
+      // 完成后用 aide.jobs.result(jobId) 取结果。opts: { subdirectory }
       discover: (opts) => call("tasks.discover", { subdirectory: opts && opts.subdirectory }),
       // 运行一条任务：request = { id, action?: "run" | "package" | "clean", restart? }
       run: (request) => call("tasks.run", request),
@@ -122,8 +124,15 @@
       // 当前运行状态快照（按 configId）；状态变化时另推 tasks:state 事件
       state: () => call("tasks.state"),
       onState: (fn) => on("tasks:state", fn),
-      // 工作区级 JDK（只读展示）：{ jdk: { home, label } }
+      // 工作区级 JDK（只读展示）与工作区根：{ jdk: { home, label }, workspaceRoot }
       context: () => call("tasks.context"),
+    },
+    // Host 作业（应用让 Host 替它做的长任务，如识别项目任务）：会出现在 Aide 的「应用活动」清单里
+    jobs: {
+      // 取消自己名下的作业（置取消标志，作业在下一个检查点收尾）
+      cancel: (jobId) => call("jobs.cancel", { jobId }),
+      // 作业结果：{ status: "running" | "done" | "failed" | "cancelled", result?, error? }
+      result: (jobId) => call("jobs.result", { jobId }),
     },
     storage: {
       get: (key) => call("storage.get", { key }),

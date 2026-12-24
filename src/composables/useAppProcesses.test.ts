@@ -125,3 +125,39 @@ describe("一行怎么说", () => {
     }
   });
 });
+
+describe("应用活动：Host 作业与宿主代跑的任务", () => {
+  it("作业有自己的说法与颜色（进度另画）", () => {
+    const end = { running: false, endedAt: T0 + 5000, kind: "job" as const, title: "识别项目任务" };
+    const cases: [AppProcess, string, string][] = [
+      [proc({ kind: "job", title: "识别项目任务", progress: { label: "模型分析 1/3", ratio: 0.33 } }), "进行中 · 已运行 12 秒", "running"],
+      [proc({ ...end, outcome: "done", code: 0 }), "完成 · 用时 5 秒", "ok"],
+      [proc({ ...end, outcome: "failed", code: 1 }), "失败 · 用时 5 秒", "failed"],
+      [proc({ ...end, outcome: "cancelled", code: null, killed: true }), "已取消 · 用时 5 秒", "stopped"],
+    ];
+    for (const [p, text, tone] of cases) {
+      expect(describeProcess(p, T0 + 12_000)).toBe(text);
+      expect(processTone(p)).toBe(tone);
+    }
+  });
+
+  it("宿主代跑的任务（本地登记）：进同一份清单，「结束」走它自己的取消回调", async () => {
+    processList.mockResolvedValue([]);
+    const procs = useAppProcesses();
+    await procs.refresh();
+    const cancel = vi.fn(async () => {});
+    const t0 = Date.now();
+    procs.trackLocal(
+      proc({ runId: "gui-run:rc_1", kind: "job", title: "svc", command: "svc", cancellable: true, startedAt: t0 }),
+      cancel,
+    );
+    expect(procs.running.value.map((p) => p.runId)).toEqual(["gui-run:rc_1"]);
+    await procs.kill("gui-run:rc_1");
+    expect(cancel).toHaveBeenCalled();
+    expect(processKill).not.toHaveBeenCalled();
+
+    procs.updateLocal("gui-run:rc_1", { running: false, endedAt: t0 + 2000, outcome: "done", code: 0 });
+    expect(procs.running.value).toHaveLength(0);
+    expect(procs.visible.value.map((p) => p.runId)).toEqual(["gui-run:rc_1"]);
+  });
+});

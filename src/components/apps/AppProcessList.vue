@@ -19,6 +19,17 @@ const { now, kill, gotoWorkspace } = useAppProcesses();
 const confirming = ref<string | null>(null);
 const failure = ref<string | null>(null);
 
+function isJob(p: AppProcess): boolean {
+  return p.kind === "job";
+}
+function canCancel(p: AppProcess): boolean {
+  return !isJob(p) || p.cancellable !== false;
+}
+function actionLabel(p: AppProcess, confirmingNow: boolean): string {
+  if (isJob(p)) return confirmingNow ? "确认取消" : "取消";
+  return confirmingNow ? "确认结束" : "结束";
+}
+
 async function end(p: AppProcess) {
   if (confirming.value !== p.runId) {
     confirming.value = p.runId;
@@ -37,19 +48,26 @@ async function end(p: AppProcess) {
 
 <template>
   <div class="proc-list">
-    <div v-if="items.length === 0" class="proc-empty">现在没有进程在运行</div>
+    <div v-if="items.length === 0" class="proc-empty">现在没有活动在运行</div>
     <div v-for="p in items" :key="p.runId" class="proc-row" :class="{ 'proc-row--done': !p.running }">
       <span class="proc-dot" :class="`proc-dot--${processTone(p)}`" />
-      <code class="proc-cmd" v-tooltip="p.cwd ? `${p.command}（在 ${p.cwd}）` : p.command">{{ p.command }}</code>
+      <span v-if="isJob(p)" class="proc-title" v-tooltip="p.title || p.command">{{ p.title || p.command }}</span>
+      <code v-else class="proc-cmd" v-tooltip="p.cwd ? `${p.command}（在 ${p.cwd}）` : p.command">{{ p.command }}</code>
       <button
-        v-if="p.running"
+        v-if="p.running && canCancel(p)"
         class="proc-btn"
         :class="{ 'proc-btn--danger': confirming === p.runId }"
         @click="end(p)"
         @blur="confirming = null"
       >
-        {{ confirming === p.runId ? "确认结束" : "结束" }}
+        {{ actionLabel(p, confirming === p.runId) }}
       </button>
+      <div v-if="isJob(p) && p.running && p.progress" class="proc-progress">
+        <span class="proc-progress-label">{{ p.progress.label }}</span>
+        <span v-if="p.progress.ratio != null" class="proc-progress-track" aria-hidden="true">
+          <i :style="{ width: `${Math.round(p.progress.ratio * 100)}%` }" />
+        </span>
+      </div>
       <div class="proc-meta">
         <span v-if="p.workspace === currentWorkspace" class="proc-ws proc-ws--here">
           {{ workspaceLabelFromPath(p.workspace) }} · 当前
@@ -128,8 +146,49 @@ async function end(p: AppProcess) {
   color: var(--aide-text-primary);
 }
 
-.proc-row--done .proc-cmd {
+.proc-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--aide-text-primary);
+}
+
+.proc-row--done .proc-cmd,
+.proc-row--done .proc-title {
   color: var(--aide-text-muted);
+}
+
+.proc-progress {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--aide-text-muted);
+}
+
+.proc-progress-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-progress-track {
+  flex: none;
+  width: 72px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--aide-border);
+  overflow: hidden;
+}
+
+.proc-progress-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--aide-accent, var(--aide-info));
+  transition: width var(--aide-ease-t);
 }
 
 .proc-meta {
@@ -144,7 +203,8 @@ async function end(p: AppProcess) {
 
 .proc-btn {
   grid-column: 3;
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 4;
+  align-self: center;
   padding: 2px 10px;
   border: 1px solid var(--aide-border);
   border-radius: var(--aide-radius-sm);

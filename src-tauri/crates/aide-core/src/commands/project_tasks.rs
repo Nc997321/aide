@@ -792,7 +792,35 @@ fn evidence_batches(evidence: &[ModuleEvidence]) -> Result<Vec<Vec<ModuleEvidenc
     Ok(batches)
 }
 
+/// 长任务的进度与取消钩子（应用桥的作业用）。不传 = 原有行为（`discover_project_tasks` 命令）。
+#[derive(Clone)]
+pub(crate) struct DiscoverHooks {
+    pub progress: Arc<dyn Fn(&str, Option<f64>) + Send + Sync>,
+    pub cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+}
+
+impl DiscoverHooks {
+    fn tick(&self, label: &str, ratio: Option<f64>) {
+        (self.progress)(label, ratio);
+    }
+
+    fn stopped(&self) -> bool {
+        (self.cancelled)()
+    }
+}
+
 pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Discovery, String> {
+    discover_with(core, args, None).await
+}
+
+pub(super) async fn discover_with(
+    core: Arc<Core>,
+    args: DiscoverArgs,
+    hooks: Option<DiscoverHooks>,
+) -> Result<Discovery, String> {
+    if let Some(h) = &hooks {
+        h.tick("扫描工程文件", None);
+    }
     let (root, workspace_root, evidence, mut candidates, limits, pending_directories, unreadable) =
         blocking(move || {
             let root = PathBuf::from(args.cwd)
@@ -838,6 +866,9 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
             ))
         })
         .await?;
+    if hooks.as_ref().is_some_and(|h| h.stopped()) {
+        return Err("已取消".into());
+    }
     let mut warnings = Vec::new();
     if limits.entry_cap_reached {
         warnings
@@ -848,6 +879,7 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
     }
     let batches = evidence_batches(&evidence)?;
     if !batches.is_empty() {
+        let total = batches.len();
         let result = async {
             let settings = core.settings.clone();
             let env = blocking(move || {
@@ -865,7 +897,16 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
                 .await
                 .map_err(|_| "无法启动模型运行时".to_owned())?;
             let mut invalid_batches = 0;
-            for batch in batches {
+            for (index, batch) in batches.into_iter().enumerate() {
+                if let Some(h) = &hooks {
+                    if h.stopped() {
+                        return Err("已取消".into());
+                    }
+                    h.tick(
+                        &format!("模型分析 {}/{}", index + 1, total),
+                        Some(index as f64 / total as f64),
+                    );
+                }
                 let raw = core
                     .runtime
                     .suggest_terminal_command(json!({
@@ -885,6 +926,11 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
                     invalid_batches += 1;
                 }
             }
+            if let Some(h) = &hooks {
+                if h.stopped() {
+                    return Err("已取消".into());
+                }
+            }
             if invalid_batches == 0 {
                 Ok(())
             } else {
@@ -893,7 +939,17 @@ pub(super) async fn discover(core: Arc<Core>, args: DiscoverArgs) -> Result<Disc
         }
         .await;
         if let Err(reason) = result {
+            // 取消不是「识别失败」：不写进 warning（结果也不会被送回界面）
+            if hooks.as_ref().is_some_and(|h| h.stopped()) {
+                return Err("已取消".into());
+            }
             warnings.push(format!("{reason}，已保留本地检测和已完成批次的结果"));
+        }
+    }
+    if let Some(h) = &hooks {
+        h.tick("整理结果", Some(0.95));
+        if h.stopped() {
+            return Err("已取消".into());
         }
     }
     apply_maven_tasks(&workspace_root, &root, &mut candidates);

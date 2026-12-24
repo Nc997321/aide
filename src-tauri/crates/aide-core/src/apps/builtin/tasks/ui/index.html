@@ -95,6 +95,7 @@
 
     <div id="detect-overlay" class="rcd-detect-overlay" hidden>
       <div class="rcd-detect-header">确认项目任务</div>
+      <p id="detect-progress" class="rcd-hint" role="status" hidden></p>
       <p id="detect-warning" class="rcd-hint" role="status" hidden></p>
       <details id="detect-pending-wrap" class="rcd-scan-directories" hidden>
         <summary id="detect-pending-summary"></summary>
@@ -108,6 +109,7 @@
       <p id="detect-empty" class="rcd-hint" hidden>未发现项目任务</p>
       <div id="detect-list" class="rcd-detect-list"></div>
       <div class="rcd-detect-actions">
+        <button id="detect-cancel" type="button" class="rcd-btn-ghost" hidden>取消识别</button>
         <button id="detect-close" type="button" class="rcd-btn-ghost">关闭</button>
         <button id="detect-confirm" type="button" class="rcd-btn-primary">保存选中任务</button>
       </div>

@@ -149,7 +149,7 @@ async function runTask(id: string, action: "run" | "package" | "clean", restart:
   const config = (await api.listRunConfigs(wsPath)).find((c) => c.id === id);
   if (!config) throw new Error("任务配置不存在，请刷新后重试");
   const jdkHome = await api.workspaceGetJdk(wsPath).catch(() => "");
-  const ctx = { wsKey: taskWorkspaceKey(), wsPath, jdkHome };
+  const ctx = { wsKey: taskWorkspaceKey(), wsPath, jdkHome, appId: props.app.id };
   if (action === "run") {
     if (restart) await tasks.restart(config, ctx);
     else await tasks.start(config, ctx);
@@ -233,7 +233,7 @@ const manage = () => {
   openers.openView("marketplace");
 };
 
-// ── 这个应用起的进程（顶条的「运行中」）──
+// ── 这个应用正在跑的活动：进程、Host 作业、宿主代跑的任务（顶条的「运行中」）──
 const procs = useAppProcesses();
 /** 本应用的，当前工作区的排前面。 */
 const myProcesses = computed(() =>
@@ -298,7 +298,7 @@ const devNotice = computed(() => {
       <div v-if="myProcesses.length > 0" ref="procsEl" class="app-procs">
         <button
           class="app-procs-badge"
-          v-tooltip="'这个应用正在运行的进程'"
+          v-tooltip="'这个应用正在运行的任务与进程'"
           :aria-expanded="procsOpen"
           @click="procsOpen = !procsOpen"
         >
@@ -306,7 +306,7 @@ const devNotice = computed(() => {
           <span>运行中 {{ runningHere }}</span>
           <span v-if="runningElsewhere > 0" class="app-procs-else">· 别处 {{ runningElsewhere }}</span>
         </button>
-        <div v-if="procsOpen" class="app-procs-panel" role="dialog" :aria-label="`${app.name}正在运行的进程`">
+        <div v-if="procsOpen" class="app-procs-panel" role="dialog" :aria-label="`${app.name}正在运行的任务与进程`">
           <AppProcessList :items="myProcesses" :current-workspace="workspaceRoot ?? ''" />
         </div>
       </div>

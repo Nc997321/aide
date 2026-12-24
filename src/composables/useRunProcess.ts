@@ -3,16 +3,27 @@ import { listen } from "../api";
 import { api } from "../api";
 import { useWorkbenchTerminal } from "./useWorkbenchTerminal";
 import { useTabOpeners } from "./useTabOpeners";
+import { useAppProcesses } from "./useAppProcesses";
 import type { RunConfig } from "../types";
 
 export type RunStatus = "idle" | "running" | "stopped" | "crashed";
 
-/** 运行任务的工作区上下文：任务归属哪个工作区、用哪个工作区级 JDK。 */
+/** 运行任务的工作区上下文：任务归属哪个工作区、用哪个工作区级 JDK。
+ *  带 `appId` 时把这次终端运行登记进应用的「活动清单」（标题栏徽标 / 面板顶条可见、可停止）。 */
 export interface RunContext {
   wsKey: string;
   wsPath: string;
   jdkHome?: string;
+  appId?: string;
 }
+
+/** 活动清单里的 id：一条运行配置（含 __package / __clean 变体）一行。 */
+function activityId(configId: string): string {
+  return `gui-run:${configId}`;
+}
+
+/** 手动停止 / 清单里取消过的运行：退出时据此区分「已取消」和「失败」。 */
+const killedRuns = new Set<string>();
 
 // 每配置独立运行状态——支持同时启动多个模块。键 = RunConfig.id，值 = 该配置
 // 对应 run 进程的当前状态。run 进程的 session_id 是确定性的 `run__{config_id}`
@@ -41,6 +52,15 @@ async function ensureExitListener(): Promise<void> {
       if (!sid.startsWith("run__")) return;          // 非 run 进程（shell tab 等）忽略
       const configId = sid.slice(5);                  // 确定性 session_id → configId
       setStatus(configId, p.success ? "stopped" : "crashed");
+      const killed = killedRuns.delete(configId);
+      const ok = Boolean(p.success);
+      useAppProcesses().updateLocal(activityId(configId), {
+        running: false,
+        endedAt: Date.now(),
+        code: ok ? 0 : 1,
+        killed,
+        outcome: killed ? "cancelled" : ok ? "done" : "failed",
+      });
     } catch (_) { /* ignore malformed events */ }
   }).catch(error => {
     exitListener = undefined;
@@ -79,6 +99,34 @@ export function useRunProcess() {
         // Host 校验环境后才替换旧进程。同一任务复用终端标签。
         await api.runProcessStart(config.id, config.cwd, config.command, env, dim, options);
         if (runStates.value[config.id] === "running") wb.markSpawned(terminalId);
+        killedRuns.delete(config.id);
+        if (ctx.appId) {
+          // 登记进应用活动清单：标题栏徽标 / 面板顶条可见，可停止（终端中标签保持不动）
+          useAppProcesses().trackLocal(
+            {
+              runId: activityId(config.id),
+              appId: ctx.appId,
+              workspace: ctx.wsPath,
+              command: config.name,
+              title: config.name,
+              cwd: config.cwd,
+              startedAt: Date.now(),
+              running: true,
+              code: null,
+              killed: false,
+              endedAt: null,
+              kind: "job",
+              cancellable: true,
+              progress: null,
+              outcome: null,
+            },
+            async () => {
+              killedRuns.add(config.id);
+              useAppProcesses().updateLocal(activityId(config.id), { killed: true });
+              await api.runProcessStop(config.id);
+            },
+          );
+        }
       } catch (error) {
         setStatus(config.id, previousStatus);
         throw error;
@@ -89,6 +137,8 @@ export function useRunProcess() {
   }
 
   async function stop(configId: string): Promise<void> {
+    killedRuns.add(configId);
+    useAppProcesses().updateLocal(activityId(configId), { killed: true });
     if (!pending.has(configId)) await api.runProcessStop(configId);
   }
 

@@ -15,6 +15,8 @@
   let workspaceRoot = "";
   let error = "";
   let detecting = false;
+  let detectJobId = null;
+  let detectProgress = "";
   let applying = false;
   let executing = false;
   let detectedTargets = null;
@@ -165,8 +167,16 @@
     formError.textContent = error;
     const empty = $("form-empty");
     empty.hidden = hasDraft;
-    empty.textContent = error && !detectedTargets ? error : "识别项目任务，或点击 ＋ 新建";
+    empty.textContent = emptyText();
     empty.classList.toggle("rcd-error", Boolean(error) && !detectedTargets);
+  }
+
+  function emptyText() {
+    if (error && !detectedTargets) return error;
+    if (detecting && !detectedTargets) {
+      return detectProgress ? `正在识别项目任务…（${detectProgress}）` : "正在识别项目任务…";
+    }
+    return "识别项目任务，或点击 ＋ 新建";
   }
 
   function renderForm() {
@@ -192,8 +202,29 @@
   }
 
   function renderDetectButton() {
-    $("btn-detect").disabled = detecting;
-    $("detect-label").textContent = detecting ? "Haiku 分析中…" : "识别项目任务";
+    const btn = $("btn-detect");
+    if (detecting) {
+      // 识别中：按钮变成「取消识别」（进行中的作业同时也会出现在标题栏的活动清单里、可在那边取消）
+      btn.disabled = false;
+      btn.title = "点击取消识别";
+      $("detect-label").textContent = detectProgress ? `取消识别 · ${detectProgress}` : "取消识别";
+    } else {
+      btn.disabled = false;
+      btn.title = "";
+      $("detect-label").textContent = "识别项目任务";
+    }
+  }
+
+  /** 识别进度 / 取消控件的小范围更新（不整页重绘，输入框不丢焦点）。 */
+  function renderProgress() {
+    renderDetectButton();
+    const empty = $("form-empty");
+    if (!draft) empty.textContent = emptyText();
+    const progress = $("detect-progress");
+    progress.hidden = !(detecting && detectedTargets);
+    progress.textContent = detectProgress;
+    $("detect-cancel").hidden = !detecting;
+    $("detect-cancel").disabled = applying;
   }
 
   function detectItem(target) {
@@ -272,6 +303,11 @@
 
     $("detect-close").disabled = detecting || applying;
     $("detect-confirm").disabled = detecting || applying || !selectedTargetIds.size;
+    $("detect-cancel").hidden = !detecting;
+    $("detect-cancel").disabled = applying;
+    const progress = $("detect-progress");
+    progress.hidden = !detecting;
+    progress.textContent = detectProgress;
   }
 
   function render() {
@@ -396,49 +432,108 @@
     render();
   }
 
-  // ── 识别 ──────────────────────────────────────────────────────────────────
+  // ── 识别（Host 作业：立即返回 jobId，进度与终态走 job:<id> 事件）────────────────
+  function applyDiscovery(result, subdirectory) {
+    const candidates = result.candidates ?? [];
+    if (subdirectory) {
+      const combined = new Map((detectedTargets ?? []).map((t) => [taskDirectoryKey(t.cwd), t]));
+      for (const target of candidates) {
+        const key = taskDirectoryKey(target.cwd);
+        const previous = combined.get(key);
+        if (previous && !actionable(target)) continue;
+        if (previous) selectedTargetIds.delete(previous.cwd);
+        combined.set(key, target);
+      }
+      detectedTargets = [...combined.values()];
+      for (const target of candidates) {
+        if (actionable(target) && !existingFor(target)) selectedTargetIds.add(target.cwd);
+      }
+    } else {
+      detectedTargets = candidates;
+      selectedTargetIds = new Set(candidates.filter((t) => actionable(t) && !existingFor(t)).map((t) => t.cwd));
+    }
+    detectionWarning = result.warning ?? "";
+    const remaining = subdirectory && !result.scanLimited
+      ? pendingDirectories.filter((path) => {
+          const key = taskDirectoryKey(path);
+          const scope = taskDirectoryKey(subdirectory);
+          return key !== scope && !key.startsWith(`${scope}/`);
+        })
+      : (subdirectory ? pendingDirectories : []);
+    pendingDirectories = [...new Set([...remaining, ...(result.pendingDirectories ?? [])])];
+    scanLimited = Boolean(subdirectory) || Boolean(result.scanLimited);
+  }
+
+  /** 跟一个识别作业：订阅事件 + 查一次当前状态（事件可能早于订阅，或作业已跑完）。
+   *  完成 → 解析出 Discovery；取消 → null；失败 → reject。 */
+  function followDetectJob(jobId) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let off = null;
+      const settle = (ok, value) => {
+        if (settled) return;
+        settled = true;
+        if (off) off();
+        if (ok) resolve(value);
+        else reject(value);
+      };
+      const read = async () => {
+        const r = await aide.jobs.result(jobId);
+        if (r.status === "running") return;
+        if (r.status === "done") settle(true, r.result);
+        else if (r.status === "cancelled") settle(true, null);
+        else settle(false, new Error(r.error || "识别失败"));
+      };
+      off = aide.on(`job:${jobId}`, (e) => {
+        if (!e || settled) return;
+        if (e.type === "progress") {
+          detectProgress = e.label || "";
+          renderProgress();
+        } else if (e.type === "done") {
+          void read().catch((err) => settle(false, err));
+        } else if (e.type === "error") {
+          settle(false, new Error(e.error || "识别失败"));
+        } else if (e.type === "cancelled") {
+          settle(true, null);
+        }
+      });
+      void read().catch((err) => settle(false, err));
+    });
+  }
+
+  async function cancelDetect() {
+    if (!detecting || !detectJobId) return;
+    try {
+      await aide.jobs.cancel(detectJobId);
+    } catch (e) {
+      error = errText(e);
+      render();
+    }
+  }
+
   async function runDetect(subdirectory) {
     if (detecting || applying) return false;
     if (isDirty() && !(await save())) return false;
     detecting = true;
+    detectJobId = null;
+    detectProgress = "准备识别…";
     error = "";
     render();
     let ok = false;
     try {
-      const result = await aide.tasks.discover(subdirectory ? { subdirectory } : undefined);
-      const candidates = result.candidates ?? [];
-      if (subdirectory) {
-        const combined = new Map((detectedTargets ?? []).map((t) => [taskDirectoryKey(t.cwd), t]));
-        for (const target of candidates) {
-          const key = taskDirectoryKey(target.cwd);
-          const previous = combined.get(key);
-          if (previous && !actionable(target)) continue;
-          if (previous) selectedTargetIds.delete(previous.cwd);
-          combined.set(key, target);
-        }
-        detectedTargets = [...combined.values()];
-        for (const target of candidates) {
-          if (actionable(target) && !existingFor(target)) selectedTargetIds.add(target.cwd);
-        }
-      } else {
-        detectedTargets = candidates;
-        selectedTargetIds = new Set(candidates.filter((t) => actionable(t) && !existingFor(t)).map((t) => t.cwd));
+      const { jobId } = await aide.tasks.discover(subdirectory ? { subdirectory } : undefined);
+      detectJobId = jobId;
+      const result = await followDetectJob(jobId);
+      if (result) {
+        applyDiscovery(result, subdirectory);
+        ok = true;
       }
-      detectionWarning = result.warning ?? "";
-      const remaining = subdirectory && !result.scanLimited
-        ? pendingDirectories.filter((path) => {
-            const key = taskDirectoryKey(path);
-            const scope = taskDirectoryKey(subdirectory);
-            return key !== scope && !key.startsWith(`${scope}/`);
-          })
-        : (subdirectory ? pendingDirectories : []);
-      pendingDirectories = [...new Set([...remaining, ...(result.pendingDirectories ?? [])])];
-      scanLimited = Boolean(subdirectory) || Boolean(result.scanLimited);
-      ok = true;
     } catch (e) {
       error = errText(e);
     } finally {
       detecting = false;
+      detectJobId = null;
+      detectProgress = "";
       render();
     }
     return ok;
@@ -515,13 +610,17 @@
   $("form").addEventListener("submit", (e) => e.preventDefault());
   $("btn-add").addEventListener("click", () => void addNew());
   $("btn-del").addEventListener("click", () => void deleteSelected());
-  $("btn-detect").addEventListener("click", () => void runDetect());
+  $("btn-detect").addEventListener("click", () => {
+    if (detecting) void cancelDetect();
+    else void runDetect();
+  });
   $("btn-run").addEventListener("click", () => void execute("run"));
   $("btn-stop").addEventListener("click", () => void execute("stop"));
   $("btn-package").addEventListener("click", () => void execute("package"));
   $("btn-clean").addEventListener("click", () => void execute("clean"));
   $("btn-save").addEventListener("click", () => void save());
   $("detect-close").addEventListener("click", closeDetect);
+  $("detect-cancel").addEventListener("click", () => void cancelDetect());
   $("detect-confirm").addEventListener("click", () => void confirmDetected());
   $("detect-scan-form").addEventListener("submit", async (e) => {
     e.preventDefault();

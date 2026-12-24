@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** 标题栏徽标：侧栏应用在所有工作区里正在跑的进程。没有进程时不出现。
- *  应用起的进程归 Host 管，面板关了也在跑——用户得有一个不依赖应用界面的地方看到并结束它。 */
+/** 标题栏徽标：侧栏应用在所有工作区里正在跑的进程与 Host 作业（活动清单）。没有活动时不出现。
+ *  应用起的进程 / 作业归 Host 管，面板关了也在跑——用户得有一个不依赖应用界面的地方看到并结束 / 取消它。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import AppProcessList from "../apps/AppProcessList.vue";
@@ -46,19 +46,19 @@ onBeforeUnmount(() => {
   <div v-if="visible.length > 0" ref="rootEl" class="procs-wrap">
     <button
       class="procs-badge"
-      v-tooltip="'侧栏应用正在运行的进程'"
-      aria-label="侧栏应用正在运行的进程"
+      v-tooltip="'侧栏应用正在运行的任务与进程'"
+      aria-label="侧栏应用正在运行的任务与进程"
       :aria-expanded="open"
       @click="open = !open"
     >
       <span class="procs-dot" :class="{ 'procs-dot--idle': running.length === 0 }" />
-      <span>{{ running.length }} 个进程在运行</span>
+      <span>{{ running.length }} 个活动在运行</span>
     </button>
 
     <Transition name="procs-drop">
-      <div v-if="open" class="procs-panel" role="dialog" aria-label="侧栏应用正在运行的进程">
+      <div v-if="open" class="procs-panel" role="dialog" aria-label="侧栏应用正在运行的任务与进程">
         <div class="procs-header">
-          <span class="procs-title">应用正在运行的进程</span>
+          <span class="procs-title">应用正在运行的活动</span>
           <span class="procs-scope">全部工作区</span>
         </div>
         <div v-for="g in groups" :key="g.id" class="procs-group">

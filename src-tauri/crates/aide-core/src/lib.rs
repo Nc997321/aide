@@ -87,6 +87,8 @@ pub struct Core {
     pub apps: Arc<apps::servers::ServerPool>,
     /// 侧栏应用在工作区里起的进程（按 应用 × 工作区 记账，见 `apps::process`）。
     pub app_procs: Arc<apps::process::ProcessPool>,
+    /// 侧栏应用的 Host 作业（不一定是 OS 进程，例如项目任务识别；见 `apps::jobs`）。
+    pub app_jobs: Arc<apps::jobs::JobPool>,
     /// Claude 官方账号的登录流程（驱动随包 claude CLI，见 `claude_login.rs`）。
     pub claude_login: claude_login::ClaudeLogin,
     /// Host 的事件总线：全部事件在这里编号、留底、按订阅投给前门 / 网关（见 `bus.rs`）。
@@ -120,6 +122,7 @@ impl Core {
             link: Arc::new(link::LinkService::new()),
             apps: Arc::new(apps::servers::ServerPool::default()),
             app_procs: Arc::new(apps::process::ProcessPool::default()),
+            app_jobs: Arc::new(apps::jobs::JobPool::default()),
             claude_login: claude_login::ClaudeLogin::default(),
             subsessions: Arc::new(subsession::SubsessionService::new()),
             bus,
