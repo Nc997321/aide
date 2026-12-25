@@ -1,6 +1,7 @@
-import { ref, watch } from "vue";
+import { watch } from "vue";
 import { api } from "../api";
-import { useGit } from "./useGit";
+import { createGitApi } from "../api/gitCwd";
+import { listGitStores } from "./useGit";
 import { useWindowFocus } from "./useWindowFocus";
 
 const FINGERPRINT_INTERVAL = 3000;  // .git 元数据指纹：便宜（mtime 扫描）
@@ -8,18 +9,23 @@ const STATUS_INTERVAL = 10000;      // 工作区状态：抓文件保存（保�
 const MAX_CONSECUTIVE_FAILURES = 3; // 无项目/非 git 仓库时退避
 
 let started = false;
-const lastFingerprint = ref("");
+// 每个 useGit(cwd) 实例各记一份上一轮指纹：窄标签列可同时开多个工作区的 Git 标签
+const lastFingerprints = new Map<string, string>();
 
 let fingerprintTimer: ReturnType<typeof setTimeout> | null = null;
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
 let consecutiveFailures = 0;
 let backedOff = false;
 
+/** 默认实例（__active__）走 Host 活动工作区；显式 cwd 实例带 cwd 查自己的仓库。 */
+function fingerprintOf(cwd: string | undefined): Promise<string> {
+  return cwd ? createGitApi(cwd).gitFingerprint() : api.gitFingerprint();
+}
+
 export function useGitWatcher() {
   if (started) return;
   started = true;
 
-  const { loadAll, loadStatus } = useGit();
   const { isFocused } = useWindowFocus();
 
   /** 轮询只在「窗口可见且聚焦」且未退避时进行。 */
@@ -27,14 +33,17 @@ export function useGitWatcher() {
     return !backedOff && document.visibilityState === "visible" && isFocused.value;
   }
 
-  async function checkFingerprint() {
+  async function checkFingerprints() {
     try {
-      const fp = await api.gitFingerprint();
-      consecutiveFailures = 0;
-      if (lastFingerprint.value && fp !== lastFingerprint.value) {
-        await loadAll();
+      for (const { key, cwd, store } of listGitStores()) {
+        const fp = await fingerprintOf(cwd);
+        const prev = lastFingerprints.get(key);
+        lastFingerprints.set(key, fp);
+        if (prev && fp !== prev) {
+          await store.loadAll();
+        }
       }
-      lastFingerprint.value = fp;
+      consecutiveFailures = 0;
     } catch (e) {
       consecutiveFailures++;
       console.warn(`[useGitWatcher] fingerprint failed (${consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES}):`, e);
@@ -47,19 +56,21 @@ export function useGitWatcher() {
   }
 
   async function refreshStatus() {
-    try {
-      await loadStatus();
-      consecutiveFailures = 0;
-    } catch (_) {
-      // loadStatus 内部已 console.error；这里不计入指纹退避
+    for (const { store } of listGitStores()) {
+      try {
+        await store.loadStatus();
+      } catch (_) {
+        // loadStatus 内部已 console.error；这里不计入指纹退避
+      }
     }
+    consecutiveFailures = 0;
   }
 
   function scheduleFingerprint() {
     if (fingerprintTimer) clearTimeout(fingerprintTimer);
     fingerprintTimer = setTimeout(async () => {
       if (pollingActive()) {
-        await checkFingerprint();
+        await checkFingerprints();
         scheduleFingerprint();
       }
     }, FINGERPRINT_INTERVAL);
@@ -90,17 +101,20 @@ export function useGitWatcher() {
   async function resumeAndRefresh() {
     backedOff = false;
     consecutiveFailures = 0;
-    // 先查指纹：变了 loadAll（含 status），没变只 loadStatus —— 避免 git_status 重复请求
-    try {
-      const fp = await api.gitFingerprint();
-      if (lastFingerprint.value && fp !== lastFingerprint.value) {
-        await loadAll();
-      } else {
-        await loadStatus();
+    for (const { key, cwd, store } of listGitStores()) {
+      try {
+        const fp = await fingerprintOf(cwd);
+        const prev = lastFingerprints.get(key);
+        lastFingerprints.set(key, fp);
+        // 先查指纹：变了 loadAll（含 status），没变只 loadStatus —— 避免 git_status 重复请求
+        if (prev && fp !== prev) {
+          await store.loadAll();
+        } else {
+          await store.loadStatus();
+        }
+      } catch (e) {
+        console.warn("[useGitWatcher] resume refresh failed:", e);
       }
-      lastFingerprint.value = fp;
-    } catch (e) {
-      console.warn("[useGitWatcher] resume refresh failed:", e);
     }
     resume();
   }
