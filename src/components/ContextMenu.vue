@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, nextTick } from "vue";
 import { useContextMenu, type MenuItem } from "../composables/useContextMenu";
 import { vOverlayLayer } from "../directives/overlayLayer";
+import IconOrChar from "./IconOrChar.vue";
 
 const { visible, x, y, items, hide } = useContextMenu();
 
@@ -91,7 +92,7 @@ onUnmounted(() => {
             :class="{ disabled: item.disabled, danger: item.danger, warning: item.warning }"
             @click="onItemClick(item)"
           >
-            <span v-if="item.icon" class="ctx-icon">{{ item.icon }}</span>
+            <span v-if="item.icon" class="ctx-icon"><IconOrChar :text="item.icon" :size="14" /></span>
             <span class="ctx-label">{{ item.label }}</span>
             <span v-if="item.kbd" class="ctx-kbd">{{ item.kbd }}</span>
           </div>
@@ -119,6 +120,7 @@ onUnmounted(() => {
 .ctx-item {
   display: flex;
   align-items: center;
+  gap: 8px;
   padding: 6px 10px;
   border-radius: var(--aide-radius-sm);
   cursor: pointer;
@@ -156,8 +158,10 @@ onUnmounted(() => {
 }
 
 .ctx-icon {
-  width: 15px;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
   opacity: 0.75;
   font-size: 12px;
   flex-shrink: 0;

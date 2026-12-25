@@ -30,12 +30,13 @@ export function fileMenuItems(
   const fileName = path.split(/[/\\]/).pop() || path;
   const viewer = useFileViewer();
   return [
-    { label: "查看/编辑", action: () => viewer.open(path) },
-    { label: "其他方式打开", action: () => api.fileOpen(path) },
-    { label: "在文件资源管理器中打开", action: () => api.showInExplorer(path) },
-    { label: "复制路径", action: () => navigator.clipboard.writeText(path) },
+    { label: "查看/编辑", icon: "file", action: () => viewer.open(path) },
+    { label: "其他方式打开", icon: "external", action: () => api.fileOpen(path) },
+    { label: "在文件资源管理器中打开", icon: "folder-open", action: () => api.showInExplorer(path) },
+    { label: "复制路径", icon: "copy", action: () => navigator.clipboard.writeText(path) },
     {
       label: "复制相对路径",
+      icon: "copy",
       action: () => {
         const rel = path.startsWith(projectRoot)
           ? path.slice(projectRoot.length).replace(/^[/\\]/, "")
@@ -46,6 +47,7 @@ export function fileMenuItems(
     sep(),
     {
       label: "重命名",
+      icon: "edit",
       action: async () => {
         const newName = await modal.prompt("重命名文件", `「${fileName}」的新名称`, "重命名");
         if (!newName || newName === fileName) return;
@@ -54,13 +56,14 @@ export function fileMenuItems(
         onDeleted?.();
       },
     },
-    { label: "添加到对话", action: () => mentionInserter.insertMention(path, false) },
+    { label: "添加到对话", icon: "quote", action: () => mentionInserter.insertMention(path, false) },
     // 文件语义复制/剪切（= Ctrl+C/X）：应用内 + 系统剪贴板双写
-    { label: "复制", action: () => cb.copyWithOs([path]) },
-    { label: "剪切", action: () => cb.cutWithOs([path]) },
+    { label: "复制", icon: "copy", action: () => cb.copyWithOs([path]) },
+    { label: "剪切", icon: "cut", action: () => cb.cutWithOs([path]) },
     sep(),
     {
       label: "删除",
+      icon: "trash",
       danger: true,
       action: async () => {
         const ok = await modal.confirm("删除文件", `确定要删除「${fileName}」吗？`, "删除", true);
@@ -88,11 +91,12 @@ export function directoryMenuItems(
   const { onToggle, onRefresh, onDeleted, refreshDir } = callbacks;
   const dirName = path.split(/[/\\]/).pop() || path;
   return [
-    { label: "展开/折叠", action: onToggle },
-    { label: "在文件资源管理器中打开", action: () => api.showInExplorer(path) },
-    { label: "复制路径", action: () => navigator.clipboard.writeText(path) },
+    { label: "展开/折叠", icon: "caret", action: onToggle },
+    { label: "在文件资源管理器中打开", icon: "folder-open", action: () => api.showInExplorer(path) },
+    { label: "复制路径", icon: "copy", action: () => navigator.clipboard.writeText(path) },
     {
       label: "重命名",
+      icon: "edit",
       action: async () => {
         const newName = await modal.prompt("重命名文件夹", `「${dirName}」的新名称`, "重命名");
         if (!newName || newName === dirName) return;
@@ -104,6 +108,7 @@ export function directoryMenuItems(
     sep(),
     {
       label: "新建文件",
+      icon: "file-plus",
       action: async () => {
         const name = await modal.prompt("新建文件", "输入文件名...", "创建");
         if (!name) return;
@@ -113,6 +118,7 @@ export function directoryMenuItems(
     },
     {
       label: "新建文件夹",
+      icon: "folder-plus",
       action: async () => {
         const name = await modal.prompt("新建文件夹", "输入文件夹名...", "创建");
         if (!name) return;
@@ -121,15 +127,16 @@ export function directoryMenuItems(
       },
     },
     sep(),
-    { label: "添加到对话", action: () => mentionInserter.insertMention(path, true) },
+    { label: "添加到对话", icon: "quote", action: () => mentionInserter.insertMention(path, true) },
     // 根目录不可复制/剪切（同键盘路径的 root 拦截）
     ...(path !== projectRoot ? [
-      { label: "复制", action: () => cb.copyWithOs([path]) },
-      { label: "剪切", action: () => cb.cutWithOs([path]) },
+      { label: "复制", icon: "copy", action: () => cb.copyWithOs([path]) },
+      { label: "剪切", icon: "cut", action: () => cb.cutWithOs([path]) },
     ] : []),
     {
       // 粘贴常驻：应用内剪贴板无条目时兜底读系统剪贴板（与 Ctrl+V 同源）
       label: "粘贴",
+      icon: "paste",
       action: async () => {
         const entry = await cb.resolvePasteEntry();
         if (!entry) {
@@ -151,6 +158,7 @@ export function directoryMenuItems(
     sep(),
     {
       label: "删除",
+      icon: "trash",
       danger: true,
       action: async () => {
         const ok = await modal.confirm("删除文件夹", `确定要删除「${dirName}」及其所有内容吗？`, "删除", true);
@@ -166,10 +174,11 @@ export function directoryMenuItems(
 
 export function fileTreeAreaMenuItems(rootPath: string, onRefresh: () => void): MenuItem[] {
   const items: MenuItem[] = [
-    { label: "刷新", action: onRefresh },
+    { label: "刷新", icon: "refresh", action: onRefresh },
     sep(),
     {
       label: "新建文件",
+      icon: "file-plus",
       action: async () => {
         const name = await modal.prompt("新建文件", "输入文件名...", "创建");
         if (!name) return;
@@ -179,6 +188,7 @@ export function fileTreeAreaMenuItems(rootPath: string, onRefresh: () => void): 
     },
     {
       label: "新建文件夹",
+      icon: "folder-plus",
       action: async () => {
         const name = await modal.prompt("新建文件夹", "输入文件夹名...", "创建");
         if (!name) return;
@@ -190,6 +200,7 @@ export function fileTreeAreaMenuItems(rootPath: string, onRefresh: () => void): 
     // 区域菜单只有整树刷新可用，粘贴后的源/目标目录刷新统一走 onRefresh。
     {
       label: "粘贴",
+      icon: "paste",
       action: async () => {
         const entry = await cb.resolvePasteEntry();
         if (!entry) {
@@ -218,11 +229,12 @@ export function sessionMenuItems(
   const pane = usePaneLayout();
   return [
     // 混合 tab 布局：任意工作区的会话都可直接开 tab/分屏，cwd 跟会话归属走
-    { label: "在新标签页打开", action: () => pane.openSessionInNewTab(id) },
-    { label: "在右侧分屏打开", action: () => pane.openSessionInSplit(id, "horizontal") },
-    { label: "在下方分屏打开", action: () => pane.openSessionInSplit(id, "vertical") },
+    { label: "在新标签页打开", icon: "tab-new", action: () => pane.openSessionInNewTab(id) },
+    { label: "在右侧分屏打开", icon: "split-right", action: () => pane.openSessionInSplit(id, "horizontal") },
+    { label: "在下方分屏打开", icon: "split-down", action: () => pane.openSessionInSplit(id, "vertical") },
     {
       label: "接续到新会话…",
+      icon: "handoff",
       action: async () => {
         const status = useSessionState().state[id];
         if (status === "running" || status === "attention") {
@@ -239,6 +251,7 @@ export function sessionMenuItems(
     sep(),
     {
       label: "重命名",
+      icon: "edit",
       action: async () => {
         const name = await modal.prompt("重命名会话", "输入新名称...", "保存");
         if (name) onRenamed(name);
@@ -247,6 +260,7 @@ export function sessionMenuItems(
     sep(),
     {
       label: "删除",
+      icon: "trash",
       danger: true,
       action: async () => {
         // 有子会话：问连同子会话一起删，还是保留（保留 = 子会话升为顶层，档案里的 parentId 清掉，
@@ -309,16 +323,16 @@ export function sessionSectionMenuItems(
 ): MenuItem[] {
   return [
     // 只有「项目」分区传：把目录登记为工作区（原标题栏「打开目录」）
-    ...(onNewProject ? [{ label: "新建项目", action: onNewProject }] : []),
-    { label: "新建会话", kbd: "Ctrl+N", action: onNewSession },
+    ...(onNewProject ? [{ label: "新建项目", icon: "folder-plus", action: onNewProject }] : []),
+    { label: "新建会话", icon: "plus", kbd: "Ctrl+N", action: onNewSession },
     // 只有「日常」分区传：把文件树等面板切到日常目录
-    ...(onSwitchToDaily ? [{ label: "在文件树中查看日常文件", action: onSwitchToDaily }] : []),
+    ...(onSwitchToDaily ? [{ label: "在文件树中查看日常文件", icon: "folder", action: onSwitchToDaily }] : []),
   ];
 }
 
 /** 「自动化」导航行 ⋯：同上，新建任务入口。 */
 export function automationSectionMenuItems(onNewTask: () => void): MenuItem[] {
-  return [{ label: "新建自动化任务", action: onNewTask }];
+  return [{ label: "新建自动化任务", icon: "automation", action: onNewTask }];
 }
 
 /** 「插件」导航行 ⋯：打开市场面板 + 刷新全部市场源。 */
@@ -327,8 +341,8 @@ export function marketplaceSectionMenuItems(
   onRefreshAll: () => void,
 ): MenuItem[] {
   return [
-    { label: "打开 Aide 市场", action: onOpen },
-    { label: "刷新全部市场源", action: onRefreshAll },
+    { label: "打开 Aide 市场", icon: "market", action: onOpen },
+    { label: "刷新全部市场源", icon: "refresh", action: onRefreshAll },
   ];
 }
 
@@ -336,22 +350,27 @@ export function marketplaceSectionMenuItems(
 
 export function workspaceMenuItems(
   ws: { key: string; name: string; missing: boolean },
-  onActivate?: () => void,
   onRemove?: () => void,
   /** 仅不受信任工作区传入：菜单提供信任入口（行内已不放「不受信任」文字徽标） */
   onTrust?: () => void,
   /** 在该工作区新建会话（不改活动工作区）；缺省 = 不提供（目录丢失 / 远程登记的工作区） */
   onNewSession?: () => void,
+  /** 直接打开该工作区的工作区级窄标签（文件树 / Git，无需先开会话）；缺省 = 不提供 */
+  onOpenNarrow?: (kind: "files" | "git") => void,
 ): MenuItem[] {
   return [
-    ...(onNewSession && !ws.missing ? [{ label: "新增会话", action: onNewSession }] : []),
-    ...(ws.missing ? [] : [{ label: "切换到此工作区", action: () => onActivate?.() }]),
-    ...(onTrust ? [{ label: "信任此工作区", warning: true, action: onTrust }] : []),
-    { label: "在文件资源管理器中打开", action: () => api.showInExplorer(ws.name) },
-    { label: "复制路径", action: () => navigator.clipboard.writeText(ws.name) },
+    ...(onNewSession && !ws.missing ? [{ label: "新增会话", icon: "plus", action: onNewSession }] : []),
+    ...(onOpenNarrow && !ws.missing ? [
+      { label: "打开文件树", icon: "folder", action: () => onOpenNarrow("files") },
+      { label: "打开 Git", icon: "git", action: () => onOpenNarrow("git") },
+    ] : []),
+    ...(onTrust ? [{ label: "信任此工作区", icon: "permissions", warning: true, action: onTrust }] : []),
+    { label: "在文件资源管理器中打开", icon: "folder-open", action: () => api.showInExplorer(ws.name) },
+    { label: "复制路径", icon: "copy", action: () => navigator.clipboard.writeText(ws.name) },
     sep(),
     {
       label: "从列表移除…",
+      icon: "trash",
       danger: true,
       action: () => onRemove?.(),
     },
@@ -379,11 +398,11 @@ export function kbNodeMenuItems(
   },
 ): MenuItem[] {
   return [
-    { label: "重命名", action: () => h.onRename(node.id, node.title) },
-    { label: "移动到…", action: () => h.onMove(node.id) },
-    { label: "关联项目…", action: () => h.onLink(node.id) },
+    { label: "重命名", icon: "edit", action: () => h.onRename(node.id, node.title) },
+    { label: "移动到…", icon: "move", action: () => h.onMove(node.id) },
+    { label: "关联项目…", icon: "link", action: () => h.onLink(node.id) },
     sep(),
-    { label: "删除", danger: true, action: () => h.onDelete(node.id) },
+    { label: "删除", icon: "trash", danger: true, action: () => h.onDelete(node.id) },
   ];
 }
 
@@ -402,13 +421,13 @@ export function kbCreateItems(h: {
   onNewSpace?: () => void;
 }): MenuItem[] {
   return [
-    { label: "新建文件夹", action: h.onNewFolder },
-    { label: "新建文档", action: h.onNewDoc },
+    { label: "新建文件夹", icon: "folder-plus", action: h.onNewFolder },
+    { label: "新建文档", icon: "file-plus", action: h.onNewDoc },
     // 上传和「新建」是同一类动作（都是往这个位置放东西），所以同一个入口。
     // 认哪些格式由服务端定（见 useKnowledgeBase.uploadFile），这里不做判断。
-    { label: "上传文件…", action: h.onUpload },
+    { label: "上传文件…", icon: "upload", action: h.onUpload },
     // 空间不是「这个位置」里的东西，用分隔线和上面三项隔开
-    ...(h.onNewSpace ? [sep(), { label: "新建空间…", action: h.onNewSpace }] : []),
+    ...(h.onNewSpace ? [sep(), { label: "新建空间…", icon: "kb", action: h.onNewSpace }] : []),
   ];
 }
 
@@ -424,9 +443,10 @@ export function kbMoveMenuItems(
   onPick: (parentId: string | null) => void,
 ): MenuItem[] {
   return [
-    { label: "根目录", action: () => onPick(null) },
+    { label: "根目录", icon: "kb", action: () => onPick(null) },
     ...folders.map((f) => ({
       label: f.label,
+      icon: "folder",
       disabled: blocked.has(f.id),
       action: () => onPick(f.id),
     })),
@@ -454,7 +474,7 @@ export function kbLinkMenuItems(
 
 /** 知识库空间的 ⋯ 菜单。目前只有重命名——删除空间与改可见性改动面太大，没做。 */
 export function kbSpaceMenuItems(onRename: () => void): MenuItem[] {
-  return [{ label: "重命名", action: onRename }];
+  return [{ label: "重命名", icon: "edit", action: onRename }];
 }
 
 // ── Pane tab context menu（聊天区分屏组的 tab 右键） ──
@@ -462,11 +482,11 @@ export function kbSpaceMenuItems(onRename: () => void): MenuItem[] {
 export function paneTabMenuItems(groupId: string, tabId: string): MenuItem[] {
   const pane = usePaneLayout();
   return [
-    { label: "向右拆分", action: () => pane.splitFocusedGroup("horizontal", groupId) },
-    { label: "向下拆分", action: () => pane.splitFocusedGroup("vertical", groupId) },
+    { label: "向右拆分", icon: "split-right", action: () => pane.splitFocusedGroup("horizontal", groupId) },
+    { label: "向下拆分", icon: "split-down", action: () => pane.splitFocusedGroup("vertical", groupId) },
     sep(),
-    { label: "关闭", action: () => { void pane.closeTab(groupId, tabId); } },
-    { label: "关闭其他", action: () => { void pane.closeOtherTabs(groupId, tabId); } },
+    { label: "关闭", icon: "close", action: () => { void pane.closeTab(groupId, tabId); } },
+    { label: "关闭其他", icon: "close-others", action: () => { void pane.closeOtherTabs(groupId, tabId); } },
   ];
 }
 
@@ -478,11 +498,12 @@ export function fileWindowMenuItems(winId: string): MenuItem[] {
   return [
     {
       label: "关闭",
+      icon: "close",
       action: () => {
         const win = viewer.windows.value.find((w) => w.id === winId);
         if (win) void requestCloseWindow(win);
       },
     },
-    { label: "关闭其他", disabled: !hasOthers, action: () => { void closeOtherWindows(winId); } },
+    { label: "关闭其他", icon: "close-others", disabled: !hasOthers, action: () => { void closeOtherWindows(winId); } },
   ];
 }

@@ -481,21 +481,22 @@ function onEditorContextMenu(e: MouseEvent) {
   if (range) {
     items.push({
       label: `添加选中到对话（第 ${range.start}-${range.end} 行）`,
+      icon: "quote",
       action: () => mentionInserter.insertMention(props.win.filePath, false, range),
     });
     items.push({ label: "", separator: true });
   }
   items.push(
-    { label: "复制", kbd: "Ctrl+C", disabled: !range, action: () => runClipboardAction(editor?.copySelection()) },
-    { label: "剪切", kbd: "Ctrl+X", disabled: !range, action: () => runClipboardAction(editor?.cutSelection()) },
-    { label: "粘贴", kbd: "Ctrl+V", action: () => runClipboardAction(editor?.pasteFromClipboard()) },
-    { label: "全选", kbd: "Ctrl+A", action: () => editor?.selectAll() },
+    { label: "复制", icon: "copy", kbd: "Ctrl+C", disabled: !range, action: () => runClipboardAction(editor?.copySelection()) },
+    { label: "剪切", icon: "cut", kbd: "Ctrl+X", disabled: !range, action: () => runClipboardAction(editor?.cutSelection()) },
+    { label: "粘贴", icon: "paste", kbd: "Ctrl+V", action: () => runClipboardAction(editor?.pasteFromClipboard()) },
+    { label: "全选", icon: "select-all", kbd: "Ctrl+A", action: () => editor?.selectAll() },
   );
   if (canFormat.value) {
     items.push({ label: "", separator: true });
     items.push(
-      { label: "格式化", kbd: "Shift+Alt+F", action: formatFile },
-      { label: "保存", kbd: "Ctrl+S", action: () => save(props.win.id) },
+      { label: "格式化", icon: "format", kbd: "Shift+Alt+F", action: formatFile },
+      { label: "保存", icon: "save", kbd: "Ctrl+S", action: () => save(props.win.id) },
     );
   }
   e.preventDefault();

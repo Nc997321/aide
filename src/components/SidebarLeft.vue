@@ -561,14 +561,25 @@ function onWorkspaceContextMenu(e: MouseEvent, ws: WorkspaceInfo) {
     e.clientY,
     workspaceMenuItems(
       ws,
-      () => activateWorkspace(ws),
       () => emit("remove-workspace", ws),
       // 不受信任工作区：行内不再放「不受信任」文字徽标，信任入口收进此菜单
       !ws.missing && untrustedPaths.value.has(ws.name) ? () => openTrustPrompt(ws) : undefined,
       // 远程登记的工作区属于另一台 Host 的窗口，本机窗口里不在它下面开会话
       remoteOf(ws) ? undefined : () => newSessionIn(ws),
+      // 同上：远程/目录丢失的工作区不替它开 Git/文件树窄标签
+      ws.missing || remoteOf(ws) ? undefined : (kind) => openWorkspaceNarrow(kind, ws),
     ),
   );
+}
+
+/** 工作区 ⋯ 菜单「打开文件树 / 打开 Git」：不经会话，直接打开该工作区的窄标签。 */
+function openWorkspaceNarrow(kind: "files" | "git", ws: WorkspaceInfo) {
+  useNarrowTabs().openNarrow(kind, {
+    type: "workspace",
+    wsKey: ws.key,
+    wsPath: ws.name,
+    wsLabel: workspaceLabel(ws),
+  });
 }
 
 function newSession() {
