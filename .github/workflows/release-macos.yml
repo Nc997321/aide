@@ -1,0 +1,90 @@
+name: Release macOS
+
+# macOS 安装包（仅 Apple Silicon arm64，未签名）。在 GitHub 托管的 macos-latest 上打 .dmg：
+# Release 已存在时把 dmg 挂到对应 Release，同时保留为 workflow artifact。
+# 未签名：仓库没有 Apple Developer 证书，首次打开需右键「打开」，或
+# `xattr -dr com.apple.quarantine /Applications/Aide.app`。
+# remote-kit 走 --optional：无 cargo-zigbuild 时只带 runtime.js，mac 端连 WSL / SSH 远程 Host
+# 不可用（本机功能不受影响）。
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要打包并上传的 tag（如 v3.0.1）；留空则用当前分支 package.json 的版本"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  macos-arm64:
+    name: macOS arm64 dmg
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+
+      - name: Resolve tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event.release.tag_name || inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="v$(node -p "require('./package.json').version")"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - run: pnpm install --frozen-lockfile
+      - name: install sidecar deps (pnpm layout)
+        run: pnpm --dir agent-sidecar install --frozen-lockfile
+
+      - name: build sidecar (bun compile → aide-agent)
+        run: pnpm build:sidecar
+      - name: build remote kit (optional)
+        run: node scripts/build-remote-kit.mjs --optional
+
+      - name: build macOS bundle (ad-hoc signed)
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: pnpm tauri build --bundles dmg
+
+      - name: upload dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aide-macos-arm64-${{ steps.meta.outputs.tag }}
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+      - name: attach dmg to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          DMG="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DMG" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "✓ uploaded $DMG to release $TAG"
+          else
+            echo "::warning::release $TAG 不存在，dmg 仅保留为 workflow artifact：$DMG"
+          fi
