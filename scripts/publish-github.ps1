@@ -14,8 +14,12 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $gitExe = (Get-Command git.exe -ErrorAction Stop).Source
 $gitRoot = Split-Path (Split-Path $gitExe -Parent) -Parent
-$gitBash = Join-Path $gitRoot 'bin/bash.exe'
-if (-not (Test-Path -LiteralPath $gitBash)) {
+# 从 Git Bash 调用时 Get-Command 拿到的是 <Git>\mingw64\bin\git.exe，bash 在 <Git>\bin。
+$gitBash = @(
+    (Join-Path $gitRoot 'bin/bash.exe'),
+    (Join-Path (Split-Path $gitRoot -Parent) 'bin/bash.exe')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $gitBash) {
     throw 'Git Bash not found. Install Git for Windows to run the mirror publisher.'
 }
 
@@ -69,8 +73,16 @@ try {
     if ($ReleaseTag -and -not $DryRun) {
         # Keep incomplete uploads private as a draft; only publish after every
         # expected asset exists with the local file's byte length.
-        $releaseJson = & gh release view $ReleaseTag --repo $env:AIDE_PUBLISH_REMOTE --json isDraft,assets 2>$null
-        if ($LASTEXITCODE -eq 0) {
+        # Windows PowerShell 会把原生命令写 stderr 的 "release not found" 当终止错误
+        # （$ErrorActionPreference = 'Stop'），这里临时放宽以便按退出码分支。
+        $ErrorActionPreference = 'Continue'
+        try {
+            $releaseJson = & gh release view $ReleaseTag --repo $env:AIDE_PUBLISH_REMOTE --json isDraft,assets 2>$null
+            $releaseExists = ($LASTEXITCODE -eq 0)
+        } finally {
+            $ErrorActionPreference = 'Stop'
+        }
+        if ($releaseExists) {
             $release = $releaseJson | ConvertFrom-Json
             if (-not $release.isDraft) { throw "Release $ReleaseTag is already published; refusing to overwrite it." }
             & gh release edit $ReleaseTag --repo $env:AIDE_PUBLISH_REMOTE --title "Aide $ReleaseTag" --notes-file $NotesFile
