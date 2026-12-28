@@ -300,6 +300,10 @@ pub fn run() {
             // 托盘菜单「退出 Aide」的出口。刻意不在 Link 的暴露目录里——手机
             // 不该有把桌面端进程干掉的能力。
             commands::app::quit_app,
+            // 应用内更新（桌面外壳自己的能力，不进 Host/Link）：下载 / 取消 / 准备静默安装
+            commands::update::update_download,
+            commands::update::update_cancel_download,
+            commands::update::update_prepare_install,
             // 关闭最后一扇窗口时的行为（询问 / 收进托盘 / 退出）：桌面外壳自己的偏好，不进 Link 目录
             commands::app::get_close_behavior,
             commands::app::set_close_behavior,

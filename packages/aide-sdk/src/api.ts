@@ -661,6 +661,18 @@ export const api = {
   appVersion(): Promise<string> {
     return getTransport().invoke("get_app_version");
   },
+  /** 应用内更新（桌面专用）：下载安装包到本机临时目录并校验 SHA-256。
+   *  进度经 `update-download-progress` 事件广播；成功后后端记住安装包供 `updatePrepareInstall` 使用。 */
+  updateDownload(args: { url: string; sha256: string; fileName: string }): Promise<void> {
+    return getTransport().invoke("update_download", args);
+  },
+  updateCancelDownload(): Promise<void> {
+    return getTransport().invoke("update_cancel_download");
+  },
+  /** 拉起“等本进程退出后静默安装并重新打开”的助手；调用方随后 quitApp。 */
+  updatePrepareInstall(): Promise<void> {
+    return getTransport().invoke("update_prepare_install");
+  },
   /** 卡死诊断心跳（500ms 一次；Rust watchdog 断流 ≥2s 判定冻结）。 */
   diagHeartbeat(payload: DiagHeartbeatPayload): Promise<void> {
     return getTransport().invoke("diag_heartbeat", { payload });

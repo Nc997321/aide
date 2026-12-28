@@ -4,7 +4,7 @@ import { timeAgo } from "../utils/time";
 import { useContextMenu } from "../composables/useContextMenu";
 import { useSessionState } from "../composables/useSessionState";
 import { sessionContinuations } from "@aide/sdk/composables/useSessionContinuations";
-import { useUpdate } from "../composables/useUpdate";
+import { UPDATE_PENDING_STORAGE_KEY, useUpdate } from "../composables/useUpdate";
 import { useRecent } from "../composables/useRecent";
 import { useNarrowTabs } from "../composables/useNarrowTabs";
 import { useSessionNames } from "../composables/useSessionNames";
@@ -324,11 +324,31 @@ function registerSessionWs(list: Session[], wsKey: string) {
   if (!wsPath) return;
   sessionWs.setMany(list, { wsKey, wsPath });
 }
-const { updateAvailable, latestVersion, downloadUrl, checking, checked, checkUpdate } = useUpdate();
+const {
+  updateAvailable,
+  latestVersion,
+  downloadUrl,
+  checking,
+  checked,
+  checkUpdate,
+  phase,
+  installer,
+  openUpdateDialog,
+} = useUpdate();
 const updateLabel = computed(() => {
+  if (phase.value === "downloading" || phase.value === "verifying") return "正在下载更新…";
+  if (phase.value === "ready" || phase.value === "handoff") return "更新已就绪";
   if (checking.value) return "检查更新中…";
   if (updateAvailable.value) return `有可用更新 ${latestVersion.value}`;
   return checked.value ? "已是最新" : "检查更新";
+});
+const updateTooltip = computed(() => {
+  if (phase.value === "ready") return `点击重启并安装 ${latestVersion.value}`;
+  if (phase.value === "downloading" || phase.value === "verifying") return "正在下载更新";
+  if (updateAvailable.value) {
+    return installer.value ? `查看并安装 ${latestVersion.value}` : `点击下载 ${latestVersion.value}`;
+  }
+  return "点击检查更新";
 });
 const { setCurrentWs } = useRecent();
 
@@ -344,16 +364,25 @@ function selectSessionFromWorkspace(_wsKey: string, sessionId: string) {
   emit("session-changed", sessionId);
 }
 
-/** 底栏更新入口：有新版本 → 打开下载链接；否则手动检查一次并 toast 结果。 */
+/** 底栏更新入口：应用内更新可用时打开更新卡片；否则退回打开下载页 / 手动检查。 */
 async function onUpdateClick() {
-  if (updateAvailable.value) {
-    if (downloadUrl.value) openExternal(downloadUrl.value);
+  if (checking.value) return;
+  if (phase.value === "downloading" || phase.value === "verifying" || phase.value === "ready") {
+    openUpdateDialog();
     return;
   }
-  if (checking.value) return;
+  if (updateAvailable.value) {
+    if (installer.value) openUpdateDialog();
+    else if (downloadUrl.value) openExternal(downloadUrl.value);
+    return;
+  }
   const outcome = await checkUpdate(appVersion.value);
   if (outcome === "available") {
-    showToast(`发现新版本 ${latestVersion.value}，再次点击下载`, "success");
+    if (installer.value) {
+      openUpdateDialog();
+    } else {
+      showToast(`发现新版本 ${latestVersion.value}，再次点击下载`, "success");
+    }
   } else if (outcome === "latest") {
     showToast("已是最新版本", "info");
   } else if (outcome === "error") {
@@ -628,6 +657,16 @@ onMounted(async () => {
 
   try {
     appVersion.value = await api.appVersion();
+    try {
+      // 上次是应用内更新重启的：版本号对上了就补一条「已更新到 vX」提示
+      const pending = localStorage.getItem(UPDATE_PENDING_STORAGE_KEY);
+      if (pending) {
+        localStorage.removeItem(UPDATE_PENDING_STORAGE_KEY);
+        if (pending.replace(/^v/i, "") === appVersion.value) {
+          showToast(`已更新到 v${appVersion.value}`, "success", 3600);
+        }
+      }
+    } catch (_) { /* localStorage 不可用不影响更新 */ }
     void checkUpdate(appVersion.value); // 启动静默检查，失败不打扰
   } catch (_) { /* non-critical */ }
 });
@@ -873,7 +912,7 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
         class="update-status"
         :class="{ available: updateAvailable, checking }"
         :disabled="checking"
-        v-tooltip="updateAvailable ? `点击下载 ${latestVersion}` : '点击检查更新'"
+        v-tooltip="updateTooltip"
         @click="onUpdateClick"
       >
         <svg class="update-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

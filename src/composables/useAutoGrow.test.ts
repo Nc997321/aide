@@ -19,4 +19,9 @@ describe("autoGrowHeight", () => {
   it("面板极矮也至少留一行", () => {
     expect(autoGrowHeight(600, { ...limits, containerHeight: 20 }).height).toBe(30);
   });
+
+  it("量到的内容高度偏小（隐藏面板 scrollHeight=0 / 样式未就绪）：至少给一行，不能把框压扁", () => {
+    expect(autoGrowHeight(0, limits)).toEqual({ height: 30, scroll: false });
+    expect(autoGrowHeight(16, limits)).toEqual({ height: 30, scroll: false });
+  });
 });

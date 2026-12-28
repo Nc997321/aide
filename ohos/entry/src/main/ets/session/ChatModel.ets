@@ -169,17 +169,21 @@ export class ChatModel {
     this.openWorkspaceFile(raw);
   }
 
-  /** 会话里出现的路径 → Host 上的路径：绝对路径原样，相对路径挂到会话所在工作区根下
-   *  （同 SDK fileLink.resolveFileLinkPath；找不到根就原样交给 Host，由它如实报错）。 */
+  /** 会话里出现的路径 → Host 上的路径：绝对路径原样（Git Bash 风格的 `/C:/…` 先去
+   *  盘符前多出的斜杠），相对路径挂到会话所在工作区根下（同 SDK fileLink.resolveFileLinkPath；
+   *  找不到根就原样交给 Host，由它如实报错）。 */
   resolveHostPath(raw: string): string {
-    if (raw.startsWith('/') || raw.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(raw)) {
-      return raw;
+    // agent 在 Git Bash/MSYS 下常把 Windows 盘符路径写成 `/C:/Users/…`：Windows Host
+    // 会把它当成当前盘的 `\C:\…`（os error 123）。剥掉盘符前多出来的那道斜杠。
+    const path: string = /^[\\/][A-Za-z]:[\\/]/.test(raw) ? raw.substring(1) : raw;
+    if (path.startsWith('/') || path.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(path)) {
+      return path;
     }
     const root: string = this.store.spawnWsPath !== '' ? this.store.spawnWsPath : workspaceModel.rootOfKey(this.store.spawnWsKey);
     if (root === '') {
-      return raw;
+      return path;
     }
-    return `${root}/${raw.replace(/^\.\//, '')}`.replace(/\\/g, '/');
+    return `${root}/${path.replace(/^\.\//, '')}`.replace(/\\/g, '/');
   }
 
   private async loadWorkspaceFile(path: string): Promise<void> {

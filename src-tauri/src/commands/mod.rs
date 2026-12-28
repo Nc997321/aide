@@ -16,6 +16,7 @@ pub use aide_core::commands::{
 };
 pub use aide_core::commands::session::Session;
 pub mod settings;
+pub mod update;
 
 use std::path::PathBuf;
 

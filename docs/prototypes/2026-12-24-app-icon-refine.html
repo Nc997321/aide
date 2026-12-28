@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Aide 新图标 · 打磨方向</title>
+<style>
+  :root { color-scheme: dark; --txt: #e8eefb; --dim: #8a97af; --line: rgba(140,170,230,.14); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 24px 36px; background: #05070c; color: var(--txt);
+    font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  .lede { font-size: 11.5px; color: var(--dim); line-height: 1.65; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; max-width: 1270px; }
+  .tile { background: #0a0d14; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .tile img { width: 100%; aspect-ratio: 1; display: block; border-radius: 10px; background: #000; }
+  .tile svg.big { width: 100%; height: auto; display: block; border-radius: 10px; background: #000; }
+  .name { font-size: 12.5px; font-weight: 600; margin: 10px 0 3px; display: flex; align-items: center; gap: 6px; }
+  .tag { font-size: 9.5px; font-weight: 600; color: #9fc2ff; border: 1px solid rgba(120,170,255,.35);
+    border-radius: 999px; padding: 0 6px; line-height: 15px; }
+  .why { font-size: 10.5px; color: var(--dim); margin: 0; line-height: 1.6; min-height: 50px; }
+  .sizes { display: flex; align-items: flex-end; gap: 10px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line); }
+  .sizes .s { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9px; color: #64708a; }
+  .sizes svg { display: block; }
+  .colhead { font-size: 11px; color: var(--dim); padding: 2px 2px 8px; }
+</style>
+</head>
+<body>
+<h1>Aide 新图标 · 打磨方向</h1>
+<p class="lede">背景统一收敛为两条：底部一道地平线光弧 + 顶部一道极淡斜梁（原版约 8 道交叉线去掉了大半）；右侧代码区给出三种抽象度，从左到右依次递减细节。</p>
+<div class="grid" id="grid"></div>
+<script>
+const MAIN = 'M 122 326 C 158 268 200 198 247 146 C 262 129 279 130 290 148 C 322 202 366 272 408 340';
+const CROSS = 'M 122 326 C 180 322 240 305 292 274 C 318 258 336 248 347 242';
+
+function codeLayer(v, uid) {
+  if (v === 'chevron') {
+    return `
+      <g filter="url(#glowS-${uid})" opacity=".5">
+        <g stroke="#7fb2ff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 386 178 L 364 204 L 386 230"/>
+          <path d="M 430 178 L 452 204 L 430 230"/>
+          <path d="M 419 170 L 397 238"/>
+        </g>
+      </g>
+      <g stroke="#d6e5ff" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".92">
+        <path d="M 386 178 L 364 204 L 386 230"/>
+        <path d="M 430 178 L 452 204 L 430 230"/>
+        <path d="M 419 170 L 397 238"/>
+      </g>`;
+  }
+  if (v === 'card') {
+    return `
+      <rect x="352" y="136" width="116" height="146" rx="18" fill="#9fc2ff" opacity=".055"/>
+      <rect x="352" y="136" width="116" height="146" rx="18" fill="none" stroke="#9fc2ff" stroke-opacity=".2" stroke-width="1.6"/>
+      <g stroke="#cfdfff" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".88">
+        <path d="M 388 166 L 374 182 L 388 198"/>
+        <path d="M 416 166 L 430 182 L 416 198"/>
+        <path d="M 412 161 L 398 203"/>
+      </g>
+      <g fill="#a9c5f8" opacity=".48">
+        <rect x="372" y="214" width="62" height="7" rx="3.5"/>
+        <rect x="372" y="230" width="42" height="7" rx="3.5"/>
+        <rect x="372" y="246" width="54" height="7" rx="3.5"/>
+      </g>`;
+  }
+  // 'bars' — 纯缩进横条
+  return `
+    <g filter="url(#glowS-${uid})" opacity=".28">
+      <g fill="#9fc2ff">
+        <rect x="368" y="162" width="74" height="9" rx="4.5"/>
+        <rect x="384" y="182" width="48" height="9" rx="4.5"/>
+        <rect x="384" y="202" width="62" height="9" rx="4.5"/>
+        <rect x="400" y="222" width="34" height="9" rx="4.5"/>
+      </g>
+    </g>
+    <g fill="url(#bar-${uid})" opacity=".62">
+      <rect x="368" y="162" width="74" height="9" rx="4.5"/>
+      <rect x="384" y="182" width="48" height="9" rx="4.5"/>
+      <rect x="384" y="202" width="62" height="9" rx="4.5"/>
+      <rect x="400" y="222" width="34" height="9" rx="4.5"/>
+    </g>`;
+}
+
+function icon(v) {
+  const u = v;
+  return `<svg class="big" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="clip-${u}"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="bg-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f244f"/>
+      <stop offset=".42" stop-color="#08183a"/>
+      <stop offset="1" stop-color="#030918"/>
+    </linearGradient>
+    <radialGradient id="tl-${u}" cx=".18" cy=".04" r=".85">
+      <stop offset="0" stop-color="#3d6fc9" stop-opacity=".42"/>
+      <stop offset=".5" stop-color="#1d4287" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bl-${u}" cx=".2" cy="1" r=".72">
+      <stop offset="0" stop-color="#4f8bff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c4dcff" stop-opacity=".9"/>
+      <stop offset=".45" stop-color="#5f8fe8" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#31529c" stop-opacity=".32"/>
+    </linearGradient>
+    <linearGradient id="beam-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a9c6ff" stop-opacity="0"/>
+      <stop offset=".4" stop-color="#b9d2ff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#a9c6ff" stop-opacity=".05"/>
+    </linearGradient>
+    <linearGradient id="hor-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset=".32" stop-color="#c6dcff" stop-opacity=".75"/>
+      <stop offset=".72" stop-color="#6f9cf0" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#6f9cf0" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="main-${u}" x1="118" y1="330" x2="412" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f9ff"/>
+      <stop offset=".06" stop-color="#dcecff"/>
+      <stop offset=".15" stop-color="#7fb2ff"/>
+      <stop offset=".26" stop-color="#2f6bff"/>
+      <stop offset=".36" stop-color="#5390ff"/>
+      <stop offset=".47" stop-color="#c6dbff"/>
+      <stop offset=".56" stop-color="#ffffff"/>
+      <stop offset=".78" stop-color="#e6ecff"/>
+      <stop offset="1" stop-color="#c4cef0"/>
+    </linearGradient>
+    <linearGradient id="cross-${u}" x1="118" y1="326" x2="350" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6faff"/>
+      <stop offset=".4" stop-color="#dbe9ff"/>
+      <stop offset=".75" stop-color="#eef4ff"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="edgeM-${u}" x1="118" y1="330" x2="412" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b3a7e"/>
+      <stop offset=".5" stop-color="#3a4f8f"/>
+      <stop offset="1" stop-color="#232f5c"/>
+    </linearGradient>
+    <linearGradient id="edgeC-${u}" x1="118" y1="326" x2="350" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2a4a94"/>
+      <stop offset="1" stop-color="#4a5f9e"/>
+    </linearGradient>
+    <linearGradient id="bar-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e2edff"/>
+      <stop offset="1" stop-color="#7fa5f0"/>
+    </linearGradient>
+    <filter id="glow-${u}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="glowS-${u}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="soft-${u}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.2"/></filter>
+  </defs>
+  <g clip-path="url(#clip-${u})">
+    <rect width="512" height="512" fill="url(#bg-${u})"/>
+    <rect width="512" height="512" fill="url(#tl-${u})"/>
+    <rect width="512" height="512" fill="url(#bl-${u})"/>
+
+    <!-- 背景只留两道：底部地平线光弧 + 顶部一道极淡斜梁 -->
+    <path d="M -20 424 C 80 452 200 418 320 392 C 400 375 460 356 532 332 L 532 532 L -20 532 Z" fill="#0a2350" opacity=".5"/>
+    <path d="M -20 424 C 80 452 200 418 320 392 C 400 375 460 356 532 332" fill="none" stroke="url(#hor-${u})" stroke-width="11" opacity=".4" filter="url(#glowS-${u})"/>
+    <path d="M -20 424 C 80 452 200 418 320 392 C 400 375 460 356 532 332" fill="none" stroke="url(#hor-${u})" stroke-width="2.4"/>
+    <path d="M 20 118 L 330 -6 L 430 -6 L 20 176 Z" fill="#8fb4ff" opacity=".05"/>
+    <path d="M 20 118 L 330 -6" fill="none" stroke="url(#beam-${u})" stroke-width="1.8"/>
+
+    ${codeLayer(v, u)}
+
+    <!-- A 绶带 -->
+    <g filter="url(#glow-${u})" opacity=".55">
+      <path d="${MAIN}" fill="none" stroke="#7fb0ff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${CROSS}" fill="none" stroke="#a9ccff" stroke-width="22" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(5,7)">
+      <path d="${MAIN}" fill="none" stroke="url(#edgeM-${u})" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${CROSS}" fill="none" stroke="url(#edgeC-${u})" stroke-width="22" stroke-linecap="round"/>
+    </g>
+    <path d="${CROSS}" fill="none" stroke="url(#cross-${u})" stroke-width="22" stroke-linecap="round"/>
+    <path d="${MAIN}" fill="none" stroke="url(#main-${u})" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${MAIN}" fill="none" stroke="#ffffff" stroke-width="4" opacity=".5" stroke-linecap="round" transform="translate(-2,-6)" filter="url(#soft-${u})"/>
+  </g>
+  <rect x="2" y="2" width="508" height="508" rx="111" fill="none" stroke="url(#rim-${u})" stroke-width="2.5"/>
+</svg>`;
+}
+
+function sizesSvg(v) {
+  return [64, 40, 24, 16].map(n => {
+    const s = icon(v).replace('class="big"', `width="${n}" height="${n}"`);
+    return `<span class="s">${s}<span>${n}</span></span>`;
+  }).join('');
+}
+
+const variants = [
+  { v: 'chevron', tag: '最简', name: '只留一枚 &lt;/&gt;', why: '删掉卡片、点阵、行条。右侧只剩代码符号本身，缩放后依然读得出，最不抢 A 的戏。' },
+  { v: 'card', tag: '推荐', name: '淡卡 + &lt;/&gt; + 3 条抽象行', why: '保留一点“面板”的体积感，但点阵与小方块全删，行条减到 3 根、不加边框层次。' },
+  { v: 'bars', tag: '最抽象', name: '只有缩进横条', why: '不用 &lt;/&gt; 也不画卡片，4 根带缩进的圆角条暗示代码结构。更安静，但“代码”直读性弱一些。' },
+];
+
+document.getElementById('grid').innerHTML = `
+  <div>
+    <div class="colhead">原版（对照）</div>
+    <div class="tile">
+      <img src="_harness/2026-12-24-app-icon-source.png" alt="原版">
+      <div class="name">现状 <span class="tag" style="color:#8a97af;border-color:rgba(140,160,200,.3)">对照</span></div>
+      <p class="why">右侧是“编辑器截图”：卡片 + &lt;/&gt; + 5 个方块 + 6 行条；背景交叉斜线、面板边、底部多道弧线，小尺寸下糊成噪点。</p>
+    </div>
+  </div>` + variants.map(x => `
+  <div>
+    <div class="colhead">方案 · ${x.tag}</div>
+    <div class="tile">
+      ${icon(x.v)}
+      <div class="name">${x.name} <span class="tag">${x.tag}</span></div>
+      <p class="why">${x.why}</p>
+      <div class="sizes">${sizesSvg(x.v)}</div>
+    </div>
+  </div>`).join('');
+</script>
+</body>
+</html>

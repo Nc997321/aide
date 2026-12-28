@@ -4,6 +4,7 @@ import NarrowDock from "./components/narrow/NarrowDock.vue";
 import FileResolveOverlay from "./components/FileResolveOverlay.vue";
 import ContextMenu from "./components/ContextMenu.vue";
 import ModalDialog from "./components/ModalDialog.vue";
+import UpdateDialog from "./components/UpdateDialog.vue";
 import { defineAsyncComponent } from "vue";
 const FileViewer = defineAsyncComponent(() => import("./components/FileViewer.vue"));
 const SettingsPanel = defineAsyncComponent(() => import("./components/SettingsPanel.vue"));
@@ -50,7 +51,6 @@ import { useNotification } from "./composables/useNotification";
 import { useGit } from "./composables/useGit";
 import { useProviders } from "./composables/useProviders";
 import { useGitWatcher } from "./composables/useGitWatcher";
-import { useWorkspaceJdk } from "./composables/useWorkspaceJdk";
 import { matchShortcut } from "./utils/shortcut";
 import { applyTheme, themes } from "./themes";
 import { listen } from "./api";
@@ -60,7 +60,7 @@ import { useWorkspaces } from "./composables/useWorkspaces";
 import { useSessionWorkspaces } from "./composables/useSessionWorkspaces";
 import OpenFolderDialog from "./components/OpenFolderDialog.vue";
 import RemoveWorkspaceDialog from "./components/RemoveWorkspaceDialog.vue";
-import type { RunConfig, WorkspaceInfo } from "./types";
+import type { WorkspaceInfo } from "./types";
 import { useUsageTips } from "./composables/useUsageTips";
 import { installMediaFeedbackBridge } from "./composables/useMediaPreview/feedback";
 import { useBrowserHistory } from "./composables/browser/useBrowserHistory";
@@ -207,7 +207,7 @@ const settingsInitialTab = ref<string | undefined>(undefined);
 const { push: pushNotification, registerActionHandler } = useNotifications();
 const { activeKey: activeWorkspaceKey } = useWorkspaces();
 const workspacePath = ref("");
-const { settings, update: updateSettings, dismissJdkPrompt: persistJdkDismissal } = useSettings();
+const { settings, update: updateSettings } = useSettings();
 
 // 右侧窄标签列宽度：拖动即时写 CSS 变量，松手后防抖落盘（settings.narrowDockWidth，state.json）。
 const narrowWidth = ref(0);
@@ -252,8 +252,6 @@ let unlistenOpenSessionFromNotification: (() => void) | null = null;
 let unlistenHostOpenFolder: (() => void) | null = null;
 const wb = useWorkbenchTerminal();
 const wbHostEl = ref<HTMLDivElement | null>(null);
-// 工作区级 JDK 单例：工作区切换时 loadFor 刷新（提示判定 / 只读展示同源）
-const { jdkHome: workspaceJdk, loadFor: loadWorkspaceJdk } = useWorkspaceJdk();
 
 // ── Workspace dialogs ──
 const openFolderVisible = ref(false);
@@ -347,12 +345,10 @@ function onNewSession(name: string, ws?: { wsKey: string; wsPath: string }) {
   paneLayout.openBlankTab(name, wsKey && wsPath ? { wsKey, wsPath } : undefined);
 }
 
-/** 切换工作区后刷新工作区级上下文（顺序敏感：list_run_configs 在 Rust 侧做存量
- *  JAVA_HOME→工作区 JDK 迁移，读 JDK 必须在它之后；提示判定在两者就绪后再跑）。 */
+/** 切换工作区后刷新工作区级上下文（list_run_configs 在 Rust 侧顺带做存量
+ *  JAVA_HOME→工作区 JDK 迁移）。 */
 async function refreshWorkspaceContext(path: string) {
-  const configs = await api.listRunConfigs(path).catch(() => []);
-  await loadWorkspaceJdk(path);
-  void maybePromptJdk(path, configs ?? []);
+  await api.listRunConfigs(path).catch(() => []);
 }
 
 async function onSidebarWsChanged(path: string) {
@@ -399,64 +395,15 @@ function openSettings() {
   settingsVisible.value = true;
 }
 
-function openSettingsJava() {
-  settingsInitialTab.value = "java";
-  settingsVisible.value = true;
-}
-
 // 插件市场是主区中标签：通知「查看」动作 → 打开/聚焦市场标签（插件分类）
 function openMarketplacePanel() {
   marketplace.requestedCategory.value = "plugins";
   openers.openView("marketplace");
 }
 
-// ── 预防式 JDK 提示（缺 JDK 才弹）──
-// 工作区加载后，若存在 Java 命令的运行配置且本工作区尚未选 JDK（且未 dismiss 过），
-// 弹一次 choice 引导用户去配置。JDK 是工作区级——一个工作区一个 JDK，所有模块
-// 共享（Maven/Gradle 反应堆只有一个启动 JDK，per-module 是错误粒度，2026-08-08
-// 拍板）；confirm 打开 设置 › Java / 运行（工作区 JDK 选择器 + 注册表扫描都在那里；
-// 运行配置对话框只读展示，不承载配置动作）。「稍后」落盘 dismiss 到
-// settings.json（AppSettings.jdkPromptDismissed，按 wsKey 键控）——重启 / 清
-// WebView2 缓存都不丢。判定「Java 命令」看命令字含 mvn/gradle/gradlew/java，
-// 零 IO、足够准（javascript/javadoc 等 \b 边界不命中）。
-
-function isJavaCommand(cmd: string): boolean {
-  return /\b(mvn|gradlew?|java)\b/i.test(cmd);
-}
-
-/** 工作区加载后调用：满足条件则弹一次「去配置 JDK」。 */
-async function maybePromptJdk(wsKey: string, configs: RunConfig[]): Promise<void> {
-  if (!wsKey) return;
-  // 切换工作区竞态：加载期间用户又切走 → 不弹（避免给错工作区弹窗）
-  if (workspacePath.value !== wsKey) return;
-  // 引导式语义：仅当该工作区「有 Java 配置且尚未选工作区 JDK」时才提示——
-  // 一次性引导（让用户知道有按工作区选 JDK 这回事），而非逐模块盯梢；
-  // 选过一次所有模块共享，真版本不符时会有明确 Java 报错，无需反复弹窗。
-  const javaConfigs = configs.filter((c) => isJavaCommand(c.command));
-  if (javaConfigs.length === 0 || workspaceJdk.value) return;
-  if ((settings.jdkPromptDismissed ?? []).includes(wsKey)) return;
-
-  const registryEmpty = (settings.jdkRegistry ?? []).length === 0;
-  const message = registryEmpty
-    ? "检测到 Java 项目，尚未选择工作区 JDK，启动时可能因版本不匹配报错。需先扫描本机 JDK。"
-    : "检测到 Java 项目，尚未选择工作区 JDK，启动时可能因版本不匹配报错。";
-  const result = await choice("检测到 Java 项目", message, {
-    confirmLabel: "去配置 JDK",
-    altLabel: "稍后",
-  });
-  // choice 返回 "confirm" | "alt" | "cancel"。confirm → 打开 设置 › Java / 运行
-  // （JDK 区块）；其余 → 落盘 dismiss。弹窗期间用户可能又切走工作区，
-  // 展开前再校验一次当前工作区一致。
-  if (result === "confirm" && workspacePath.value === wsKey) {
-    openSettingsJava();
-  } else {
-    void persistJdkDismissal(wsKey);
-  }
-}
-
 /** 启动时检测：用户系统有 ~/.claude/ 且尚未迁移 → 弹一次性迁移引导。
  *  让 Aide 不再依赖系统 Claude CLI，同时把现有配置/历史会话拷到自管理目录。
- *  参照 maybePromptJdk 的「检测条件 → choice 三选」模式。 */
+ *  参照「检测条件 → choice 三选」模式。 */
 async function maybePromptMigration(): Promise<void> {
   let status;
   try {
@@ -720,7 +667,7 @@ onMounted(async () => {
       workspacePath.value = info.root;
       // 活动工作区可能就是日常目录（上次切过去的）：名字要叫「日常」而不是文件夹名
       await ensureDailyWorkspace();
-      // 同 onSidebarWsChanged：迁移（list_run_configs 内）→ 读工作区 JDK → 提示
+      // 同 onSidebarWsChanged：迁移（list_run_configs 内）
       await refreshWorkspaceContext(info.root);
       void maybePromptMigration();
       restorePromise = paneLayoutPersistence.restoreAtStartup();
@@ -952,6 +899,7 @@ onUnmounted(() => {
 
       <ContextMenu />
       <ModalDialog />
+      <UpdateDialog />
       <OpenFolderDialog v-model:visible="openFolderVisible" v-model:error="openFolderError" @confirm="onOpenFolderConfirm" />
       <RemoveWorkspaceDialog
         v-model:visible="removeWsVisible"

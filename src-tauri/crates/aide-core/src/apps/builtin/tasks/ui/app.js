@@ -193,11 +193,11 @@
     if (jdk.home) {
       val.textContent = jdk.label || jdk.home;
       val.classList.remove("shared");
-      hint.textContent = "所有模块共享 · 修改：标题栏 → 语言环境";
+      hint.textContent = "所有模块共享 · 启动时注入 JAVA_HOME";
     } else {
       val.textContent = "(系统默认) — 使用 PATH 中的 java";
       val.classList.add("shared");
-      hint.textContent = "按工作区选择：标题栏 → 语言环境 → 本工作区 JDK";
+      hint.textContent = "未选择工作区 JDK，使用 PATH 中的 java";
     }
   }
 

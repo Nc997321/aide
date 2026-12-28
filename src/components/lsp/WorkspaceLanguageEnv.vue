@@ -6,8 +6,6 @@
  * （默认关，开着才起进程、grep 顺带作答也随之生效）、缺包时的一键安装。
  * 配一次就不看的「手动指定 server 路径 / 参数」「排除目录」「手动安装说明」收进「高级…」；
  * 启动失败的行自动展开高级以便改路径。
- *
- * Java 工作区 JDK 不在这里——它是给运行配置启动进程用的，在 设置 › Java / 运行。
  */
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useWorkspaceLsp } from "@/composables/useWorkspaceLsp";

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Aide 新图标 · 去掉右侧代码 · 背景再设计</title>
+<style>
+  :root { color-scheme: dark; --txt: #e8eefb; --dim: #8a97af; --line: rgba(140,170,230,.14); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 24px 36px; background: #05070c; color: var(--txt);
+    font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  .lede { font-size: 11.5px; color: var(--dim); line-height: 1.65; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; max-width: 1000px; }
+  .tile { background: #0a0d14; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .tile svg.big { width: 100%; height: auto; display: block; border-radius: 10px; background: #000; }
+  .name { font-size: 12.5px; font-weight: 600; margin: 10px 0 3px; display: flex; align-items: center; gap: 6px; }
+  .tag { font-size: 9.5px; font-weight: 600; color: #9fc2ff; border: 1px solid rgba(120,170,255,.35);
+    border-radius: 999px; padding: 0 6px; line-height: 15px; }
+  .why { font-size: 10.5px; color: var(--dim); margin: 0; line-height: 1.6; min-height: 52px; }
+  .sizes { display: flex; align-items: flex-end; gap: 10px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line); }
+  .sizes .s { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9px; color: #64708a; }
+  .sizes svg { display: block; }
+  .colhead { font-size: 11px; color: var(--dim); padding: 2px 2px 8px; }
+</style>
+</head>
+<body>
+<h1>Aide 新图标 · 去掉右侧代码，背景重做</h1>
+<p class="lede">右侧 &lt;/&gt; 和代码结构全部去掉，A 居中成为唯一主体。背景不再摆“节点/星点/窗口边框”这些道具，改用编辑器本身的三个意象来表达 AI + IDE：光标、层叠窗格、画布纵深——仍然每版只有 1–2 道线，其余靠玻璃与光。</p>
+<div class="grid" id="grid"></div>
+<script>
+const MAIN = 'M 122 326 C 158 268 200 198 247 146 C 262 129 279 130 290 148 C 322 202 366 272 408 340';
+const CROSS = 'M 122 326 C 180 322 240 305 292 274 C 318 258 336 248 347 242';
+
+function bgLayer(v, u) {
+  if (v === 'caret') {
+    // IDE：编辑器当前行光带 + 发光光标；AI：光标拖出的竖直光束与冷色辉光
+    return `
+      <rect x="34" y="34" width="444" height="444" rx="84" fill="#9fc2ff" opacity=".028"/>
+      <rect x="34" y="34" width="444" height="444" rx="84" fill="none" stroke="url(#pane-${u})" stroke-width="1.6" opacity=".55"/>
+
+      <rect x="-20" y="238" width="552" height="56" rx="28" fill="url(#band-${u})" opacity=".85" filter="url(#blurM-${u})"/>
+
+      <rect x="418" y="56" width="42" height="400" rx="21" fill="url(#beam-${u})" opacity=".5" filter="url(#blurM-${u})"/>
+      <rect x="433" y="182" width="10" height="116" rx="5" fill="url(#caret-${u})" filter="url(#glowS-${u})" opacity=".95"/>
+      <rect x="436" y="188" width="4" height="104" rx="2" fill="#f8fcff"/>`;
+  }
+
+  if (v === 'glass') {
+    // 无符号：三层错位玻璃窗格（IDE 的层叠窗口）+ 斜穿其间的靛青棱光（AI 的智能感）
+    return `
+      <g filter="url(#blurXL-${u})">
+        <ellipse cx="140" cy="392" rx="230" ry="120" fill="#2f8bff" opacity=".4" transform="rotate(-24 140 392)"/>
+        <ellipse cx="392" cy="196" rx="230" ry="130" fill="#6d5df5" opacity=".32" transform="rotate(-28 392 196)"/>
+        <ellipse cx="292" cy="330" rx="180" ry="82" fill="#39d6ff" opacity=".26" transform="rotate(-24 292 330)"/>
+      </g>
+
+      <rect x="80" y="54" width="382" height="382" rx="70" fill="#cfe2ff" opacity=".045" stroke="url(#pane-${u})" stroke-width="1.8"/>
+      <rect x="56" y="80" width="400" height="400" rx="76" fill="#cfe2ff" opacity=".05" stroke="url(#pane-${u})" stroke-width="2"/>
+      <rect x="32" y="32" width="448" height="448" rx="86" fill="#ffffff" opacity=".03" stroke="url(#paneEdge-${u})" stroke-width="2.4"/>
+      <path d="M 54 130 L 54 104 Q 54 80 78 80 L 300 80" fill="none" stroke="#e4f1ff" stroke-width="1.6" opacity=".35" filter="url(#soft-${u})"/>`;
+  }
+
+  // floor：淡淡的透视画布（IDE 工作台纵深）+ 从 A 顶点升起的思考光束与光点（AI）
+  return `
+    <path d="M -20 376 C 120 344 380 344 532 376 L 532 532 L -20 532 Z" fill="url(#floor-${u})"/>
+    <g stroke="url(#grid-${u})" stroke-width="1.4" opacity=".4">
+      <path d="M 256 168 L -60 540"/>
+      <path d="M 256 168 L 170 540"/>
+      <path d="M 256 168 L 342 540"/>
+      <path d="M 256 168 L 580 540"/>
+    </g>
+    <path d="M -20 376 C 120 344 380 344 532 376" fill="none" stroke="url(#hor-${u})" stroke-width="10" opacity=".32" filter="url(#glowS-${u})"/>
+    <path d="M -20 376 C 120 344 380 344 532 376" fill="none" stroke="url(#hor-${u})" stroke-width="2" opacity=".85"/>
+
+    <rect x="216" y="-20" width="80" height="330" rx="40" fill="url(#beamV-${u})" opacity=".6" filter="url(#blurL-${u})"/>
+    <g fill="#cfe8ff">
+      <circle cx="214" cy="92" r="2.6" opacity=".85"/>
+      <circle cx="302" cy="126" r="2" opacity=".65"/>
+      <circle cx="176" cy="170" r="1.8" opacity=".5"/>
+      <circle cx="340" cy="212" r="1.6" opacity=".45"/>
+      <circle cx="236" cy="48" r="1.8" opacity=".55"/>
+    </g>`;
+}
+
+function icon(v) {
+  const u = v;
+  return `<svg class="big" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="clip-${u}"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="bg-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f244f"/>
+      <stop offset=".42" stop-color="#08183a"/>
+      <stop offset="1" stop-color="#030918"/>
+    </linearGradient>
+    <radialGradient id="tl-${u}" cx=".18" cy=".04" r=".85">
+      <stop offset="0" stop-color="#3d6fc9" stop-opacity=".4"/>
+      <stop offset=".5" stop-color="#1d4287" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tr-${u}" cx=".86" cy=".16" r=".6">
+      <stop offset="0" stop-color="#6a63e8" stop-opacity=".22"/>
+      <stop offset=".6" stop-color="#3b5ee0" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bl-${u}" cx=".2" cy="1" r=".72">
+      <stop offset="0" stop-color="#4f8bff" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c4dcff" stop-opacity=".9"/>
+      <stop offset=".45" stop-color="#5f8fe8" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#31529c" stop-opacity=".32"/>
+    </linearGradient>
+    <linearGradient id="pane-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d6e7ff" stop-opacity=".55"/>
+      <stop offset=".5" stop-color="#84a8ee" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#4a6cb8" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="paneEdge-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8f3ff" stop-opacity=".6"/>
+      <stop offset=".45" stop-color="#7fa5ef" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#4566b2" stop-opacity=".14"/>
+    </linearGradient>
+    <linearGradient id="band-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5fd8ff" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#5fd8ff" stop-opacity=".26"/>
+      <stop offset=".62" stop-color="#7d86ff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#7d86ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="beam-${u}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fc4ff" stop-opacity="0"/>
+      <stop offset=".32" stop-color="#9fd8ff" stop-opacity=".45"/>
+      <stop offset=".58" stop-color="#8e9dff" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#6f9cf0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="caret-${u}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fe3ff"/>
+      <stop offset=".5" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#a9b8ff"/>
+    </linearGradient>
+    <linearGradient id="floor-${u}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#123169" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#040c1e" stop-opacity=".1"/>
+    </linearGradient>
+    <linearGradient id="grid-${u}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a9c8ff" stop-opacity=".05"/>
+      <stop offset=".35" stop-color="#a9c8ff" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#6f9cf0" stop-opacity=".2"/>
+    </linearGradient>
+    <linearGradient id="hor-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9fc8ff" stop-opacity=".2"/>
+      <stop offset=".5" stop-color="#e4f2ff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#6f9cf0" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="beamV-${u}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fd4ff" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#9fbcff" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#7fa5f0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="main-${u}" x1="118" y1="330" x2="412" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f9ff"/>
+      <stop offset=".06" stop-color="#dcecff"/>
+      <stop offset=".15" stop-color="#7fb2ff"/>
+      <stop offset=".26" stop-color="#2f6bff"/>
+      <stop offset=".36" stop-color="#5390ff"/>
+      <stop offset=".47" stop-color="#c6dbff"/>
+      <stop offset=".56" stop-color="#ffffff"/>
+      <stop offset=".78" stop-color="#e6ecff"/>
+      <stop offset="1" stop-color="#c4cef0"/>
+    </linearGradient>
+    <linearGradient id="cross-${u}" x1="118" y1="326" x2="350" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6faff"/>
+      <stop offset=".4" stop-color="#dbe9ff"/>
+      <stop offset=".75" stop-color="#eef4ff"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="edgeM-${u}" x1="118" y1="330" x2="412" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b3a7e"/>
+      <stop offset=".5" stop-color="#3a4f8f"/>
+      <stop offset="1" stop-color="#232f5c"/>
+    </linearGradient>
+    <linearGradient id="edgeC-${u}" x1="118" y1="326" x2="350" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2a4a94"/>
+      <stop offset="1" stop-color="#4a5f9e"/>
+    </linearGradient>
+    <filter id="glow-${u}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="glowS-${u}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="soft-${u}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4"/></filter>
+    <filter id="blurM-${u}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="blurL-${u}" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="24"/></filter>
+    <filter id="blurXL-${u}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="38"/></filter>
+  </defs>
+  <g clip-path="url(#clip-${u})">
+    <rect width="512" height="512" fill="url(#bg-${u})"/>
+    <rect width="512" height="512" fill="url(#tl-${u})"/>
+    <rect width="512" height="512" fill="url(#tr-${u})"/>
+    <rect width="512" height="512" fill="url(#bl-${u})"/>
+
+    ${bgLayer(v, u)}
+
+    <!-- A 绶带（居中） -->
+    <g transform="translate(-9,8)">
+      <g filter="url(#glow-${u})" opacity=".55">
+        <path d="${MAIN}" fill="none" stroke="#7fb0ff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${CROSS}" fill="none" stroke="#a9ccff" stroke-width="22" stroke-linecap="round"/>
+      </g>
+      <g transform="translate(5,7)">
+        <path d="${MAIN}" fill="none" stroke="url(#edgeM-${u})" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${CROSS}" fill="none" stroke="url(#edgeC-${u})" stroke-width="22" stroke-linecap="round"/>
+      </g>
+      <path d="${CROSS}" fill="none" stroke="url(#cross-${u})" stroke-width="22" stroke-linecap="round"/>
+      <path d="${MAIN}" fill="none" stroke="url(#main-${u})" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${MAIN}" fill="none" stroke="#ffffff" stroke-width="4" opacity=".5" stroke-linecap="round" transform="translate(-2,-6)" filter="url(#soft-${u})"/>
+    </g>
+  </g>
+  <rect x="2" y="2" width="508" height="508" rx="111" fill="none" stroke="url(#rim-${u})" stroke-width="2.5"/>
+</svg>`;
+}
+
+function sizesSvg(v) {
+  return [64, 40, 24, 16].map(n => {
+    const s = icon(v).replace('class="big"', `width="${n}" height="${n}"`);
+    return `<span class="s">${s}<span>${n}</span></span>`;
+  }).join('');
+}
+
+const variants = [
+  { v: 'caret', tag: '推荐', name: '智能光标', why: 'IDE：当前行光带 + 发光光标 + 一层淡玻璃编辑面；AI：光标拖出的竖直光束与冷色辉光，像“正在生成”的那一下。只有 1 道实线，最克制。' },
+  { v: 'glass', tag: '无符号', name: '层叠玻璃 · 棱光', why: '完全不摆道具：三层错位玻璃窗格 = IDE 的多窗口层次，靛→青→紫的斜向棱光 = AI 的智能感。最质感、最像高端 AI 工具。' },
+  { v: 'floor', tag: '有纵深', name: '透视画布 · 光柱', why: 'IDE：淡淡的透视画布地平面与地平线；AI：从 A 顶点升起的思考光束和光点。空间感最强，线条稍多（地平线 + 4 根透视）。' },
+];
+
+document.getElementById('grid').innerHTML = variants.map(x => `
+  <div>
+    <div class="colhead">方案 · ${x.tag}</div>
+    <div class="tile">
+      ${icon(x.v)}
+      <div class="name">${x.name} <span class="tag">${x.tag}</span></div>
+      <p class="why">${x.why}</p>
+      <div class="sizes">${sizesSvg(x.v)}</div>
+    </div>
+  </div>`).join('');
+</script>
+</body>
+</html>

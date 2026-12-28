@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Aide 新图标 · 背景 AI + IDE 方案</title>
+<style>
+  :root { color-scheme: dark; --txt: #e8eefb; --dim: #8a97af; --line: rgba(140,170,230,.14); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 24px 36px; background: #05070c; color: var(--txt);
+    font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  .lede { font-size: 11.5px; color: var(--dim); line-height: 1.65; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; max-width: 1270px; }
+  .tile { background: #0a0d14; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .tile svg.big { width: 100%; height: auto; display: block; border-radius: 10px; background: #000; }
+  .name { font-size: 12.5px; font-weight: 600; margin: 10px 0 3px; display: flex; align-items: center; gap: 6px; }
+  .tag { font-size: 9.5px; font-weight: 600; color: #9fc2ff; border: 1px solid rgba(120,170,255,.35);
+    border-radius: 999px; padding: 0 6px; line-height: 15px; }
+  .why { font-size: 10.5px; color: var(--dim); margin: 0; line-height: 1.6; min-height: 66px; }
+  .sizes { display: flex; align-items: flex-end; gap: 10px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line); }
+  .sizes .s { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9px; color: #64708a; }
+  .sizes svg { display: block; }
+  .colhead { font-size: 11px; color: var(--dim); padding: 2px 2px 8px; }
+</style>
+</head>
+<body>
+<h1>Aide 新图标 · 背景 AI + IDE 智能感</h1>
+<p class="lede">右侧维持「只留一枚 &lt;/&gt;」不变，只换背景：用 IDE 的直线/窗格骨架 + AI 的发光节点、轨迹、星点来表达“智能”，每版仍然只有 2–3 道线。左侧为上一版背景做对照。</p>
+<div class="grid" id="grid"></div>
+<script>
+const MAIN = 'M 122 326 C 158 268 200 198 247 146 C 262 129 279 130 290 148 C 322 202 366 272 408 340';
+const CROSS = 'M 122 326 C 180 322 240 305 292 274 C 318 258 336 248 347 242';
+
+function chevronLayer(u) {
+  return `
+    <g filter="url(#glowS-${u})" opacity=".5">
+      <g stroke="#7fb2ff" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 386 178 L 364 204 L 386 230"/>
+        <path d="M 430 178 L 452 204 L 430 230"/>
+        <path d="M 419 170 L 397 238"/>
+      </g>
+    </g>
+    <g stroke="#d6e5ff" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".92">
+      <path d="M 386 178 L 364 204 L 386 230"/>
+      <path d="M 430 178 L 452 204 L 430 230"/>
+      <path d="M 419 170 L 397 238"/>
+    </g>`;
+}
+
+function node(u, x, y, r = 3.2, op = 1) {
+  return `<circle cx="${x}" cy="${y}" r="${r * 3.6}" fill="#6aa8ff" opacity="${(0.24 * op).toFixed(2)}" filter="url(#blurS-${u})"/>
+          <circle cx="${x}" cy="${y}" r="${r * 1.7}" fill="#8f9dff" opacity="${(0.25 * op).toFixed(2)}" filter="url(#blurS-${u})"/>
+          <circle cx="${x}" cy="${y}" r="${r}" fill="#eef6ff" opacity="${(0.95 * op).toFixed(2)}"/>`;
+}
+
+function sparkle(x, y, s, op = 0.9) {
+  return `<path d="M ${x} ${y - s} Q ${x + s * 0.16} ${y - s * 0.16} ${x + s} ${y} Q ${x + s * 0.16} ${y + s * 0.16} ${x} ${y + s} Q ${x - s * 0.16} ${y + s * 0.16} ${x - s} ${y} Q ${x - s * 0.16} ${y - s * 0.16} ${x} ${y - s} Z" fill="#eaf4ff" opacity="${op}"/>`;
+}
+
+const HORIZON = 'M -20 424 C 80 452 200 418 320 392 C 400 375 460 356 532 332';
+const FLOOR = 'M -20 424 C 80 452 200 418 320 392 C 400 375 460 356 532 332 L 532 532 L -20 532 Z';
+
+function bgLayer(v, u) {
+  if (v === 'base') {
+    return `
+      <path d="${FLOOR}" fill="#0a2350" opacity=".5"/>
+      <path d="${HORIZON}" fill="none" stroke="url(#hor-${u})" stroke-width="11" opacity=".4" filter="url(#glowS-${u})"/>
+      <path d="${HORIZON}" fill="none" stroke="url(#hor-${u})" stroke-width="2.4"/>
+      <path d="M 20 118 L 330 -6 L 430 -6 L 20 176 Z" fill="#8fb4ff" opacity=".05"/>
+      <path d="M 20 118 L 330 -6" fill="none" stroke="url(#beam-${u})" stroke-width="1.8"/>`;
+  }
+
+  if (v === 'grid') {
+    // IDE：左上角一块玻璃窗格（竖边 + 顶部标签条）；AI：发光节点 + 连线 + 四角星
+    return `
+      <rect x="-12" y="-12" width="164" height="164" rx="26" fill="#9fc2ff" opacity=".045"/>
+      <path d="M 150 -10 V 126 Q 150 150 126 150 H -10" fill="none" stroke="url(#line-${u})" stroke-width="1.6" opacity=".6"/>
+      <path d="M 166 44 H 512" fill="none" stroke="url(#line-${u})" stroke-width="1.3" opacity=".42"/>
+      <rect x="182" y="37" width="44" height="5" rx="2.5" fill="#cfe1ff" opacity=".45"/>
+      <rect x="238" y="37" width="26" height="5" rx="2.5" fill="#cfe1ff" opacity=".18"/>
+
+      <path d="M 238 84 L 430 96 M 238 84 L 92 248 M 430 96 L 462 252" fill="none" stroke="url(#ai-${u})" stroke-width="1.15" opacity=".34"/>
+      ${node(u, 238, 84, 3.4)}
+      ${node(u, 430, 96, 3)}
+      ${node(u, 92, 248, 2.8, .9)}
+      ${node(u, 462, 252, 2.4, .75)}
+      ${sparkle(452, 132, 10, .85)}
+      ${sparkle(212, 62, 5.5, .55)}
+
+      <path d="${FLOOR}" fill="#0a2350" opacity=".5"/>
+      <path d="${HORIZON}" fill="none" stroke="url(#hor-${u})" stroke-width="11" opacity=".36" filter="url(#glowS-${u})"/>
+      <path d="${HORIZON}" fill="none" stroke="url(#hor-${u})" stroke-width="2.2" opacity=".9"/>`;
+  }
+
+  if (v === 'constellation') {
+    // AI：稀疏神经星图横过顶部与右侧；IDE：右上角一道窗框收边 + 小标签
+    return `
+      <path d="M 68 142 L 150 80 L 244 56 L 348 84 L 436 148 L 458 262" fill="none" stroke="url(#ai-${u})" stroke-width="1.15" opacity=".32"/>
+      <path d="M 150 80 L 118 206" fill="none" stroke="url(#ai-${u})" stroke-width="1" opacity=".2"/>
+
+      <path d="M 512 64 Q 512 46 494 46 H 344" fill="none" stroke="url(#line-${u})" stroke-width="1.5" opacity=".5"/>
+      <rect x="360" y="39" width="38" height="5" rx="2.5" fill="#cfe1ff" opacity=".38"/>
+
+      ${node(u, 68, 142, 2.9, .85)}
+      ${node(u, 150, 80, 3.5)}
+      ${node(u, 244, 56, 2.4, .8)}
+      ${node(u, 348, 84, 4)}
+      ${node(u, 436, 148, 2.8, .9)}
+      ${node(u, 458, 262, 2.2, .7)}
+      ${node(u, 118, 206, 2, .55)}
+      ${sparkle(402, 58, 9, .85)}
+      ${sparkle(300, 74, 5, .5)}
+
+      <path d="${FLOOR}" fill="#0a2350" opacity=".5"/>
+      <path d="${HORIZON}" fill="none" stroke="url(#hor-${u})" stroke-width="11" opacity=".34" filter="url(#glowS-${u})"/>
+      <path d="${HORIZON}" fill="none" stroke="url(#hor-${u})" stroke-width="2.2" opacity=".9"/>`;
+  }
+
+  // flow：一条带节点的发光推理轨迹 + 一条分叉；IDE 提示 = 左侧行号刻度 + 顶部点阵画布
+  return `
+    <g fill="#9fc2ff" opacity=".2">
+      ${[210, 234, 258, 282].map(x => [40, 64, 88].map(y => `<circle cx="${x}" cy="${y}" r="1.4"/>`).join('')).join('')}
+    </g>
+    <g stroke="url(#line-${u})" stroke-width="1.4" opacity=".35">
+      <path d="M 60 40 V 296"/>
+      <path d="M 60 78 h 14 M 60 128 h 14 M 60 178 h 14 M 60 228 h 14"/>
+    </g>
+
+    <path d="M 48 486 C 140 462 190 420 270 400 C 350 380 440 378 532 356" fill="none" stroke="url(#ai-${u})" stroke-width="16" opacity=".28" filter="url(#glowS-${u})"/>
+    <path d="M 48 486 C 140 462 190 420 270 400 C 350 380 440 378 532 356" fill="none" stroke="url(#ai-${u})" stroke-width="2.6"/>
+    <path d="M 270 400 C 310 372 340 348 362 320" fill="none" stroke="url(#ai-${u})" stroke-width="1.8" opacity=".75"/>
+    <path d="M 48 486 C 140 462 190 420 270 400 L 270 512 L -20 512 L -20 486 Z" fill="#0a2350" opacity=".35"/>
+
+    ${node(u, 142, 452, 2.6, .8)}
+    ${node(u, 270, 400, 4.4)}
+    ${node(u, 362, 320, 3.2)}
+    ${node(u, 464, 366, 2.6, .85)}
+    ${sparkle(442, 286, 9, .8)}
+    ${sparkle(330, 340, 5, .5)}`;
+}
+
+function icon(v) {
+  const u = v;
+  return `<svg class="big" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="clip-${u}"><rect width="512" height="512" rx="112"/></clipPath>
+    <linearGradient id="bg-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f244f"/>
+      <stop offset=".42" stop-color="#08183a"/>
+      <stop offset="1" stop-color="#030918"/>
+    </linearGradient>
+    <radialGradient id="tl-${u}" cx=".18" cy=".04" r=".85">
+      <stop offset="0" stop-color="#3d6fc9" stop-opacity=".42"/>
+      <stop offset=".5" stop-color="#1d4287" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tr-${u}" cx=".86" cy=".18" r=".55">
+      <stop offset="0" stop-color="#6a7dff" stop-opacity=".2"/>
+      <stop offset=".6" stop-color="#3b5ee0" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bl-${u}" cx=".2" cy="1" r=".72">
+      <stop offset="0" stop-color="#4f8bff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#0a1c40" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c4dcff" stop-opacity=".9"/>
+      <stop offset=".45" stop-color="#5f8fe8" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#31529c" stop-opacity=".32"/>
+    </linearGradient>
+    <linearGradient id="beam-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a9c6ff" stop-opacity="0"/>
+      <stop offset=".4" stop-color="#b9d2ff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#a9c6ff" stop-opacity=".05"/>
+    </linearGradient>
+    <linearGradient id="hor-${u}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset=".32" stop-color="#c6dcff" stop-opacity=".75"/>
+      <stop offset=".72" stop-color="#6f9cf0" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#6f9cf0" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="line-${u}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#bcd6ff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#6f9cf0" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="ai-${u}" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#3f9dff"/>
+      <stop offset=".55" stop-color="#7f86ff"/>
+      <stop offset="1" stop-color="#4fe0ff"/>
+    </linearGradient>
+    <linearGradient id="main-${u}" x1="118" y1="330" x2="412" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f9ff"/>
+      <stop offset=".06" stop-color="#dcecff"/>
+      <stop offset=".15" stop-color="#7fb2ff"/>
+      <stop offset=".26" stop-color="#2f6bff"/>
+      <stop offset=".36" stop-color="#5390ff"/>
+      <stop offset=".47" stop-color="#c6dbff"/>
+      <stop offset=".56" stop-color="#ffffff"/>
+      <stop offset=".78" stop-color="#e6ecff"/>
+      <stop offset="1" stop-color="#c4cef0"/>
+    </linearGradient>
+    <linearGradient id="cross-${u}" x1="118" y1="326" x2="350" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6faff"/>
+      <stop offset=".4" stop-color="#dbe9ff"/>
+      <stop offset=".75" stop-color="#eef4ff"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="edgeM-${u}" x1="118" y1="330" x2="412" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b3a7e"/>
+      <stop offset=".5" stop-color="#3a4f8f"/>
+      <stop offset="1" stop-color="#232f5c"/>
+    </linearGradient>
+    <linearGradient id="edgeC-${u}" x1="118" y1="326" x2="350" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2a4a94"/>
+      <stop offset="1" stop-color="#4a5f9e"/>
+    </linearGradient>
+    <filter id="glow-${u}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="glowS-${u}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="blurS-${u}" x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="soft-${u}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.2"/></filter>
+  </defs>
+  <g clip-path="url(#clip-${u})">
+    <rect width="512" height="512" fill="url(#bg-${u})"/>
+    <rect width="512" height="512" fill="url(#tl-${u})"/>
+    <rect width="512" height="512" fill="url(#tr-${u})"/>
+    <rect width="512" height="512" fill="url(#bl-${u})"/>
+
+    ${bgLayer(v, u)}
+
+    ${chevronLayer(u)}
+
+    <!-- A 绶带 -->
+    <g filter="url(#glow-${u})" opacity=".55">
+      <path d="${MAIN}" fill="none" stroke="#7fb0ff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${CROSS}" fill="none" stroke="#a9ccff" stroke-width="22" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(5,7)">
+      <path d="${MAIN}" fill="none" stroke="url(#edgeM-${u})" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${CROSS}" fill="none" stroke="url(#edgeC-${u})" stroke-width="22" stroke-linecap="round"/>
+    </g>
+    <path d="${CROSS}" fill="none" stroke="url(#cross-${u})" stroke-width="22" stroke-linecap="round"/>
+    <path d="${MAIN}" fill="none" stroke="url(#main-${u})" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${MAIN}" fill="none" stroke="#ffffff" stroke-width="4" opacity=".5" stroke-linecap="round" transform="translate(-2,-6)" filter="url(#soft-${u})"/>
+  </g>
+  <rect x="2" y="2" width="508" height="508" rx="111" fill="none" stroke="url(#rim-${u})" stroke-width="2.5"/>
+</svg>`;
+}
+
+function sizesSvg(v) {
+  return [64, 40, 24, 16].map(n => {
+    const s = icon(v).replace('class="big"', `width="${n}" height="${n}"`);
+    return `<span class="s">${s}<span>${n}</span></span>`;
+  }).join('');
+}
+
+const variants = [
+  { v: 'base', tag: '上一版', name: '地平线 + 斜梁', why: '只有氛围光和几何线，没有“智能/编辑器”的语义。' },
+  { v: 'grid', tag: '推荐', name: '智能网格', why: 'IDE：左上角玻璃窗格 + 顶部标签条；AI：窗格外的发光节点连线与四角星。结构是直角的，智能是发光的，两种语言一眼分得开。' },
+  { v: 'constellation', tag: '偏 AI', name: '神经星图', why: '节点连线横过顶部与右侧（像模型神经元/知识图谱），右上角一道窗框 + 小标签暗示 IDE。AI 感最强，IDE 感最轻。' },
+  { v: 'flow', tag: '偏动感', name: '推理轨迹', why: '一条从底部升起、带节点和分叉的发光轨迹（AI 生成路径 / 版本分支），配左侧行号刻度与点阵画布（IDE）。动感最强，底部地平线被轨迹取代。' },
+];
+
+document.getElementById('grid').innerHTML = variants.map(x => `
+  <div>
+    <div class="colhead">${x.tag === '上一版' ? '对照' : '方案 · ' + x.tag}</div>
+    <div class="tile">
+      ${icon(x.v)}
+      <div class="name">${x.name} <span class="tag">${x.tag}</span></div>
+      <p class="why">${x.why}</p>
+      <div class="sizes">${sizesSvg(x.v)}</div>
+    </div>
+  </div>`).join('');
+</script>
+</body>
+</html>
