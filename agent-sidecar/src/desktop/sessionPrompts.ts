@@ -11,7 +11,8 @@ const ROLES: Record<ConversationMode, string> = {
 };
 
 export function buildSessionPrompt(mode: ConversationMode, instructions = ""): NonNullable<Options["systemPrompt"]> {
-  const tail = mode === "project" ? [instructions] : [];
+  // chat（纯聊天）不挂 Aide 指令；daily 与 project 都要（daily 曾因只给 project 附加而丢过指令）。
+  const tail = mode === "chat" ? [] : [instructions];
   const text = [BASE, ROLES[mode], ...tail].filter(Boolean).join("\n\n");
   // 工程保留 SDK 的开发工作指导，Aide 的角色与沟通要求通过 append 追加。
   return mode === "project" ? { type: "preset", preset: "claude_code", append: text } : text;
