@@ -101,6 +101,10 @@ pub async fn run() -> i32 {
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
+    // 拿到单例锁才能清旧套件目录：锁在上一代守护进程手里时这里拿不到，所以此刻旧进程
+    // 必已退出。反过来在桌面安装流程里删会出事故——那时旧守护进程还活着，删掉它目录里的
+    // runtime.js 会让它起不了 runtime（sidecar missing），升级窗口全坏（2026-12-29 实锤）。
+    cleanup_old_kits(&install_dir);
     let kit = Arc::new(HostKit::new(init, install_dir));
 
     // Host 启动引导：与桌面本机 Host 同一份（aide_core::host）——数据迁移 / 日常目录 /
@@ -189,4 +193,52 @@ fn host_settings() -> SettingsService {
 fn restrict(path: &std::path::Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+/// 清理旧版本套件目录：只动 `~/.aide/host/` 下形如 `<x.y.z>-<12 位 hex>` 的兄弟目录，
+/// 自己的目录与 `deps/` 永不碰。调用前提：已持有 daemon 单例锁（见 `run`）。
+fn cleanup_old_kits(install_dir: &std::path::Path) {
+    if install_dir.parent() != Some(host_dir().as_path()) {
+        return;
+    }
+    cleanup_old_kits_in(&host_dir(), install_dir);
+}
+
+fn cleanup_old_kits_in(host_dir: &std::path::Path, install_dir: &std::path::Path) {
+    let Some(own) = install_dir.file_name().and_then(|n| n.to_str()) else { return };
+    let Ok(entries) = std::fs::read_dir(host_dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name == own || !crate::is_kit_dir_name(name) {
+            continue;
+        }
+        if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+            eprintln!("[aide-host] cleanup old kit {name}: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn removes_old_kits_keeps_own_deps_and_logs() {
+        let root = std::env::temp_dir().join(format!("aide-host-cleanup-{}", std::process::id()));
+        let host = root.join("host");
+        let own = host.join("3.0.1-aaaaaaaaaaaa");
+        let old = host.join("2.7.2-bbbbbbbbbbbb");
+        let deps = host.join("deps");
+        for d in [&own, &old, &deps] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(host.join("daemon.log"), b"x").unwrap();
+        cleanup_old_kits_in(&host, &own);
+        assert!(own.exists());
+        assert!(deps.exists());
+        assert!(host.join("daemon.log").exists());
+        assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

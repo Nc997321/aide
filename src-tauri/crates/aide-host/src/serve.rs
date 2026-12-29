@@ -81,20 +81,23 @@ pub async fn run() -> i32 {
 async fn connect(init: &ServeInit) -> Result<Half, String> {
     let sock = daemon::socket_path();
     let deadline = Instant::now() + DAEMON_READY;
-    let mut spawned = false;
+    let mut last_spawn: Option<Instant> = None;
     loop {
         match UnixStream::connect(&sock).await {
             Ok(stream) => match negotiate(stream, init).await? {
                 Negotiated::Ready(h) => return Ok(h),
                 Negotiated::Retired => {
-                    spawned = false;
+                    last_spawn = None;
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             },
             Err(_) => {
-                if !spawned {
+                // 旧守护进程退场时先删套接字、后放单例锁：这期间拉起的新守护进程会抢锁
+                // 失败立刻退出，不能「拉过一次就不再拉」——每秒重试一次直到连上或超时。
+                let retry = last_spawn.map(|t| t.elapsed() > Duration::from_secs(1)).unwrap_or(true);
+                if retry {
                     spawn_daemon(init).await?;
-                    spawned = true;
+                    last_spawn = Some(Instant::now());
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }

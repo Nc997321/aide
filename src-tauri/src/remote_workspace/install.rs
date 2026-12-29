@@ -293,11 +293,8 @@ true"#
         stage("正在安装远程套件…", None);
         upload(host, &format!("{base}/{ver}/aide-host"), &host_bytes, true).await?;
         upload(host, &format!("{base}/{ver}/runtime/runtime.js"), &runtime_bytes, false).await?;
-        // 清理旧版本目录（只动形如 x.y.z-<hash> 的目录，deps/ 永不碰）
-        let cleanup = format!(
-            r#"cd "$HOME/.aide/host" && for d in *; do case "$d" in {ver}|deps) ;; [0-9]*.[0-9]*.[0-9]*-*) rm -rf -- "$d" ;; esac; done; true"#
-        );
-        let _ = run_script(host, &cleanup, None).await;
+        // 旧版本目录不在这里清：旧守护进程可能还活着、正从自己的目录里找 runtime.js，
+        // 先删会把它的 runtime 弄坏。清理挪到新版守护进程拿到单例锁之后（daemon.rs）。
     }
 
     if !probe.claude_ok {
