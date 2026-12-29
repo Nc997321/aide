@@ -404,6 +404,11 @@ export const api = {
   showInExplorer(path: string): Promise<void> {
     return getTransport().invoke("show_in_explorer", { path });
   },
+  /** 桌面外壳：弹原生「另存为」把文本写到本机（取消返回 null）。内容由调用方从 Host 取好；
+   *  WSL / SSH 窗口同样落在用户眼前这台机器。PWA / 手机端没有这个能力。 */
+  saveTextFile(suggestedName: string, content: string): Promise<string | null> {
+    return getTransport().invoke("save_text_file", { suggestedName, content });
+  },
   detectRunCommand(cwd: string): Promise<string | null> {
     return getTransport().invoke("detect_run_command", { cwd });
   },

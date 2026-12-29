@@ -294,6 +294,8 @@ pub fn run() {
             commands::file_assoc::unregister_open_with,
             commands::file_assoc::set_open_with_extensions,
             commands::filesystem::show_in_explorer,
+            // 会话导出：原生另存为，把文本写本机（GUI 侧能力，不进 Host/Link）
+            commands::export::save_text_file,
             // 工作区信任（Trusted Workspace）
             commands::settings::notify_send,
             commands::app::get_app_version,

@@ -591,6 +591,7 @@ function onSessionContextMenu(e: MouseEvent, wsKey: string, id: string) {
       onRenamed: (name: string) => renameSession(wsKey, id, name),
       onOptimisticRemove: () => removeSessionLocally(wsKey, id),
       onDeleteFailed: () => onSessionDeleteFailed(wsKey),
+      onExported: (path) => showToast(`已导出到 ${path}`, "success"),
     }),
   );
 }

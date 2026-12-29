@@ -3,6 +3,7 @@ pub mod app_assets;
 pub mod app_probe;
 pub mod browser;
 pub mod clipboard;
+pub mod export;
 pub mod file_assoc;
 pub mod lsp_guide;
 pub mod media;

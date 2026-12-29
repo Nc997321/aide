@@ -13,7 +13,9 @@ import { forgetSubsession, useSubsessions } from "../composables/useSubsessions"
 import { requestCloseWindow, closeOtherWindows } from "../components/fileviewer/closeWindow";
 import SessionHandoffDialog from "../components/SessionHandoffDialog.vue";
 import { useSessionNames } from "../composables/useSessionNames";
+import { ensureWorkspaceKnown, useSessionWorkspaces } from "../composables/useSessionWorkspaces";
 import { useSessionState } from "../composables/useSessionState";
+import { exportFileName, formatSessionMarkdown } from "../utils/sessionExport";
 import type { SessionContinued } from "@aide/sdk/api";
 
 function sep(): MenuItem {
@@ -227,6 +229,8 @@ export function sessionMenuItems(
     onRenamed: (name: string) => void;
     onOptimisticRemove: () => void;
     onDeleteFailed: () => void;
+    /** 导出成功后的提示（侧栏 toast）；缺省静默 */
+    onExported?: (path: string) => void;
   },
 ): MenuItem[] {
   const { onRenamed, onOptimisticRemove, onDeleteFailed } = callbacks;
@@ -259,6 +263,28 @@ export function sessionMenuItems(
       action: async () => {
         const name = await modal.prompt("重命名会话", "输入新名称...", "保存");
         if (name) onRenamed(name);
+      },
+    },
+    {
+      // 用户可读级别：只导出用户/助手正文（格式与取舍见 utils/sessionExport.ts）
+      label: "导出会话…",
+      icon: "save",
+      action: async () => {
+        try {
+          await ensureWorkspaceKnown(id);
+          const wsPath = useSessionWorkspaces().workspaceOf(id)?.wsPath;
+          const name = useSessionNames().displayName(id);
+          const { messages } = await api.loadMessages(id);
+          if (!messages.length) {
+            await modal.notice("没有可导出的内容", "这个会话还没有已保存的对话记录。");
+            return;
+          }
+          const markdown = formatSessionMarkdown(messages, { name, workspacePath: wsPath });
+          const saved = await api.saveTextFile(exportFileName(name), markdown);
+          if (saved) callbacks.onExported?.(saved);
+        } catch (e) {
+          await modal.notice("导出会话失败", String(e));
+        }
       },
     },
     sep(),
