@@ -479,6 +479,10 @@ function onOpenRecentSession(payload: { wsKey: string; sessionId: string }) {
   sidebarRef.value?.selectSessionFromWorkspace(payload.wsKey, payload.sessionId);
 }
 
+function onOpenWorkspace(payload: { wsKey: string }) {
+  void sidebarRef.value?.switchToWorkspaceByKey(payload.wsKey);
+}
+
 function handleKeydown(e: KeyboardEvent) {
   // ── App-level shortcuts (fire regardless of focus, including inside xterm.js) ──
 
@@ -802,7 +806,6 @@ onUnmounted(() => {
     <TitleBar
       :left-collapsed="leftCollapsed"
       :workspace-root="workspacePath"
-      @open-search="searchOpen = true"
       @toggle-left="onToggleLeft"
       @open-hosts="hostLauncherVisible = true"
       @open-workbench="openers.openTerminalForFocused()"
@@ -815,6 +818,7 @@ onUnmounted(() => {
       :commands="jumpCommands"
       @close="searchOpen = false"
       @open-recent-session="onOpenRecentSession"
+      @open-workspace="onOpenWorkspace"
     />
 
     <!-- Host 窗口：连接意外断开时如实说明并给「重新连接」；本机窗口不渲染 -->
@@ -861,6 +865,7 @@ onUnmounted(() => {
           @open-settings="openSettings"
           @remove-workspace="onRemoveWorkspace"
           @toggle-pin="toggleLeftPinned"
+          @open-search="searchOpen = true"
         />
       </div>
 

@@ -17,6 +17,14 @@ export function orderByRecency<T extends ProjectLike>(list: readonly T[], activi
     .map((x) => x.p);
 }
 
+/** 置顶项排到最前；两组内部都保持输入顺序（稳定）。 */
+export function orderWithPinned<T extends ProjectLike>(
+  ordered: readonly T[],
+  isPinned: (p: T) => boolean,
+): T[] {
+  return [...ordered.filter(isPinned), ...ordered.filter((p) => !isPinned(p))];
+}
+
 /** 折叠视图：前 limit 个 + 排在后面但必须露出的（keep）。hidden = 被收起的个数。 */
 export function collapseProjects<T extends ProjectLike>(
   ordered: readonly T[],

@@ -374,4 +374,45 @@ describe("SearchOverlay · 分类标签与快速结果", () => {
     await w.find(".jr-row").trigger("click");
     expect(openSession).toHaveBeenCalledWith("s-1");
   });
+
+  it("「所有」按名字/路径搜已登记工作区并置顶，Enter 请求切换并关闭浮层", async () => {
+    vi.useFakeTimers();
+    listWorkspaces.mockResolvedValue([
+      { key: "k1", name: "/ws/aide", missing: false },
+      { key: "k2", name: "/other/backend", missing: false },
+      { key: "k3", name: "/ws/aide-gone", missing: true },
+    ]);
+    const w = await mountOverlay();
+
+    await typeQuery(w, "aide");
+    vi.advanceTimersByTime(150);
+    await flushPromises();
+
+    expect(w.findAll(".jr-section")[0].text()).toBe("项目");
+    const rows = w.findAll(".jr-row");
+    // 命中名字的已登记工作区；目录不存在的跳过
+    expect(rows.map((r) => r.find(".jr-label").text())).toEqual(["aide"]);
+    expect(rows[0].text()).toContain("/ws/aide");
+    expect(rows[0].find(".jr-kind").text()).toBe("项目");
+
+    await w.find("input.so-input").trigger("keydown", { key: "Enter" });
+    expect(w.emitted("open-workspace")).toEqual([[{ wsKey: "k1" }]]);
+    expect(w.emitted("close")).toHaveLength(1);
+  });
+
+  it("工作区结果只在「所有」出现，切到「会话」标签不混入", async () => {
+    vi.useFakeTimers();
+    listWorkspaces.mockResolvedValue([{ key: "k1", name: "/ws/aide", missing: false }]);
+    const w = await mountOverlay();
+
+    await typeQuery(w, "aide");
+    vi.advanceTimersByTime(150);
+    await flushPromises();
+    expect(w.find(".jr-row").exists()).toBe(true);
+
+    await pickTab(w, "sessions");
+    vi.advanceTimersByTime(150);
+    await flushPromises();
+    expect(w.find(".jr-row").exists()).toBe(false);
+  });
 });

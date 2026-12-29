@@ -27,7 +27,7 @@ import LinkConnectPopover from "./LinkConnectPopover.vue";
 import { dailyWorkspaceBind, ensureDailyWorkspace, workspaceDisplayName } from "@aide/sdk/utils/dailyWorkspace";
 import { useToast } from "../composables/useToast";
 import type { Session, WorkspaceInfo } from "../types";
-import { orderByRecency, collapseProjects } from "../utils/projectRecency";
+import { orderByRecency, orderWithPinned, collapseProjects } from "../utils/projectRecency";
 import { vOverlayLayer } from "../directives/overlayLayer";
 
 const props = defineProps<{
@@ -47,11 +47,13 @@ const emit = defineEmits<{
   "remove-workspace": [ws: WorkspaceInfo];
   "open-settings": [];
   "toggle-pin": [];
+  /** 品牌行放大镜：请 App 打开全局搜索浮层（与快捷键同一个入口） */
+  "open-search": [];
 }>();
 
 const { workspaces, activeKey: wsActiveKey, refresh: refreshWorkspaces, openFolder, removeWorkspace: removeWs } = useWorkspaces();
 const { untrustedPaths, isTrusted, refreshFor: refreshTrust, trust, shouldPrompt, markPrompted } = useWorkspaceTrust();
-const { settings } = useSettings();
+const { settings, update: updateSettings } = useSettings();
 const sessionsByWorkspace = ref<Record<string, Session[]>>({});
 const activeWorkspace = ref("");
 const expandedWorkspaces = ref(new Set<string>());
@@ -155,10 +157,31 @@ function wsActivity(ws: WorkspaceInfo): number {
   return Math.max(ws.lastActive ?? 0, wsTouched.value[ws.key] ?? 0);
 }
 
+// ── 项目置顶（2026-12-29）：工作区 ⋯ 菜单「置顶项目 / 取消置顶」，落 settings.pinnedProjects
+// （Host 侧 settings.json）。置顶项恒排最前、折叠时恒露出；列表里带图钉标记。 ──
+const pinnedProjects = computed(() => new Set(settings.pinnedProjects ?? []));
+
+function isProjectPinned(wsKey: string): boolean {
+  return pinnedProjects.value.has(wsKey);
+}
+
+function toggleProjectPin(wsKey: string) {
+  const cur = settings.pinnedProjects ?? [];
+  const next = cur.includes(wsKey) ? cur.filter((k) => k !== wsKey) : [...cur, wsKey];
+  void updateSettings({ pinnedProjects: next });
+}
+
 const projectView = computed(() => {
-  const ordered = orderByRecency(filteredWorkspaces.value, wsActivity);
+  const ordered = orderWithPinned(
+    orderByRecency(filteredWorkspaces.value, wsActivity),
+    (ws) => pinnedProjects.value.has(ws.key),
+  );
   if (searchQuery.value.trim() || showAllProjects.value) return { shown: ordered, hidden: 0 };
-  return collapseProjects(ordered, settings.recentLimit, (ws) => ws.key === activeWorkspace.value);
+  return collapseProjects(
+    ordered,
+    settings.recentLimit,
+    (ws) => ws.key === activeWorkspace.value || pinnedProjects.value.has(ws.key),
+  );
 });
 
 // Sessions for a specific workspace (for template use, respects search filter)
@@ -597,6 +620,8 @@ function onWorkspaceContextMenu(e: MouseEvent, ws: WorkspaceInfo) {
       remoteOf(ws) ? undefined : () => newSessionIn(ws),
       // 同上：远程/目录丢失的工作区不替它开 Git/文件树窄标签
       ws.missing || remoteOf(ws) ? undefined : (kind) => openWorkspaceNarrow(kind, ws),
+      () => toggleProjectPin(ws.key),
+      isProjectPinned(ws.key),
     ),
   );
 }
@@ -705,6 +730,16 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
       <!-- 侧栏级操作：作用于整个侧栏而非某一分区，所以放品牌行右侧 -->
       <div class="brand-actions">
         <button
+          class="status-bar-btn search"
+          v-tooltip="`搜索 (${settings.keybindings?.searchOpen || 'Ctrl+P'})`"
+          @click="emit('open-search')"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </button>
+        <button
           class="status-bar-btn collapse-all"
           v-tooltip="allSectionsCollapsed ? '全部展开' : '全部折叠'"
           @click="toggleAllSections"
@@ -809,6 +844,22 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
             <path d="M2.5 16.8L12 21.6L21.5 16.8"/>
           </svg>
           <span class="ws-name" v-tooltip="ws.missing ? '' : workspaceLabel(ws)">{{ workspaceLabel(ws) }}</span>
+          <svg
+            v-if="isProjectPinned(ws.key)"
+            class="ws-pin"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            v-tooltip="'已置顶'"
+          >
+            <path d="M5.6 2.5h4.8l-.5 3.1 1.6 1.6v1.1H4.5V7.2l1.6-1.6z"/>
+            <path d="M8 8.3v5.2"/>
+          </svg>
           <span v-if="remoteOf(ws)" class="ws-remote" v-tooltip="`${remoteOf(ws)!.label}  ${remoteOf(ws)!.posix}`">{{ remoteOf(ws)!.label }}</span>
           <!-- 右槽位：计数 ⇄ ⋯（hover 互换）；⋯ 与右键同一份 workspaceMenuItems -->
           <span class="ws-slot" @click.stop>
@@ -1378,6 +1429,17 @@ defineExpose({ newSession, loadSessions, addSession, selectSessionFromWorkspace,
   flex: 1;
   /* flex 项下限兜底：缺了它名字长时不收缩，会把行尾 ⋯ 槽位顶出行外（.session-name 同款） */
   min-width: 0;
+}
+
+/* 已置顶项目标记：名字右侧的小图钉 */
+.ws-pin {
+  flex-shrink: 0;
+  color: var(--aide-text-muted);
+  opacity: 0.85;
+}
+.workspace-item.active .ws-pin,
+.workspace-item.expanded .ws-pin {
+  color: var(--aide-accent);
 }
 
 /* ── 行右槽位（工作区/会话行共用）：元信息 ⇄ ⋯，hover 整行互换。

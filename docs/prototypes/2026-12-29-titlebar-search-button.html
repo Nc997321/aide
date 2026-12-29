@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>标题栏搜索触发钮 · 摆放方案</title>
+<style>
+  :root {
+    --aide-bg-deep: #14151a;
+    --aide-bg-base: #1a1c22;
+    --aide-surface-default: rgba(255,255,255,.06);
+    --aide-surface-hover: rgba(255,255,255,.10);
+    --aide-text-primary: #eef0f8;
+    --aide-text-secondary: #b9bdd0;
+    --aide-text-muted: #7c8296;
+    --aide-border: rgba(255,255,255,.10);
+    --aide-border-subtle: rgba(255,255,255,.06);
+    --aide-radius-md: 8px;
+    --aide-radius-sm: 5px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 36px 40px 60px;
+    background: #0d0e12; color: var(--aide-text-primary);
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    font-size: 13px;
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+  .lede { color: var(--aide-text-muted); font-size: 12.5px; line-height: 1.8; margin: 0 0 28px; max-width: 860px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--aide-text-secondary); margin: 30px 0 4px; }
+  .note { color: var(--aide-text-muted); font-size: 12px; line-height: 1.7; margin: 0 0 12px; max-width: 860px; }
+  .badge-rec {
+    display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(120,170,255,.16); color: #9cc0ff; margin-left: 8px; vertical-align: 1px;
+  }
+
+  /* ---- 标题栏模拟 ---- */
+  .frame {
+    width: 1100px; max-width: 100%;
+    background: var(--aide-bg-base);
+    border: 1px solid var(--aide-border);
+    border-radius: 10px;
+  }
+  .titlebar {
+    position: relative;
+    display: flex; align-items: center;
+    height: 42px; padding: 0 0 0 14px; border-radius: 10px;
+    background: var(--aide-bg-deep);
+    user-select: none;
+  }
+  .tl-left, .tl-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .tl-right { margin-left: auto; padding-right: 8px; }
+  .host-chip {
+    font-size: 10px; line-height: 1; padding: 2px 6px; border-radius: 5px;
+    border: 1px solid var(--aide-border); color: var(--aide-text-secondary);
+  }
+  .icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 5px; border: 1px solid transparent;
+    color: var(--aide-text-secondary); background: none; cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--aide-surface-hover); color: var(--aide-text-primary); }
+  .provider-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--aide-border); background: transparent;
+    color: var(--aide-text-secondary); font-size: 11.5px; font-family: inherit; cursor: pointer;
+  }
+  .provider-chip:hover { background: var(--aide-surface-hover); color: var(--aide-text-primary); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #5b8def; }
+  .win-controls { display: flex; align-items: center; margin-left: 4px; }
+  .win-btn {
+    width: 40px; height: 42px; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--aide-text-secondary); font-size: 12px;
+  }
+  .win-btn.close:hover { background: #c42b1c; color: #fff; }
+
+  .spacer { flex: 1; }
+
+  /* 方案 A：居中紧凑按钮 */
+  .search-btn-center {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 28px; padding: 0 10px 0 9px;
+    border-radius: var(--aide-radius-md);
+    border: 1px solid var(--aide-border);
+    background: var(--aide-surface-default);
+    color: var(--aide-text-secondary);
+    font-size: 12px; font-family: inherit; cursor: pointer;
+    transition: background .12s, color .12s, border-color .12s;
+  }
+  .search-btn-center:hover {
+    background: var(--aide-surface-hover);
+    border-color: rgba(255,255,255,.17);
+    color: var(--aide-text-primary);
+  }
+  .search-btn-center .label { white-space: nowrap; }
+  kbd.k {
+    margin-left: 6px;
+    background: rgba(0,0,0,.22);
+    padding: 1px 6px; border-radius: 3px;
+    font-size: 10px; color: var(--aide-text-muted);
+    border: 1px solid var(--aide-border);
+    font-family: inherit;
+  }
+
+  /* 方案 B/C：图标按钮 */
+  .icon-btn.search-ico { position: relative; }
+  .tt {
+    position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    background: #22242b; color: var(--aide-text-primary);
+    border: 1px solid var(--aide-border); border-radius: 5px;
+    padding: 3px 8px; font-size: 11px; white-space: nowrap;
+    pointer-events: none;
+  }
+  .tt kbd.k { margin-left: 4px; }
+
+  svg { display: block; }
+
+  /* ---- 侧栏品牌行模拟（方案 D）---- */
+  .sidebar-mock {
+    width: 268px; background: var(--aide-bg-deep);
+    border: 1px solid var(--aide-border); border-radius: 10px;
+    padding-bottom: 10px;
+  }
+  .sb-brand { display: flex; align-items: center; gap: 11px; padding: 16px 16px 12px; }
+  .sb-logo {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    background: linear-gradient(145deg, #1d2436, #0b0d14);
+    display: flex; align-items: center; justify-content: center;
+    color: #dfe4f2; font-weight: 700; font-size: 16px;
+  }
+  .sb-name { font-size: 15px; font-weight: 700; letter-spacing: .2px; }
+  .sb-ver { font-size: 10.5px; color: var(--aide-text-muted); margin-top: 2px; }
+  .sb-actions { margin-left: auto; display: flex; align-items: center; gap: 1px; }
+  .sb-btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; padding: 0; background: none; border: none;
+    border-radius: var(--aide-radius-sm); color: var(--aide-text-muted);
+    cursor: pointer; font-family: inherit; transition: all .12s;
+  }
+  .sb-btn:hover { color: var(--aide-text-primary); background: var(--aide-surface-hover); }
+  .sb-btn.search { position: relative; }
+  .sb-btn.pin.pinned { color: #b9935a; background: rgba(185,147,90,.14); }
+  .sb-btn .tt { top: calc(100% + 6px); left: auto; right: -8px; transform: none; }
+  .sb-nav { padding: 4px 10px 0; display: flex; flex-direction: column; gap: 2px; }
+  .sb-nav-item {
+    display: flex; align-items: center; gap: 9px; padding: 7px 8px;
+    border-radius: var(--aide-radius-sm); color: var(--aide-text-secondary); font-size: 12.5px;
+  }
+  .sb-nav-item.hl { background: var(--aide-surface-default); color: var(--aide-text-primary); font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>标题栏搜索触发钮：改成按钮后的摆放方案</h1>
+  <p class="lede">
+    浮层本体（居中玻璃面板 + 标签栏）不动，只改标题栏这个入口。下面是三种摆法在真实标题栏比例下的样子（悬停态可交互）。
+  </p>
+
+  <!-- 方案 D -->
+  <h2>方案 D：侧栏品牌行（logo/版本号右侧，折叠、固定按钮左边）<span class="badge-rec">新提</span></h2>
+  <p class="note">
+    图标钮和「全部折叠」「固定」同一排，悬停提示「搜索 (Ctrl+P)」。标题栏保持干净；侧栏折叠/自动隐藏时入口暂时看不到（Ctrl+P 仍可用）。
+  </p>
+  <div class="sidebar-mock">
+    <div class="sb-brand">
+      <div class="sb-logo">A</div>
+      <div>
+        <div class="sb-name">Aide</div>
+        <div class="sb-ver">v3.0.1</div>
+      </div>
+      <div class="sb-actions">
+        <button class="sb-btn search" title="搜索 (Ctrl+P)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="tt">搜索 <kbd class="k">Ctrl+P</kbd></span>
+        </button>
+        <button class="sb-btn" title="全部折叠">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>
+        </button>
+        <button class="sb-btn pin pinned" title="取消固定">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="sb-nav">
+      <div class="sb-nav-item hl">＋ 新增会话</div>
+      <div class="sb-nav-item">插件</div>
+      <div class="sb-nav-item">资料库</div>
+    </div>
+  </div>
+
+  <!-- 方案 A -->
+  <h2>方案 A：保持居中，收成紧凑按钮</h2>
+  <p class="note">
+    位置不变，宽度从 360px 长条收成内容自适应（约 140px）：<b>🔍 搜索  Ctrl+P</b>。一眼是按钮，保留「全局搜索」的居中记忆点和快捷键提示，改动只在样式。
+  </p>
+  <div class="frame">
+    <div class="titlebar">
+      <div class="tl-left">
+        <span class="host-chip">本机</span>
+        <button class="icon-btn" title="侧栏">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <button class="provider-chip"><span class="dot"></span>Anthropic</button>
+      </div>
+
+      <button class="search-btn-center" title="全局搜索 (Ctrl+P)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span class="label">搜索</span>
+        <kbd class="k">Ctrl+P</kbd>
+      </button>
+
+      <div class="tl-right">
+        <button class="icon-btn" title="通知">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+        <button class="icon-btn" title="进程"><span style="width:8px;height:8px;border-radius:50%;background:#4a9d6b;display:inline-block"></span></button>
+        <div class="win-controls">
+          <span class="win-btn">─</span><span class="win-btn">▢</span><span class="win-btn close">✕</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方案 B -->
+  <h2>方案 B：挪到左侧图标区（放大镜图标钮）</h2>
+  <p class="note">
+    和侧栏折叠、供应商切换并排，只留图标，悬停提示「搜索 (Ctrl+P)」。最省地方，但快捷键提示平时看不到，新用户不容易发现全局搜索。
+  </p>
+  <div class="frame">
+    <div class="titlebar">
+      <div class="tl-left">
+        <span class="host-chip">本机</span>
+        <button class="icon-btn" title="侧栏">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <button class="provider-chip"><span class="dot"></span>Anthropic</button>
+        <button class="icon-btn search-ico" title="搜索 (Ctrl+P)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="tt">搜索 <kbd class="k">Ctrl+P</kbd></span>
+        </button>
+      </div>
+      <div class="spacer"></div>
+      <div class="tl-right">
+        <button class="icon-btn" title="通知">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+        <button class="icon-btn" title="进程"><span style="width:8px;height:8px;border-radius:50%;background:#4a9d6b;display:inline-block"></span></button>
+        <div class="win-controls">
+          <span class="win-btn">─</span><span class="win-btn">▢</span><span class="win-btn close">✕</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 方案 C -->
+  <h2>方案 C：挪到右侧图标区（通知铃左边）</h2>
+  <p class="note">
+    与通知、进程指示放一起。同样省地方，同样藏起了快捷键提示；和左侧的窗口级动作（侧栏、供应商）分开。
+  </p>
+  <div class="frame">
+    <div class="titlebar">
+      <div class="tl-left">
+        <span class="host-chip">本机</span>
+        <button class="icon-btn" title="侧栏">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <button class="provider-chip"><span class="dot"></span>Anthropic</button>
+      </div>
+      <div class="spacer"></div>
+      <div class="tl-right">
+        <button class="icon-btn search-ico" title="搜索 (Ctrl+P)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="tt">搜索 <kbd class="k">Ctrl+P</kbd></span>
+        </button>
+        <button class="icon-btn" title="通知">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+        <button class="icon-btn" title="进程"><span style="width:8px;height:8px;border-radius:50%;background:#4a9d6b;display:inline-block"></span></button>
+        <div class="win-controls">
+          <span class="win-btn">─</span><span class="win-btn">▢</span><span class="win-btn close">✕</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

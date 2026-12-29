@@ -38,6 +38,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: [];
   "open-recent-session": [payload: { wsKey: string; sessionId: string }];
+  "open-workspace": [payload: { wsKey: string }];
 }>();
 
 const TABS: Array<{ value: SearchTab; label: string }> = [
@@ -138,6 +139,7 @@ const {
   openFile: (path) => {
     void useFileViewer().open(path);
   },
+  openWorkspace: (wsKey) => emit("open-workspace", { wsKey }),
 });
 
 const kindFilter = computed<"file" | "session" | "command" | null>(() => {
@@ -179,7 +181,7 @@ const emptyJumpText = computed(() => {
   if (query.value.trim()) {
     if (tab.value === "sessions") return "没有匹配的会话 · 换个关键词试试";
     if (tab.value === "commands") return "没有匹配的操作 · 换个关键词试试";
-    return "没有匹配的文件、会话、操作或文本 · 换个关键词试试";
+    return "没有匹配的项目、文件、会话、操作或文本 · 换个关键词试试";
   }
   if (tab.value === "commands") return "暂无可用操作";
   return "暂无最近访问";
@@ -500,10 +502,10 @@ onBeforeUnmount(() => {
                 type="button"
                 class="so-ws-chip"
                 :class="{ open: wsMenuOpen }"
-                :title="`搜索的工作区：${targetRoot || '未选择'}`"
+                :title="`搜索的项目：${targetRoot || '未选择'}`"
                 @click="toggleWsMenu"
               >
-                <span class="so-ws-name">{{ targetRoot ? baseName(targetRoot) : "选择工作区" }}</span>
+                <span class="so-ws-name">{{ targetRoot ? baseName(targetRoot) : "选择项目" }}</span>
                 <svg class="so-chev" width="10" height="10" viewBox="0 0 16 16" fill="none">
                   <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
@@ -527,7 +529,7 @@ onBeforeUnmount(() => {
                   </b>
                   <span>{{ opt.path }}{{ opt.missing ? "（目录不存在）" : "" }}</span>
                 </button>
-                <div v-if="targetOptions.length === 0" class="so-ws-empty">暂无已登记的工作区</div>
+                <div v-if="targetOptions.length === 0" class="so-ws-empty">暂无已登记的项目</div>
               </div>
             </div>
             <AInput
@@ -618,7 +620,7 @@ onBeforeUnmount(() => {
               <div class="so-empty-title">搜索文件名或文件内容</div>
               <div class="so-empty-hint">
                 支持 Aa 区分大小写 · ab 全词 · .* 正则 · ≋ 文件掩码（作用于内容搜索）<br>
-                左侧可切换要搜索的工作区；文件内查找请直接在编辑器里按 Ctrl+F
+                左侧可切换要搜索的项目；文件内查找请直接在编辑器里按 Ctrl+F
               </div>
             </div>
             <template v-else>

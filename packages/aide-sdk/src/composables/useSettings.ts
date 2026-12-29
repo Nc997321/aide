@@ -46,6 +46,7 @@ const defaults: AppSettings = {
   jdkRegistry: [],
   jdkPromptDismissed: [],
   leftSidebarPinned: true,
+  pinnedProjects: [],
   narrowDockWidth: 0,
   sessionListStyle: "card",
   onboarded: false,
@@ -115,6 +116,7 @@ export function useSettings() {
       settings.jdkRegistry = s.jdkRegistry ?? defaults.jdkRegistry;
       settings.jdkPromptDismissed = s.jdkPromptDismissed ?? defaults.jdkPromptDismissed;
       settings.leftSidebarPinned = s.leftSidebarPinned ?? defaults.leftSidebarPinned;
+      settings.pinnedProjects = s.pinnedProjects ?? defaults.pinnedProjects;
       settings.narrowDockWidth = s.narrowDockWidth ?? defaults.narrowDockWidth;
       settings.sessionListStyle = s.sessionListStyle ?? defaults.sessionListStyle;
       settings.onboarded = s.onboarded ?? defaults.onboarded;
@@ -154,6 +156,7 @@ export function useSettings() {
     if (partial.recentLimit !== undefined) settings.recentLimit = partial.recentLimit;
     if (partial.paneLayouts !== undefined) settings.paneLayouts = partial.paneLayouts;
     if (partial.leftSidebarPinned !== undefined) settings.leftSidebarPinned = partial.leftSidebarPinned;
+    if (partial.pinnedProjects !== undefined) settings.pinnedProjects = partial.pinnedProjects;
     if (partial.narrowDockWidth !== undefined) settings.narrowDockWidth = partial.narrowDockWidth;
     if (partial.sessionListStyle !== undefined) settings.sessionListStyle = partial.sessionListStyle;
     if (partial.onboarded !== undefined) settings.onboarded = partial.onboarded;

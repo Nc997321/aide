@@ -20,6 +20,7 @@ const KIND_LABEL: Record<JumpItem["kind"], string> = {
   file: "文件",
   session: "会话",
   command: "操作",
+  workspace: "项目",
 };
 
 const flat = computed(() => props.sections.flatMap((s) => s.items));
@@ -44,6 +45,7 @@ function indexOf(item: JumpItem): number {
         <span class="jr-ico">
           <FileTypeIcon v-if="item.kind === 'file'" :name="item.path || item.label" :size="16" />
           <Icon v-else-if="item.kind === 'session'" name="session" :size="15" />
+          <Icon v-else-if="item.kind === 'workspace'" name="folder" :size="15" />
           <IconOrChar v-else :text="item.icon || 'terminal'" :size="15" />
         </span>
         <div class="jr-text">

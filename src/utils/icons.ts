@@ -163,6 +163,8 @@ export const GLYPHS: Record<string, string> = {
   format: '<path d="M2.5 4h11M2.5 8h6.5M2.5 11.5h4.5"/><path d="M11.3 8.3l.9 2 2 1-2 1-.9 2-1-2-2-1 2-1z" class="f"/>',
   /** 保存：向下箭头 + 托盘 */
   save: '<path d="M8 2.8v7M8 9.8L5.5 7.3M8 9.8l2.5-2.5"/><path d="M3 10.8v1.7a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1.7"/>',
+  /** 置顶：图钉 */
+  pin: '<path d="M5.6 2.5h4.8l-.5 3.1 1.6 1.6v1.1H4.5V7.2l1.6-1.6z"/><path d="M8 8.3v5.2"/>',
 };
 
 /** provider 图标选择器可选的字形（供应商"头像"候选集） */

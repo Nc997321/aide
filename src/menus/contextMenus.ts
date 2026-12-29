@@ -414,9 +414,14 @@ export function workspaceMenuItems(
   onNewSession?: () => void,
   /** 直接打开该工作区的工作区级窄标签（文件树 / Git，无需先开会话）；缺省 = 不提供 */
   onOpenNarrow?: (kind: "files" | "git") => void,
+  /** 置顶/取消置顶该工作区（侧栏「项目」排序）；缺省 = 不提供 */
+  onTogglePin?: () => void,
+  /** 当前是否已置顶（只影响菜单文案） */
+  pinned?: boolean,
 ): MenuItem[] {
   return [
     ...(onNewSession && !ws.missing ? [{ label: "新增会话", icon: "plus", action: onNewSession }] : []),
+    ...(onTogglePin ? [{ label: pinned ? "取消置顶" : "置顶项目", icon: "pin", action: onTogglePin }] : []),
     ...(onOpenNarrow && !ws.missing ? [
       { label: "打开文件树", icon: "folder", action: () => onOpenNarrow("files") },
       { label: "打开 Git", icon: "git", action: () => onOpenNarrow("git") },

@@ -5,7 +5,6 @@ import SidebarToggle from "./SidebarToggle.vue";
 import NotificationBell from "./NotificationBell.vue";
 import AppProcessIndicator from "./AppProcessIndicator.vue";
 import ProviderSwitcher from "./ProviderSwitcher.vue";
-import Icon from "../Icon.vue";
 import { isWindows } from "../../utils/platform";
 import { hostApi } from "@aide/sdk";
 
@@ -30,7 +29,6 @@ onMounted(async () => {
 });
 
 defineEmits<{
-  "open-search": [];
   "toggle-left": [];
   "open-workbench": [];
   "open-hosts": [];
@@ -77,14 +75,8 @@ defineEmits<{
 
     </div>
 
-    <!-- Center: 全局搜索触发钮。点击打开搜索浮层（默认 Ctrl+P；浮层本体由 App 挂载） -->
-    <slot name="search">
-      <button class="titlebar-search-trigger" @click="$emit('open-search')">
-        <Icon class="titlebar-search-icon" name="search" :size="13" />
-        <span class="titlebar-search-text">搜索代码、文件、会话或命令...</span>
-        <kbd class="titlebar-search-kbd">Ctrl+P</kbd>
-      </button>
-    </slot>
+    <!-- 右侧自动占满剩余空间（全局搜索入口已挪到侧栏品牌行，浮层本体由 App 挂载） -->
+    <div class="titlebar-spacer" data-tauri-drag-region />
 
     <!-- Right: window controls -->
     <div class="titlebar-right">
@@ -142,55 +134,11 @@ defineEmits<{
   color: var(--aide-text-primary);
 }
 
-/* ── Center: search ── */
+/* ── Spacer ── */
 
-.titlebar-search-trigger {
+.titlebar-spacer {
   flex: 1;
-  max-width: 360px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--aide-surface-default);
-  border: 1px solid var(--aide-border);
-  border-radius: var(--aide-radius-md);
-  padding: 5px 12px;
-  color: var(--aide-text-muted);
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  box-shadow: var(--aide-highlight-inset);
-  transition: all var(--aide-ease-t);
-}
-
-.titlebar-search-trigger:hover {
-  background: var(--aide-surface-hover);
-  border-color: var(--aide-surface-hover);
-}
-
-.titlebar-search-icon {
-  flex-shrink: 0;
-  opacity: 0.6;
-}
-
-.titlebar-search-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.titlebar-search-kbd {
-  margin-left: auto;
-  background: var(--aide-bg-deep);
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 10px;
-  color: var(--aide-text-muted);
-  border: 1px solid var(--aide-border);
-  font-family: inherit;
+  align-self: stretch;
 }
 
 /* ── Right section ── */

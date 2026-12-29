@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { orderByRecency, collapseProjects } from "./projectRecency";
+import { orderByRecency, orderWithPinned, collapseProjects } from "./projectRecency";
 
 const ps = [
   { key: "a", t: 0 },
@@ -25,5 +25,11 @@ describe("项目按最近活动排序", () => {
     const r = collapseProjects(orderByRecency(ps, (p) => p.t), 2, (p) => p.key === "a");
     expect(keys(r.shown)).toEqual(["b", "e", "a"]);
     expect(r.hidden).toBe(2);
+  });
+
+  it("置顶项排到最前，两组内部保持原顺序", () => {
+    const ordered = orderByRecency(ps, (p) => p.t); // b e d a c
+    expect(keys(orderWithPinned(ordered, (p) => p.key === "a" || p.key === "d"))).toEqual(["d", "a", "b", "e", "c"]);
+    expect(keys(orderWithPinned(ordered, () => false))).toEqual(["b", "e", "d", "a", "c"]);
   });
 });

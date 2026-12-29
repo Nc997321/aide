@@ -90,6 +90,7 @@ static DESCRIPTORS: Lazy<Vec<SettingDescriptor>> = Lazy::new(|| {
         user("settings.jdkRegistry", json!([]), SettingValueKind::Array, "jdk"),
         user("settings.jdkPromptDismissed", json!([]), SettingValueKind::Array, "jdk"),
         ui("settings.leftSidebarPinned", json!(true), SettingValueKind::Boolean),
+        user("settings.pinnedProjects", json!([]), SettingValueKind::Array, "workspace"),
         ui("settings.onboarded", json!(false), SettingValueKind::Boolean),
         user("providers", json!([]), SettingValueKind::Array, "provider"),
         user("providers[].id", json!(""), SettingValueKind::String, "provider"),

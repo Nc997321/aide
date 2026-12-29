@@ -240,6 +240,10 @@ pub struct AppSettings {
     /// 滑出、覆盖内容），true = 常驻 dock 推开内容。纯 UI 状态，Rust 只存取。
     #[serde(default)]
     pub left_sidebar_pinned: bool,
+    /// 侧栏「项目」置顶列表：工作区 key（编码路径）。前端把置顶项目排到最前、
+    /// 折叠时恒露出；用户显式声明，落 settings.json。Rust 只存取。
+    #[serde(default)]
+    pub pinned_projects: Vec<String>,
     /// 右侧窄标签列宽度（px）；0 = 未设，前端用默认（宽屏 340、窄屏 210）。
     /// 拖出来的界面状态，落 state.json（见 [`UI_STATE_KEYS`]）。
     #[serde(default)]
@@ -341,6 +345,7 @@ impl Default for AppSettings {
             jdk_registry: Vec::new(),
             jdk_prompt_dismissed: Vec::new(),
             left_sidebar_pinned: false,
+            pinned_projects: Vec::new(),
             narrow_dock_width: 0,
             session_list_style: default_session_list_style(),
             onboarded: false,
@@ -856,5 +861,17 @@ mod tests {
             out.contains("\"path\":\"C:\\\\Program Files\\\\Java\\\\jdk-21\""),
             "{out}"
         );
+    }
+
+    /// 项目置顶列表随 AppSettings 落盘/读取，camelCase 一致；缺字段回填空。
+    #[test]
+    fn pinned_projects_round_trip_and_default() {
+        let s: AppSettings = serde_json::from_str(r#"{"fontSize":14}"#).unwrap();
+        assert!(s.pinned_projects.is_empty());
+
+        let s: AppSettings = serde_json::from_str(r#"{"pinnedProjects":["k1","k2"]}"#).unwrap();
+        assert_eq!(s.pinned_projects, vec!["k1", "k2"]);
+        let out = serde_json::to_string(&s).unwrap();
+        assert!(out.contains("\"pinnedProjects\":[\"k1\",\"k2\"]"), "{out}");
     }
 }

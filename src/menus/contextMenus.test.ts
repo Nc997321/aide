@@ -76,6 +76,20 @@ describe("workspaceMenuItems", () => {
     const missingItems = workspaceMenuItems({ ...ws, missing: true }, undefined, undefined, undefined, onOpen);
     expect(missingItems.some((i) => i.label === "打开 Git")).toBe(false);
   });
+
+  it("传 onTogglePin：在「新增会话」之后给置顶项，文案随 pinned 切换，action 透传", () => {
+    const onPin = vi.fn();
+    const items = workspaceMenuItems(ws, undefined, undefined, vi.fn(), undefined, onPin, false);
+    expect(items.slice(0, 2).map((i) => i.label)).toEqual(["新增会话", "置顶项目"]);
+    items[1]?.action?.();
+    expect(onPin).toHaveBeenCalledOnce();
+
+    const pinnedItems = workspaceMenuItems(ws, undefined, undefined, undefined, undefined, onPin, true);
+    expect(pinnedItems.some((i) => i.label === "取消置顶")).toBe(true);
+    expect(pinnedItems.some((i) => i.label === "置顶项目")).toBe(false);
+    // 不传回调：不出现置顶项
+    expect(workspaceMenuItems(ws).some((i) => i.label.includes("置顶"))).toBe(false);
+  });
 });
 
 describe("kbCreateItems", () => {

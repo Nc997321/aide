@@ -6,6 +6,9 @@ import { ref } from "vue";
 import { api } from "../../api";
 import { useRecent } from "../../composables/useRecent";
 import { useSessionNames } from "../../composables/useSessionNames";
+import { useWorkspaces } from "../../composables/useWorkspaces";
+import { useSettings } from "../../composables/useSettings";
+import { orderWithPinned } from "../../utils/projectRecency";
 import { timeAgo } from "../../utils/time";
 import type { Session } from "@aide/sdk/types";
 import type { JumpCommand, JumpItem, JumpSection } from "./types";
@@ -20,6 +23,8 @@ export interface JumpSearchDeps {
   openSession: (sessionId: string) => void;
   openRecentSession: (wsKey: string, sessionId: string) => void;
   openFile: (path: string) => void;
+  /** 切到某个已登记工作区（复用侧栏切换入口） */
+  openWorkspace: (wsKey: string) => void;
 }
 
 function relDisplay(root: string, absPath: string): string {
@@ -140,6 +145,25 @@ export function useJumpSearch(deps: JumpSearchDeps) {
     }
   }
 
+  /** 按名字/路径匹配已登记工作区（目录不存在的跳过，切不过去；置顶项排前）。 */
+  function searchWorkspaces(needle: string): JumpItem[] {
+    const { workspaces, activeKey } = useWorkspaces();
+    const pinned = new Set(useSettings().settings.pinnedProjects ?? []);
+    const matched = workspaces.value
+      .filter((w) => !w.missing)
+      .filter((w) => `${basename(w.name)} ${w.name}`.toLowerCase().includes(needle));
+    return orderWithPinned(matched, (w) => pinned.has(w.key))
+      .slice(0, LIMIT)
+      .map((w) => ({
+        id: `workspace-${w.key}`,
+        kind: "workspace" as const,
+        label: basename(w.name),
+        description: w.key === activeKey.value ? `${w.name} · 当前` : w.name,
+        icon: "folder",
+        run: () => deps.openWorkspace(w.key),
+      }));
+  }
+
   async function run(query: string) {
     const mySeq = ++seq;
     loading.value = true;
@@ -154,6 +178,8 @@ export function useJumpSearch(deps: JumpSearchDeps) {
     if (mySeq !== seq) return;
     loading.value = false;
     const next: JumpSection[] = [];
+    const workspaces = searchWorkspaces(needle);
+    if (workspaces.length) next.push({ title: "项目", items: workspaces });
     if (sessions.length) next.push({ title: "会话", items: sessions });
     if (files.length) next.push({ title: "文件", items: files });
     if (commands.length) next.push({ title: "操作", items: commands });

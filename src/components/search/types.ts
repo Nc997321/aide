@@ -13,7 +13,7 @@ export interface JumpCommand {
 /** 跳转档的一条结果（统一模型；文件项带 path 以沿用项目的 FileTypeIcon）。 */
 export interface JumpItem {
   id: string;
-  kind: "file" | "session" | "command";
+  kind: "file" | "session" | "command" | "workspace";
   label: string;
   description?: string;
   /** 文件项：路径（图标取材名，打开时用绝对路径） */

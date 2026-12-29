@@ -189,6 +189,8 @@ export interface AppSettings {
   /** 左侧会话栏「钉子」固定状态：false（默认）= QQ 式自动隐藏（贴左边缘悬浮
    *  滑出、覆盖内容），true = 常驻 dock 推开内容。 */
   leftSidebarPinned?: boolean;
+  /** 侧栏「项目」置顶列表：工作区 key（编码路径）。置顶项目排在最前、折叠时恒露出。 */
+  pinnedProjects?: string[];
   /** 右侧窄标签列宽度（px）；0/未设 = 用默认（宽屏 340、窄屏 210）。界面状态，
    *  落 state.json 的 ui（与 paneLayouts / leftSidebarPinned 同类）。 */
   narrowDockWidth?: number;
