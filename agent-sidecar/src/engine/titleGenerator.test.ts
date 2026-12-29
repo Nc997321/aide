@@ -1,16 +1,116 @@
 import { describe, it, expect } from "vitest";
-import { titleFromContent } from "./titleGenerator.js";
+import { generateSessionTitle, sanitizeTitle, titleFromContent } from "./titleGenerator.js";
 
 /**
- * titleGenerator：从首条用户消息规则提炼标题（不调模型）。
+ * titleGenerator：
+ * - generateSessionTitle：一次性 haiku 快速档无工具 query 生成标题；任何失败返回 null
+ * - titleFromContent：本地规则清洗（模型失败时的兜底）
  *
  * 关键不变量：
+ * - 模型调用是独立全新会话（一次性 string prompt）、无工具、不落盘、关思考
  * - 开头客套 / 起手式剥掉，留真正诉求
  * - @引用展开段、围栏代码块不进标题；@path / URL 缩成文件名 / 域名
  * - 有 display 以 text 块为准
  * - 按句取，太短接下一句；超长按码点截断加「…」
  * - 清洗后一无所有时退回第一行原文；真空白返回 null
  */
+
+/** 伪造一次 SDK query：按序产出给定消息。 */
+function fakeQueryFn(messages: unknown[]) {
+  return (() => (async function* () {
+    for (const m of messages) yield m;
+  })()) as any;
+}
+
+const GEN_OPTS = {
+  userText: "帮我修复登录页的 bug",
+  env: {},
+};
+
+describe("sanitizeTitle", () => {
+  it("strips surrounding quotes and trailing punctuation", () => {
+    expect(sanitizeTitle("「修复登录 Bug」。")).toBe("修复登录 Bug");
+    expect(sanitizeTitle("\"Fix login bug\"")).toBe("Fix login bug");
+  });
+
+  it("takes only the first line", () => {
+    expect(sanitizeTitle("修复登录 Bug\n这是第二行解释")).toBe("修复登录 Bug");
+  });
+
+  it("strips a leading 标题：/Title: prefix", () => {
+    expect(sanitizeTitle("标题：修复登录 Bug")).toBe("修复登录 Bug");
+    expect(sanitizeTitle("Title: Fix login")).toBe("Fix login");
+  });
+
+  it("truncates to 30 characters", () => {
+    const long = "这是一个非常非常非常非常非常非常非常非常非常非常长的会话标题超出限制";
+    const result = sanitizeTitle(long);
+    expect(result).not.toBeNull();
+    expect([...result!].length).toBe(30);
+  });
+
+  it("returns null for empty / punctuation-only input", () => {
+    expect(sanitizeTitle("")).toBeNull();
+    expect(sanitizeTitle("  \n  ")).toBeNull();
+    expect(sanitizeTitle("「」")).toBeNull();
+  });
+});
+
+describe("generateSessionTitle", () => {
+  it("collects assistant text and returns the sanitized title", async () => {
+    const title = await generateSessionTitle(
+      fakeQueryFn([
+        { type: "assistant", message: { content: [{ type: "text", text: "修复登录 Bug" }] } },
+        { type: "result", subtype: "success" },
+      ]),
+      GEN_OPTS,
+    );
+    expect(title).toBe("修复登录 Bug");
+  });
+
+  it("uses one-shot haiku query with no tools, no session persistence, thinking off", async () => {
+    let seen: any;
+    const spy = ((args: any) => {
+      seen = args;
+      return (async function* () {
+        yield { type: "result", subtype: "success" };
+      })();
+    }) as any;
+    await generateSessionTitle(spy, GEN_OPTS);
+    expect(typeof seen.prompt).toBe("string");
+    expect(seen.prompt).toContain("帮我修复登录页的 bug");
+    expect(seen.options.model).toBe("haiku");
+    expect(seen.options.tools).toEqual([]);
+    expect(seen.options.maxTurns).toBe(1);
+    expect(seen.options.persistSession).toBe(false);
+    expect(seen.options.settingSources).toEqual([]);
+    expect(seen.options.thinking).toEqual({ type: "disabled" });
+  });
+
+  it("returns null when the model outputs nothing usable", async () => {
+    const title = await generateSessionTitle(
+      fakeQueryFn([{ type: "result", subtype: "success" }]),
+      GEN_OPTS,
+    );
+    expect(title).toBeNull();
+  });
+
+  it("returns null when the query throws", async () => {
+    const throwing = (() => {
+      throw new Error("provider unavailable");
+    }) as any;
+    expect(await generateSessionTitle(throwing, GEN_OPTS)).toBeNull();
+  });
+
+  it("returns null on timeout (hung query never yields)", async () => {
+    const hung = (() => (async function* () {
+      await new Promise(() => {});
+      yield { type: "result" };
+    })()) as any;
+    const title = await generateSessionTitle(hung, { ...GEN_OPTS, timeoutMs: 50 });
+    expect(title).toBeNull();
+  });
+});
 
 describe("titleFromContent", () => {
   it("剥开头客套，留诉求", () => {

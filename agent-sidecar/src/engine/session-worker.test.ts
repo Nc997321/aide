@@ -117,18 +117,22 @@ describe("SessionWorker — 错误终态后的孤儿输入迭代器", () => {
     const worker = new SessionWorker("s1", () => {}, {
       // 真 SDK 输入泵的形态：收下一条后继续挂着等输入。刻意不用 for await——
       // 它退出时会自动 return() 把迭代器收干净，而现场是「没人收的孤儿」。
-      queryFn: ((args: any) => (async function* () {
-        round += 1;
-        const myRound = round;
-        const input = (args.prompt as AsyncIterable<any>)[Symbol.asyncIterator]();
-        const first = await input.next();
-        received.push(`r${myRound}:${first.value.message.content}`);
-        if (myRound === 1) {
-          void input.next();                  // 挂着等输入 → 停在 resolveNext
-          throw new Error("query 异常终止（等价 402 错误终态）");
-        }
-        void input.next();
-      })()) as any,
+      queryFn: ((args: any) => {
+        // 标题 query 是一次性 string prompt（独立会话），与主对话输入流无关
+        if (typeof args.prompt === "string") return (async function* () {})();
+        return (async function* () {
+          round += 1;
+          const myRound = round;
+          const input = (args.prompt as AsyncIterable<any>)[Symbol.asyncIterator]();
+          const first = await input.next();
+          received.push(`r${myRound}:${first.value.message.content}`);
+          if (myRound === 1) {
+            void input.next();                // 挂着等输入 → 停在 resolveNext
+            throw new Error("query 异常终止（等价 402 错误终态）");
+          }
+          void input.next();
+        })();
+      }) as any,
     });
 
     worker.handleCommand({ cmd: "send", session_id: "s1", prompt: "第一条", cwd: "/tmp" } as any);
@@ -526,14 +530,17 @@ describe("SessionWorker — knowledge MCP 放行规则（工具级）", () => {
 });
 
 /**
- * 会话自动命名：全新会话的首条 send 同步截取消息内容作标题并发
- * session_title 事件——纯本地截取，不再调用模型、不等助手回复。
+ * 会话自动命名：全新会话的首条 send 用一次性 haiku 快速档 query（无工具、不落盘、
+ * 不加载项目配置）根据首条用户消息生成标题并发 session_title 事件；模型失败时退回
+ * 本地规则清洗。
  *
  * 关键不变量：
  * - 只有「全新会话」（非 resume / 非 btw / 非 provider_switched）才生成
  * - auto_title:false（自动化内部 opt-out）不生成
  * - 每个 worker 只命名一次
- * - 首条消息为空白时不发事件（会话保留默认名）
+ * - 首条消息为空白时不调模型、不发事件（会话保留默认名）
+ * - 主对话 query 与标题 query 都走同一个 queryFn：靠 prompt 类型区分
+ *   （主对话是 async iterable，标题是一次性 string）
  */
 
 /** 主对话假 query：产出一条 assistant 文本 + result 后结束。 */
@@ -551,46 +558,80 @@ function mainTurnMessages() {
   ];
 }
 
-function makeTitleWorker() {
+function makeTitleWorker(titleMessages: unknown[] = [
+  { type: "assistant", message: { content: [{ type: "text", text: "修复登录页 Bug" }] } },
+  { type: "result", subtype: "success" },
+]) {
   const events: any[] = [];
-  const queryFn = (() => (async function* () {
-    for (const m of mainTurnMessages()) yield m;
-  })()) as any;
+  const titleCalls: any[] = [];
+  const queryFn = ((args: any) => {
+    const isTitle = typeof args.prompt === "string";
+    if (isTitle) titleCalls.push(args);
+    const msgs = isTitle ? titleMessages : mainTurnMessages();
+    return (async function* () {
+      for (const m of msgs) yield m;
+    })();
+  }) as any;
   const worker = new SessionWorker("s-title", (e) => events.push(e), {
     queryFn,
   });
-  return { worker, events };
+  return { worker, events, titleCalls };
+}
+
+async function waitForEvent(events: any[], type: string, timeoutMs = 3000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const hit = events.find((e) => e.type === type);
+    if (hit) return hit;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return undefined;
 }
 
 describe("SessionWorker — 会话自动命名", () => {
-  it("全新会话发送首条消息即发出 session_title（截取消息内容，不等回复）", () => {
-    const { worker, events } = makeTitleWorker();
+  it("全新会话用一次性 haiku 无工具 query 生成标题", async () => {
+    const { worker, events, titleCalls } = makeTitleWorker();
     worker.handleCommand({
       cmd: "send", session_id: "s-title", prompt: "帮我修登录页 bug", cwd: "/tmp", env: {},
     } as any);
-    // 标题在 send 时同步产出——不调模型、不等助手回复，无需等待
-    const evt = events.find((e) => e.type === "session_title");
+    const evt = await waitForEvent(events, "session_title");
+    expect(evt).toBeDefined();
+    expect(evt.title).toBe("修复登录页 Bug");
+    expect(titleCalls).toHaveLength(1);
+    const opts = titleCalls[0].options;
+    expect(opts.model).toBe("haiku");
+    expect(opts.tools).toEqual([]);
+    expect(opts.maxTurns).toBe(1);
+    expect(opts.persistSession).toBe(false);
+    expect(opts.settingSources).toEqual([]);
+    expect(opts.thinking).toEqual({ type: "disabled" });
+    expect(typeof titleCalls[0].prompt).toBe("string");
+    expect(titleCalls[0].prompt).toContain("帮我修登录页 bug");
+    worker.stop();
+  });
+
+  it("模型失败时退回本地规则清洗（去客套、截 30 字）", async () => {
+    const events: any[] = [];
+    const queryFn = ((args: any) => {
+      if (typeof args.prompt === "string") throw new Error("provider unavailable");
+      return (async function* () {
+        for (const m of mainTurnMessages()) yield m;
+      })();
+    }) as any;
+    const worker = new SessionWorker("s-title", (e) => events.push(e), { queryFn });
+    worker.handleCommand({
+      cmd: "send", session_id: "s-title",
+      prompt: "帮我修登录页 bug。另外注意第一行\n第二行   第三行" + "长".repeat(40),
+      cwd: "/tmp", env: {},
+    } as any);
+    const evt = await waitForEvent(events, "session_title");
     expect(evt).toBeDefined();
     expect(evt.title).toBe("修登录页 bug");
     worker.stop();
   });
 
-  it("标题压缩空白并截到 30 字", () => {
-    const { worker, events } = makeTitleWorker();
-    worker.handleCommand({
-      cmd: "send", session_id: "s-title",
-      prompt: "第一行\n第二行   第三行" + "长".repeat(40),
-      cwd: "/tmp", env: {},
-    } as any);
-    const evt = events.find((e) => e.type === "session_title");
-    expect(evt).toBeDefined();
-    expect([...evt.title].length).toBe(30);
-    expect(evt.title.startsWith("第一行 第二行 第三行")).toBe(true);
-    worker.stop();
-  });
-
   it("resume 的老会话不生成标题", async () => {
-    const { worker, events } = makeTitleWorker();
+    const { worker, events, titleCalls } = makeTitleWorker();
     worker.handleCommand({
       cmd: "send", session_id: "s-title", prompt: "继续", cwd: "/tmp", env: {},
       resume_session_id: "old-sid",
@@ -598,26 +639,29 @@ describe("SessionWorker — 会话自动命名", () => {
     // 等主轮跑完（result 已被消费）再断言没有标题事件
     await new Promise((r) => setTimeout(r, 300));
     expect(events.some((e) => e.type === "session_title")).toBe(false);
+    expect(titleCalls).toHaveLength(0);
     worker.stop();
   });
 
   it("auto_title:false（自动化内部 opt-out）不生成标题", async () => {
-    const { worker, events } = makeTitleWorker();
+    const { worker, events, titleCalls } = makeTitleWorker();
     worker.handleCommand({
       cmd: "send", session_id: "s-title", prompt: "帮我修登录页 bug", cwd: "/tmp", env: {}, auto_title: false,
     } as any);
     await new Promise((r) => setTimeout(r, 300));
     expect(events.some((e) => e.type === "session_title")).toBe(false);
+    expect(titleCalls).toHaveLength(0);
     worker.stop();
   });
 
-  it("首条消息为空白时静默放弃（不发事件）", async () => {
-    const { worker, events } = makeTitleWorker();
+  it("首条消息为空白时不调模型、不发事件", async () => {
+    const { worker, events, titleCalls } = makeTitleWorker();
     worker.handleCommand({
       cmd: "send", session_id: "s-title", prompt: "   ", cwd: "/tmp", env: {},
     } as any);
     await new Promise((r) => setTimeout(r, 300));
     expect(events.some((e) => e.type === "session_title")).toBe(false);
+    expect(titleCalls).toHaveLength(0);
     worker.stop();
   });
 });
@@ -753,7 +797,8 @@ describe("SessionWorker — 指令加载（settingSources:[] + Aide systemPrompt
     const worker = new SessionWorker("sid", () => {}, {
       cwd: "/tmp",
       queryFn: ((args: any) => {
-        resolveCapture(args.options);
+        // 标题 query（一次性 string prompt）不算主对话 spawn 选项
+        if (typeof args.prompt !== "string") resolveCapture(args.options);
         return (async function* () { /* empty generator */ })() as any;
       }) as any,
     });
@@ -1087,7 +1132,8 @@ describe("SessionWorker — 思考恒开（档位、automation 都不关）", ()
   async function captureSend(cmd: any, extraOpts: Record<string, unknown> = {}) {
     let captured: any;
     const fakeQuery = ((args: any) => {
-      captured = args?.options ?? args;
+      // 标题 query（一次性 string prompt）不算主对话 spawn 选项
+      if (typeof args.prompt !== "string") captured = args?.options ?? args;
       return (async function* () {})();
     }) as any;
     const worker = new SessionWorker("s-th", () => {}, {
@@ -1136,6 +1182,8 @@ describe("SessionWorker — 供应商切换 → 原地 resume、不 fork", () =>
   function makeHarness() {
     const calls: any[] = [];
     const queryFn = ((args: any) => {
+      // 标题 query（一次性 string prompt）不是主对话 query，不进 calls
+      if (typeof args.prompt === "string") return (async function* () {})();
       calls.push(args);
       const opts = args?.options ?? args;
       return (async function* () {
@@ -1219,6 +1267,8 @@ describe("SessionWorker — 输出样式（send.output_style → 建 query 后 a
     const order: string[] = [];
     let captured: any;
     const fakeQuery = ((args: any) => {
+      // 标题 query（一次性 string prompt）不是主对话 query，不参与样式探针
+      if (typeof args.prompt === "string") return (async function* () {})();
       captured = args?.options ?? args;
       const prompt = args.prompt;
       const gen: any = (async function* () {

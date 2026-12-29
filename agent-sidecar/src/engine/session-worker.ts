@@ -19,7 +19,7 @@ import { BgTaskTail } from "../desktop/bgTaskOutputTail.js";
 import { QueuedSendLedger, type QueuedSend } from "../desktop/jumpQueue.js";
 import { truncateTranscriptAt } from "../desktop/withdrawTurn.js";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageLog } from "./usageLog.js";
 import { PlanDelegation } from "../extensions/planDelegation.js";
@@ -32,7 +32,8 @@ import {
   buildAutomationConfig,
   type AutomationConfig,
 } from "../desktop/automation.js";
-import { titleFromContent } from "./titleGenerator.js";
+import { generateSessionTitle, titleFromContent, titleSourceText } from "./titleGenerator.js";
+import { resolveClaudeExe } from "./claudeExe.js";
 import { applyModelSwitch } from "./modelSwitch.js";
 import {
   createUserSwitchIntentTracker,
@@ -1100,15 +1101,15 @@ export class SessionWorker {
         this.resumedFromHistory = true;
       }
       // 自动命名：只有「全新会话」（非 resume / 非 btw / 非供应商切换 fork）
-      // 才生成标题——老会话已有名字，fork 会话语义上属于源会话。标题由首条
-      // 用户消息规则提炼，发消息时同步产出，不等回复、不调模型。
+      // 才生成标题——老会话已有名字，fork 会话语义上属于源会话。标题由一次性
+      // haiku 快速档 query（无工具）根据首条用户消息生成，失败退回本地规则清洗。
       if (
         this.autoTitle &&
         !this.titleAttempted &&
         !cmd.resume_session_id &&
         !cmd.provider_switched
       ) {
-        this.emitSessionTitle(cmd.prompt, cmd.display);
+        void this.emitSessionTitle(cmd.prompt, cmd.display);
       }
       this.startLoop(
         cmd.cwd ?? this.cwd,
@@ -1485,13 +1486,22 @@ export class SessionWorker {
 
   // ---- 会话自动命名 ----
 
-  /** 从首条用户消息提炼会话标题（规则清洗 + 按句取，见 titleGenerator.ts）。纯本地——
-   *  不调模型、零延迟，send 时同步发出 session_title。内容为空白时
-   *  titleFromContent 返回 null，这里就不发事件，会话保留默认名。 */
-  private emitSessionTitle(userText: string, display?: UserMessageBlock[]): void {
+  /** 从首条用户消息提炼会话标题：一次性 haiku 快速档 query（无工具、不落盘、不加载
+   *  项目配置），只喂用户亲手写的字；任何失败退回本地规则清洗，仍为空则不发事件
+   *  （会话保留默认名）。 */
+  private async emitSessionTitle(userText: string, display?: UserMessageBlock[]): Promise<void> {
     if (this.titleAttempted) return;
     this.titleAttempted = true;
-    const title = titleFromContent(userText, display);
+    const source = titleSourceText(userText, display);
+    if (!source.trim()) return;
+    const generated = await generateSessionTitle(this.queryFn, {
+      userText: source,
+      model: process.env.AIDE_TITLE_MODEL || "haiku",
+      env: buildCliEnv({ processEnv: process.env, envOverrides: this.envOverrides }),
+      cwd: tmpdir(),
+      executablePath: resolveClaudeExe(),
+    });
+    const title = generated ?? titleFromContent(userText, display);
     if (title && !this.stopped) this.emit({ type: "session_title", title });
   }
 
