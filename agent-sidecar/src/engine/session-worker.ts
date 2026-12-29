@@ -474,7 +474,11 @@ export class SessionWorker {
     };
     // 圈选登记（知识库扩展语义，worker 只是转手）：每条用户消息整表替换，见 knowledge/scope.ts。
     this.kbScopes.replaceFromDisplay(display);
-    if (this.automationConfig) this.executionPolicy.clear();
+    if (this.automationConfig) {
+      this.executionPolicy.clear();
+      // 任务创建时勾了 aide-computer 连接器 = 用户预授权该任务操作电脑（无人值守也有效）
+      if (!this.automationConfig.fork && this.automationConfig.mcpAllowlist.includes("aide-computer")) this.executionPolicy.grantForAutomation();
+    }
     const capabilityNotice = this.automationConfig ? undefined : this.executionPolicy.receive(prompt, display);
     if (capabilityNotice) this.emit({ type: "notification", message: capabilityNotice, notification_type: "info" });
     this.btwLedger.recordUser(text);
@@ -568,7 +572,10 @@ export class SessionWorker {
     const item = this.queuedSends.take(id);
     if (!item || this.stopped) return;
     this.kbScopes.replaceFromDisplay(item.display);
-    if (this.automationConfig) this.executionPolicy.clear();
+    if (this.automationConfig) {
+      this.executionPolicy.clear();
+      if (!this.automationConfig.fork && this.automationConfig.mcpAllowlist.includes("aide-computer")) this.executionPolicy.grantForAutomation();
+    }
     const capabilityNotice = this.automationConfig ? undefined : this.executionPolicy.receive(item.text, item.display);
     if (capabilityNotice) this.emit({ type: "notification", message: capabilityNotice, notification_type: "info" });
     this.btwLedger.recordUser(item.text);
@@ -965,7 +972,7 @@ export class SessionWorker {
 
     } else if (cmd.cmd === "interrupt") {
       this.planDelegation.clear();
-      this.executionPolicy.clear();
+      this.executionPolicy.endTurn();
       // 打断：排队消息撤回（退回输入框，见 interruptAndWithdrawQueue）；挂起的权限确认
       // 也一并撤销（policy hook 的 ask 路径没有 SDK signal，靠 cancelAll 兜底）。
       this.permMgr.cancelAll();
@@ -1197,6 +1204,12 @@ export class SessionWorker {
             isSubsession: !!this.subsessionParent,
             subsessionSpawn: (args, run) => this.planDelegation.spawn(args, run),
             computerDenial: () => this.executionPolicy.computerDenial(),
+            computerGrant: (quote, scope) =>
+              this.automationConfig
+                ? !this.automationConfig.fork && this.automationConfig.mcpAllowlist.includes("aide-computer")
+                  ? { ok: true, message: "本自动化任务创建时已授权操作电脑，无需再确认。" }
+                  : { ok: false, message: "Automation runs cannot authorize computer use." }
+                : this.executionPolicy.authorize(quote, scope),
             subsessionContext: () => ({
               permissionMode: this.permModes.current,
               model: this.currentModel,

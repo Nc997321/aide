@@ -40,16 +40,38 @@ describe("computer tools", () => {
     await read.handler({}, {});
     expect(sent).toHaveLength(1);
   });
-  it("exposes five tools; only the read-only ones are auto-allowed", () => {
+  it("exposes the tools; only the read-only ones and the authorization record are auto-allowed", () => {
     const { byName } = toolsWith(() => ({ ok: true }));
-    for (const n of ["computer_windows", "computer_read", "computer_act", "computer_wait", "computer_window"]) {
+    for (const n of ["computer_authorize", "computer_windows", "computer_read", "computer_act", "computer_wait", "computer_window"]) {
       expect(byName(n)).toBeTypeOf("function");
     }
     expect(COMPUTER_ALLOW_RULES).toEqual([
+      "mcp__aide-computer__computer_authorize",
       "mcp__aide-computer__computer_windows",
       "mcp__aide-computer__computer_read",
       "mcp__aide-computer__computer_wait",
     ]);
+  });
+
+  it("computer_authorize records the user's words without a bridge call or a denial gate", async () => {
+    const calls: { quote: string; scope?: string[] }[] = [];
+    const events: ChatEvent[] = [];
+    const tools = buildComputerTools(
+      (e) => events.push(e),
+      () => "本会话未获用户明确授权使用电脑",
+      (quote, scope) => {
+        calls.push({ quote, scope });
+        return { ok: true, message: "已授权" };
+      },
+    ) as unknown as { name: string; handler: Handler }[];
+    const authorize = tools.find((t) => t.name === "computer_authorize")!.handler;
+    const res = await authorize({ quote: "帮我操作钉钉写周报", scope: ["钉钉", "浏览器"] }, {});
+    expect(res.content[0].text).toBe("已授权");
+    expect(calls).toEqual([{ quote: "帮我操作钉钉写周报", scope: ["钉钉", "浏览器"] }]);
+    expect(events[0]).toMatchObject({ type: "notification", message: "已授权" });
+    // 其余电脑工具仍走授权闸门
+    const read = tools.find((t) => t.name === "computer_read")!.handler;
+    expect((await read({ window_id: "0x1" }, {})).content[0].text).toContain("未获用户明确授权");
   });
 
   it("sends computer_query over the bridge and renders the reply", async () => {
@@ -76,6 +98,89 @@ describe("computer tools", () => {
     const res = await byName("computer_read")({ window_id: "0x1", screenshot: true }, {});
     expect(res.content[1]).toMatchObject({ type: "image", data: "AAAA", mimeType: "image/png" });
     expect(res.content[0].text).toContain("{x, y, obs: 3}");
+  });
+
+  it("passes a screenshot region through and explains the zoom", async () => {
+    const region = { x: 100, y: 50, w: 200, h: 100 };
+    const { sent, byName } = toolsWith(() => ({
+      ok: true,
+      data: {
+        obs: 4,
+        window: { id: "0x1", title: "w", process: "p" },
+        elements: [],
+        screenshot: { png_base64: "AAAA", width: 800, height: 400, full_width: 800, full_height: 600, region },
+      },
+    }));
+    const res = await byName("computer_read")({ window_id: "0x1", screenshot: true, region }, {});
+    expect(sent[0]).toMatchObject({ type: "computer_query", op: "read", screenshot: true, region });
+    expect(res.content[0].text).toContain("zoomed into (x=100, y=50, 200×100)");
+    expect(res.content[0].text).toContain("{x, y, obs: 4}");
+    expect(res.content[1]).toMatchObject({ type: "image", data: "AAAA" });
+  });
+
+  it("an act can carry its own post-action screenshot", async () => {
+    const { sent, byName } = toolsWith(() => ({
+      ok: true,
+      data: {
+        executed: 1,
+        of: 1,
+        steps: [{ step: 1, done: "typed 2 characters" }],
+        after: { obs: 5, foreground: null, changes: "none visible in this window" },
+        screenshot: { png_base64: "BBBB", width: 400, height: 300, full_width: 800, full_height: 600 },
+      },
+    }));
+    const res = await byName("computer_act")(
+      { window_id: "0x1", intent: "fill", steps: [{ do: "type", text: "ok" }], screenshot: true },
+      {},
+    );
+    expect(sent[0]).toMatchObject({ type: "computer_query", op: "act", screenshot: true });
+    expect(res.content[0].text).toContain("Screenshot attached: 400×300 px, obs 5");
+    expect(res.content[1]).toMatchObject({ type: "image", data: "BBBB" });
+  });
+
+  it("an act can wait for a condition before reporting", async () => {
+    const { sent, byName } = toolsWith(() => ({
+      ok: true,
+      data: {
+        executed: 1,
+        of: 1,
+        steps: [{ step: 1, done: "pressed enter" }],
+        wait: { met: true, waited_ms: 2100 },
+        after: { obs: 6, foreground: null, changes: "none visible in this window" },
+      },
+    }));
+    const res = await byName("computer_act")(
+      {
+        window_id: "0x1",
+        intent: "go",
+        steps: [{ do: "press", keys: "enter" }],
+        wait_for: { kind: "text_stable", quiet_ms: 1500 },
+      },
+      {},
+    );
+    expect(sent[0]).toMatchObject({ type: "computer_query", op: "act", wait_for: { kind: "text_stable" } });
+    expect(res.content[0].text).toContain("Waited: condition met after 2100 ms.");
+  });
+
+  it("a wait can bring back the control list and screenshot in the same reply", async () => {
+    const { sent, byName } = toolsWith(() => ({
+      ok: true,
+      data: {
+        met: true,
+        waited_ms: 900,
+        obs: 7,
+        elements: [{ ref: "e3", role: "Text", name: "完成", depth: 0 }],
+        screenshot: { png_base64: "CCCC", width: 400, height: 300, full_width: 800, full_height: 600 },
+      },
+    }));
+    const res = await byName("computer_wait")(
+      { window_id: "0x1", condition: { kind: "text_contains", text: "完成" }, read: true, screenshot: true },
+      {},
+    );
+    expect(sent[0]).toMatchObject({ type: "computer_query", op: "wait", read: true, screenshot: true });
+    expect(res.content[0].text).toContain('[e3] Text "完成"');
+    expect(res.content[0].text).toContain("Screenshot attached: 400×300 px, obs 7");
+    expect(res.content[1]).toMatchObject({ type: "image", data: "CCCC" });
   });
 
   it("cancel resolves pending queries", async () => {

@@ -41,6 +41,18 @@ const text = (f: (d: unknown) => string) => (d: unknown) => textResult(f(d));
 
 const windowIdArg = z.string().describe("Window id from computer_windows (e.g. \"0x4E0726\").");
 
+const regionSchema = z
+  .object({
+    x: z.number().describe("Left edge, in pixels of a full-window screenshot (longest side 1280)."),
+    y: z.number().describe("Top edge, same pixels."),
+    w: z.number().describe("Width, same pixels."),
+    h: z.number().describe("Height, same pixels."),
+  })
+  .describe(
+    "With screenshot: return only this part of the window, enlarged — for small text, a code, or one field. " +
+      "Coordinates are in the same pixels as a screenshot taken without region (the full-window view); clicking in the zoomed image maps back automatically.",
+  );
+
 const targetSchema = z
   .union([
     z.object({ ref: z.string().describe("Element ref from the latest computer_read, e.g. \"e12\".") }),
@@ -92,12 +104,36 @@ const conditionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("focus_changes") }),
 ]);
 
-export function buildComputerTools(emit: Emit, denied?: () => string | undefined) {
+export type ComputerGrant = (quote: string, scope?: string[]) => { ok: boolean; message: string };
+
+export function buildComputerTools(emit: Emit, denied?: () => string | undefined, grant?: ComputerGrant) {
   const execute = (c: ComputerCall, render: (data: unknown) => ToolResult): Promise<ToolResult> => {
     const error = denied?.();
     return error ? Promise.resolve(textResult(error)) : call(emit, c, render);
   };
   return [
+    tool(
+      "computer_authorize",
+      "Record the user's explicit request to operate the computer in this conversation, once, before the other computer tools. " +
+        "Call it when the user's latest message directly asks you to operate the desktop or a named app/window — e.g. " +
+        "“帮我操作钉钉写周报，内容从浏览器的禅道上获取”. Pass the exact words of that request as `quote` and the apps/windows " +
+        "the user named as `scope` (omit for the whole computer). Do not call it for questions, hypotheticals, mentions or " +
+        "ordinary work requests; it rejects quotes not found in the user's latest message. Once it succeeds, computer use " +
+        "stays authorized for the rest of this conversation — do not ask the user to repeat it.",
+      {
+        quote: z.string().describe("Exact snippet from the user's latest message that asks you to operate the computer or an app/window."),
+        scope: z
+          .array(z.string())
+          .optional()
+          .describe("App or window names the user named (e.g. [\"钉钉\", \"浏览器\"]); omit for the whole computer."),
+      },
+      async (args) => {
+        if (!grant) return textResult("Computer authorization is not available in this session.");
+        const res = grant(args.quote, args.scope);
+        if (res.ok) emit({ type: "notification", message: res.message, notification_type: "info" });
+        return textResult(res.message);
+      },
+    ),
     tool(
       "computer_windows",
       "List the windows open on the user's computer: id, title, process, and whether each is in the " +
@@ -110,10 +146,12 @@ export function buildComputerTools(emit: Emit, denied?: () => string | undefined
       "Look at a window: its controls as an indented list, each with a ref like [e12] to act on, plus " +
         "values, states (focused, disabled, checked, selected, expanded…) and the text of documents and " +
         "terminals. Returns an `obs` number. Refs stay the same for the same control across reads. " +
-        "Ask for a screenshot only when the list does not show what you need — an image costs far more context.",
+        "Ask for a screenshot only when the list does not show what you need — an image costs far more context. " +
+        "With screenshot:true, pass region to zoom into a small part (e.g. tiny text or one field).",
       {
         window_id: windowIdArg.optional().describe("Omit for the foreground window."),
         screenshot: z.boolean().optional().describe("Also attach an image of the window. Default false."),
+        region: regionSchema.optional(),
         scope: z
           .string()
           .optional()
@@ -143,26 +181,58 @@ export function buildComputerTools(emit: Emit, denied?: () => string | undefined
         "right_click, type, press, scroll, set_value. Before every step it checks that the target is still " +
         "there and stops at the first step whose target changed. The result reports each executed step and " +
         "what changed afterwards (new or closed windows, focus, added/removed/changed controls) — read it " +
-        "before the next action. Executed means sent, not that it achieved the goal.",
+        "before the next action. Add wait_for (a computer_wait condition) to wait until the page settles, " +
+        "and screenshot:true (with region to zoom) to get a fresh picture in the same reply instead of " +
+        "separate wait/read calls. Executed means sent, not that it achieved the goal.",
       {
         window_id: windowIdArg,
         intent: z.string().describe("One sentence on what these steps are meant to achieve (shown to the user for approval)."),
         steps: z.array(stepSchema).min(1).max(8),
+        wait_for: conditionSchema
+          .optional()
+          .describe(
+            "After the steps, wait for this condition (same shape as computer_wait: e.g. text_stable for a page still loading, element_appears for the next screen) before reporting back. One call can do steps → wait → screenshot.",
+          ),
+        wait_timeout_ms: z.number().int().min(100).max(60_000).optional().describe("Timeout for wait_for, default 10 s, max 60 s."),
+        screenshot: z
+          .boolean()
+          .optional()
+          .describe("Also attach a screenshot of the window after the steps (and after wait_for) — saves a computer_read when you need to see the result."),
+        region: regionSchema.optional(),
       },
-      (args) => execute({ op: "act", ...args }, text(formatAct)),
+      (args) =>
+        execute({ op: "act", ...args }, (data) => {
+          const res = textResult(formatAct(data));
+          const png = screenshotOf(data);
+          if (png) res.content.push({ type: "image", data: png, mimeType: "image/png" });
+          return res;
+        }),
     ),
     tool(
       "computer_wait",
       "Wait, without spending turns, until something happens: a window appears or goes away, an element " +
         "appears or goes away, some text shows up, a window's content stops changing (text_stable — for " +
         "something still producing output), or the focus changes. Returns when met or on timeout (default " +
-        "10 s, max 60 s), with what changed.",
+        "10 s, max 60 s), with what changed. Add read:true and/or screenshot:true (with region to zoom) to " +
+        "bring back the window's control list or a picture in the same reply — no follow-up read needed.",
       {
         window_id: windowIdArg.optional().describe("Window to watch; omit for the foreground window. Not needed for window_appears."),
         condition: conditionSchema,
         timeout_ms: z.number().int().min(100).max(60_000).optional(),
+        read: z
+          .boolean()
+          .optional()
+          .describe("Also return the window's current control list when the wait returns (same as computer_read) — saves a follow-up read."),
+        screenshot: z.boolean().optional().describe("Also attach a screenshot when the wait returns (after wait_for / when met)."),
+        region: regionSchema.optional(),
       },
-      (args) => execute({ op: "wait", ...args }, text(formatWait)),
+      (args) =>
+        execute({ op: "wait", ...args }, (data) => {
+          const res = textResult(formatWait(data));
+          const png = screenshotOf(data);
+          if (png) res.content.push({ type: "image", data: png, mimeType: "image/png" });
+          return res;
+        }),
     ),
     tool(
       "computer_window",

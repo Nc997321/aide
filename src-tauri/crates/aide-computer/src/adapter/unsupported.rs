@@ -37,7 +37,7 @@ impl Backend for Unsupported {
     fn snapshot(&mut self, _: &str, _: Option<u32>) -> Res<RawTree> {
         no()
     }
-    fn screenshot(&mut self, _: &str, _: u32) -> Res<Shot> {
+    fn screenshot(&mut self, _: &str, _: u32, _: Option<crate::model::Rect>) -> Res<Shot> {
         no()
     }
     fn element_alive(&mut self, _: &str, _: &[i32], _: &str) -> Res<bool> {

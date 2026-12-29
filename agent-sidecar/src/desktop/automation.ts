@@ -34,6 +34,8 @@ export interface AutomationConfig {
   sessionDir: string;
   maxTurns?: number;
   maxBudgetUsd?: number;
+  /** 蒸馏轮（resume 运行会话 fork 出的新会话）：只提炼手册，不授予电脑操作。 */
+  fork?: boolean;
 }
 
 /** send.automation 协议字段 → AutomationConfig（缺省值归一：preset 白名单二值化、
@@ -52,6 +54,7 @@ export function buildAutomationConfig(
     sessionDir: a.session_dir ?? "",
     maxTurns: a.max_turns,
     maxBudgetUsd: a.max_budget_usd,
+    fork: a.fork === true,
   };
 }
 

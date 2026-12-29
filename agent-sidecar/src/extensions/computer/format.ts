@@ -60,6 +60,27 @@ export function elementLine(e: ViewElement, indent = ""): string {
   return line;
 }
 
+/**
+ * Screenshot 附图的说明行：obs 是这张图所对应的观察版本；zoom 图额外说明它在整窗视图里的位置。
+ * 坐标一律是**这张图**的像素，执行器按 shot.origin/scale 换算回屏幕。
+ */
+export function screenshotLine(obs: unknown, shotData: unknown): string | undefined {
+  const shot = rec(shotData);
+  if (typeof shot.width !== "number") return undefined;
+  const region = rec(shot.region);
+  if (typeof region.x === "number") {
+    return (
+      `Screenshot attached: ${shot.width}×${String(shot.height)} px, zoomed into (x=${region.x}, y=${region.y}, ` +
+      `${String(region.w)}×${String(region.h)}) of the full-window view (${String(shot.full_width)}×${String(shot.full_height)} px), ` +
+      `obs ${String(obs)}. Click spots in this image with target {x, y, obs: ${String(obs)}} in this image's pixels — they map back automatically.`
+    );
+  }
+  return (
+    `Screenshot attached: ${String(shot.width)}×${String(shot.height)} px, obs ${String(obs)}. ` +
+    `To click a spot that has no ref, use target {x, y, obs: ${String(obs)}} in this image's pixels.`
+  );
+}
+
 export function formatRead(data: unknown): string {
   const d = rec(data);
   const w = rec(d.window) as unknown as WindowInfo;
@@ -71,13 +92,8 @@ export function formatRead(data: unknown): string {
   if (typeof d.note === "string") lines.push(`NOTE: ${d.note}`);
   for (const e of arr<ViewElement>(d.elements)) lines.push(elementLine(e, "  ".repeat(e.depth)));
   if (typeof d.truncated === "string") lines.push(`(${d.truncated})`);
-  const shot = rec(d.screenshot);
-  if (typeof shot.width === "number") {
-    lines.push(
-      `Screenshot attached: ${shot.width}×${String(shot.height)} px, obs ${String(d.obs)}. ` +
-        `To click a spot that has no ref, use target {x, y, obs: ${String(d.obs)}} in this image's pixels.`,
-    );
-  }
+  const hint = screenshotLine(d.obs, d.screenshot);
+  if (hint) lines.push(hint);
   if (typeof d.screenshot_error === "string") lines.push(`Screenshot failed: ${d.screenshot_error}`);
   return lines.join("\n");
 }
@@ -128,7 +144,19 @@ export function formatAct(data: unknown): string {
   const lines = [`Executed ${String(d.executed)} of ${String(d.of)} steps.`];
   for (const s of arr<Rec>(d.steps)) lines.push(`${String(s.step)}. ${String(s.done)}`);
   if (typeof d.stopped === "string") lines.push(`STOPPED: ${d.stopped}`);
+  if (typeof d.wait_error === "string") lines.push(`Wait stopped: ${d.wait_error}`);
+  const w = rec(d.wait);
+  if (typeof w.waited_ms === "number") {
+    lines.push(
+      w.met
+        ? `Waited: condition met after ${String(w.waited_ms)} ms.`
+        : `Waited: timed out after ${String(w.waited_ms)} ms${typeof w.note === "string" ? ` — ${w.note}` : "."}`,
+    );
+  }
   lines.push(...formatAfter(d.after));
+  const hint = screenshotLine(rec(d.after).obs, d.screenshot);
+  if (hint) lines.push(hint);
+  if (typeof d.screenshot_error === "string") lines.push(`Screenshot failed: ${d.screenshot_error}`);
   return lines.join("\n");
 }
 
@@ -140,8 +168,12 @@ export function formatWait(data: unknown): string {
   if (typeof d.window_gone === "string") lines.push(`Window ${d.window_gone} is gone.`);
   if (d.element) lines.push(`Element: ${elementLine({ ...(rec(d.element) as unknown as ViewElement), depth: 0 })}`);
   if (typeof d.foreground === "string") lines.push(`Foreground is now ${d.foreground}.`);
-  if (d.obs !== undefined) lines.push(`obs ${String(d.obs)}`);
+  if (d.obs !== undefined) lines.push(`obs ${String(d.obs)}${typeof d.focused === "string" ? ` · focused ${d.focused}` : ""}`);
   if (d.changes !== undefined) lines.push(...formatChanges(d.changes));
+  for (const e of arr<ViewElement>(d.elements)) lines.push(elementLine(e, "  ".repeat(e.depth)));
+  const hint = screenshotLine(d.obs, d.screenshot);
+  if (hint) lines.push(hint);
+  if (typeof d.screenshot_error === "string") lines.push(`Screenshot failed: ${d.screenshot_error}`);
   return lines.join("\n");
 }
 

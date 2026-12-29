@@ -24,6 +24,8 @@ import { resolveSessionProfile, type SessionProfile } from "../sessionProfile.js
 
 export interface QueryContextDeps {
   computerDenial?: () => string | undefined;
+  /** 模型按用户最新消息的原话登记电脑授权（computer_authorize）→ ExecutionPolicy.authorize。 */
+  computerGrant?: (quote: string, scope?: string[]) => { ok: boolean; message: string };
   sessionProfile?: SessionProfile;
   /** effectiveCwd（worker 已解析：cwd ?? this.cwd ?? ""）。 */
   cwd: string;
@@ -92,7 +94,7 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
   const browserMcp = browserMcpRegistration(deps.emit, deps.processEnv, deps.trusted);
   // 操作用户的电脑（读窗口控件 / 真实鼠标键盘）：注册条件=!trusted 跳过、AIDE_COMPUTER_TOOLS=off 跳过。
   // 带 emit，同浏览器走 request_id 桥回桌面进程（aide-computer）。
-  const computerMcp = computerMcpRegistration(deps.emit, deps.processEnv, deps.trusted, deps.computerDenial);
+  const computerMcp = computerMcpRegistration(deps.emit, deps.processEnv, deps.trusted, deps.computerDenial, deps.computerGrant);
   // 值守（定时看窗口 / 命令输出，有变化时自己汇报）：受信任、非自动化运行（无人值守的运行不留定时器）。
   const watchMcp = watchMcpRegistration(deps.watches, {
     trusted: deps.trusted,

@@ -25,7 +25,8 @@ pub trait Backend {
 
     /// 读窗口的控件树。`text_tail` = 文字控件取末尾多少行（`None` = 取可见部分）。
     fn snapshot(&mut self, id: &str, text_tail: Option<u32>) -> Res<RawTree>;
-    fn screenshot(&mut self, id: &str, max_side: u32) -> Res<Shot>;
+    /// 整窗截图；`region` 给了就只截屏幕坐标里的这一块并放大（最长边 `max_side`）。
+    fn screenshot(&mut self, id: &str, max_side: u32, region: Option<crate::model::Rect>) -> Res<Shot>;
 
     /// 元素是否还在、控件类型是否仍是 `role`（身份按 RuntimeId，取自该窗口最近一次读取）。
     fn element_alive(&mut self, window: &str, runtime_id: &[i32], role: &str) -> Res<bool>;

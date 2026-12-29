@@ -12,9 +12,9 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 
 use crate::keys::parse_combo;
-use crate::model::{ClickVia, MouseButton, RawElement, RawTree, ViewElement, WindowAction, WindowInfo};
+use crate::model::{ClickVia, MouseButton, RawElement, RawTree, Rect, ViewElement, WindowAction, WindowInfo};
 use crate::port::{Backend, Guard, HostHooks, Res, SharedSignals};
-use crate::protocol::{err_payload, ok_payload, Condition, Query, Request, Step, Target};
+use crate::protocol::{err_payload, ok_payload, Condition, Query, Region, Request, Step, Target};
 use crate::prune::prune;
 use crate::refs::{diff, Diff, RefTable};
 
@@ -96,21 +96,23 @@ impl<B: Backend> Engine<B> {
                 self.flash_viewing(sid);
                 self.list_windows()
             }
-            Query::Read { window_id, screenshot, text_tail, scope, watch } => {
+            Query::Read { window_id, screenshot, region, text_tail, scope, watch } => {
                 match watch {
                     Some(w) => self.show_watching(w),
                     None => self.flash_viewing(sid),
                 }
-                self.read(window_id.as_deref(), *screenshot, *text_tail, scope.as_deref())
+                self.read(window_id.as_deref(), *screenshot, *region, *text_tail, scope.as_deref())
             }
-            Query::Wait { window_id, condition, timeout_ms } => {
+            Query::Wait { window_id, condition, timeout_ms, read, screenshot, region } => {
                 self.flash_viewing(sid);
-                self.wait(sid, window_id.as_deref(), condition, *timeout_ms)
+                self.wait(sid, window_id.as_deref(), condition, *timeout_ms, *read, *screenshot, *region)
             }
             Query::Window { action, window_id, app } => {
                 self.window_op(sid, *action, window_id.as_deref(), app.as_deref())
             }
-            Query::Act { window_id, intent, steps } => self.act(sid, window_id, intent, steps),
+            Query::Act { window_id, intent, steps, wait_for, wait_timeout_ms, screenshot, region } => {
+                self.act(sid, window_id, intent, steps, wait_for.as_ref(), *wait_timeout_ms, *screenshot, *region)
+            }
         };
         match result {
             Ok(v) => ok_payload(v),
@@ -268,7 +270,14 @@ impl<B: Backend> Engine<B> {
         Ok((window, pruned.omitted, truncated))
     }
 
-    fn read(&mut self, window_id: Option<&str>, screenshot: bool, text_tail: Option<u32>, scope: Option<&str>) -> Res<Value> {
+    fn read(
+        &mut self,
+        window_id: Option<&str>,
+        screenshot: bool,
+        region: Option<Region>,
+        text_tail: Option<u32>,
+        scope: Option<&str>,
+    ) -> Res<Value> {
         let id = self.resolve_window(window_id)?;
         let state = self.windows.entry(id.clone()).or_default();
         state.scope = match scope {
@@ -310,25 +319,47 @@ impl<B: Backend> Engine<B> {
         }
         if screenshot {
             let obs = state.obs;
-            match self.backend.screenshot(&id, SCREENSHOT_MAX_SIDE) {
-                Ok(shot) => {
-                    let state = self.windows.get_mut(&id).expect("observed");
-                    state.shot = Some(ShotMeta {
-                        obs,
-                        scale: shot.scale,
-                        origin: shot.origin,
-                        size: (window.bounds.w, window.bounds.h),
-                    });
-                    out["screenshot"] = json!({
-                        "png_base64": base64::engine::general_purpose::STANDARD.encode(&shot.png),
-                        "width": shot.width,
-                        "height": shot.height,
-                    });
-                }
+            match self.capture_shot(&id, &window.bounds, obs, region) {
+                Ok(shot) => out["screenshot"] = shot,
                 Err(e) => out["screenshot_error"] = json!(e),
             }
         }
         Ok(out)
+    }
+
+    /// 截一张图并把它的坐标换算记到该窗口上（供后续 `{x, y, obs}` 目标使用）。
+    ///
+    /// `region` 是**整窗截图**（最长边 1280）像素坐标系里的矩形；这里换算成屏幕坐标去截，
+    /// 返回的图仍是同一次 `obs` 的观察，所以图里的坐标可直接用来点。
+    fn capture_shot(&mut self, id: &str, bounds: &Rect, obs: u64, region: Option<Region>) -> Res<Value> {
+        let full_scale = (SCREENSHOT_MAX_SIDE as f64 / bounds.w.max(bounds.h).max(1) as f64).min(1.0);
+        let full_w = (bounds.w as f64 * full_scale).round().max(1.0) as i32;
+        let full_h = (bounds.h as f64 * full_scale).round().max(1.0) as i32;
+        let mapped = match region {
+            Some(r) => Some(map_region(r, bounds, full_scale, full_w, full_h)?),
+            None => None,
+        };
+        let screen = mapped.as_ref().map(|m| m.screen);
+        let shot = self.backend.screenshot(id, SCREENSHOT_MAX_SIDE, screen)?;
+        if let Some(s) = self.windows.get_mut(id) {
+            s.shot = Some(ShotMeta {
+                obs,
+                scale: shot.scale,
+                origin: shot.origin,
+                size: (bounds.w, bounds.h),
+            });
+        }
+        let mut v = json!({
+            "png_base64": base64::engine::general_purpose::STANDARD.encode(&shot.png),
+            "width": shot.width,
+            "height": shot.height,
+            "full_width": full_w,
+            "full_height": full_h,
+        });
+        if let Some(m) = mapped {
+            v["region"] = json!({ "x": m.view.x, "y": m.view.y, "w": m.view.w, "h": m.view.h });
+        }
+        Ok(v)
     }
 
     fn focused_ref(&mut self, id: &str) -> Option<String> {
@@ -382,7 +413,18 @@ impl<B: Backend> Engine<B> {
 
     // ---------------------------------------------------------------- 动作
 
-    fn act(&mut self, sid: &str, window_id: &str, intent: &str, steps: &[Step]) -> Res<Value> {
+    #[allow(clippy::too_many_arguments)]
+    fn act(
+        &mut self,
+        sid: &str,
+        window_id: &str,
+        intent: &str,
+        steps: &[Step],
+        wait_for: Option<&Condition>,
+        wait_timeout_ms: Option<u64>,
+        screenshot: bool,
+        region: Option<Region>,
+    ) -> Res<Value> {
         self.acquire(sid)?;
         let info = self.backend.window(window_id)?;
         if !info.accessible {
@@ -430,7 +472,19 @@ impl<B: Backend> Engine<B> {
         if !done.is_empty() {
             std::thread::sleep(SETTLE);
         }
+        // 动作 + 等界面稳定 / 出现，一步到位：省掉 act → wait → read 的三轮往返
+        let mut wait_result = None;
+        let mut wait_error = None;
+        if halt.is_none() {
+            if let Some(cond) = wait_for {
+                match self.wait(sid, Some(window_id), cond, wait_timeout_ms, false, false, None) {
+                    Ok(v) => wait_result = Some(v),
+                    Err(e) => wait_error = Some(e),
+                }
+            }
+        }
         let report = self.after_report(window_id, &baseline, &windows_before);
+        let obs = report.get("obs").and_then(Value::as_u64).unwrap_or(0);
         let mut out = json!({
             "executed": done.len(),
             "of": steps.len(),
@@ -441,6 +495,21 @@ impl<B: Backend> Engine<B> {
             out["stopped"] = json!(match h {
                 Halt::Failed(m) | Halt::Interrupted(m) => m,
             });
+        }
+        if let Some(w) = wait_result {
+            out["wait"] = w;
+        }
+        if let Some(e) = wait_error {
+            out["wait_error"] = json!(e);
+        }
+        if screenshot {
+            match self.backend.window(window_id) {
+                Ok(info) => match self.capture_shot(window_id, &info.bounds, obs, region) {
+                    Ok(shot) => out["screenshot"] = shot,
+                    Err(e) => out["screenshot_error"] = json!(e),
+                },
+                Err(e) => out["screenshot_error"] = json!(e),
+            }
         }
         Ok(out)
     }
@@ -660,7 +729,17 @@ impl<B: Backend> Engine<B> {
 
     // ---------------------------------------------------------------- 等待
 
-    fn wait(&mut self, sid: &str, window_id: Option<&str>, cond: &Condition, timeout_ms: Option<u64>) -> Res<Value> {
+    #[allow(clippy::too_many_arguments)]
+    fn wait(
+        &mut self,
+        sid: &str,
+        window_id: Option<&str>,
+        cond: &Condition,
+        timeout_ms: Option<u64>,
+        read: bool,
+        screenshot: bool,
+        region: Option<Region>,
+    ) -> Res<Value> {
         let timeout = timeout_ms.map(Duration::from_millis).unwrap_or(WAIT_DEFAULT).min(WAIT_MAX);
         let start = Instant::now();
         let needs_window = !matches!(cond, Condition::WindowAppears { .. } | Condition::FocusChanges);
@@ -750,7 +829,7 @@ impl<B: Backend> Engine<B> {
             if let Some(mut v) = met {
                 v["waited_ms"] = json!(start.elapsed().as_millis() as u64);
                 v["met"] = json!(true);
-                return Ok(v);
+                return self.finish_wait(v, window.as_deref(), read, screenshot, region);
             }
             if start.elapsed() >= timeout {
                 let mut v = json!({ "met": false, "waited_ms": start.elapsed().as_millis() as u64,
@@ -762,11 +841,85 @@ impl<B: Backend> Engine<B> {
                         v["changes"] = json!(d);
                     }
                 }
-                return Ok(v);
+                return self.finish_wait(v, window.as_deref(), read, screenshot, region);
             }
             std::thread::sleep(WAIT_POLL);
         }
     }
+
+    /// 等待返回前顺手带上当前控件树 / 截图（省掉 wait 之后再调一次 computer_read）。
+    fn finish_wait(
+        &mut self,
+        mut v: Value,
+        window: Option<&str>,
+        read: bool,
+        screenshot: bool,
+        region: Option<Region>,
+    ) -> Res<Value> {
+        let Some(w) = window else {
+            if read || screenshot {
+                v["screenshot_error"] = json!("`read` and `screenshot` on a wait need a window — pass window_id.");
+            }
+            return Ok(v);
+        };
+        if read || screenshot {
+            // 取一次最新视图：obs / 控件树 / 截图三者必须对得上
+            let _ = self.observe(w, None);
+        }
+        let obs = self.windows.get(w).map(|s| s.obs).unwrap_or(0);
+        if read {
+            if let Some(state) = self.windows.get(w) {
+                v["obs"] = json!(state.obs);
+                v["elements"] = json!(state.view);
+            }
+            if let Some(f) = self.focused_ref(w) {
+                v["focused"] = json!(f);
+            }
+        }
+        if screenshot {
+            match self.backend.window(w) {
+                Ok(info) => match self.capture_shot(w, &info.bounds, obs, region) {
+                    Ok(shot) => v["screenshot"] = shot,
+                    Err(e) => v["screenshot_error"] = json!(e),
+                },
+                Err(e) => v["screenshot_error"] = json!(e),
+            }
+        }
+        Ok(v)
+    }
+}
+
+struct MappedRegion {
+    /// 屏幕物理像素（交给适配器截的那一块）。
+    screen: Rect,
+    /// 整窗截图（最长边 1280）像素坐标里夹紧后的区域（回给 agent 确认）。
+    view: Rect,
+}
+
+/// `region`：整窗截图像素 → 屏幕物理像素。超出整窗截图范围的部分夹掉；完全在外则报错并说明整窗尺寸。
+fn map_region(r: Region, bounds: &Rect, full_scale: f64, full_w: i32, full_h: i32) -> Res<MappedRegion> {
+    if ![r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) || r.w <= 0.0 || r.h <= 0.0 {
+        return Err("`region` must have finite x, y and a positive w and h".into());
+    }
+    let x0 = r.x.floor().clamp(0.0, full_w as f64);
+    let y0 = r.y.floor().clamp(0.0, full_h as f64);
+    let x1 = (r.x + r.w).ceil().clamp(0.0, full_w as f64);
+    let y1 = (r.y + r.h).ceil().clamp(0.0, full_h as f64);
+    if x1 <= x0 || y1 <= y0 {
+        return Err(format!(
+            "region ({}, {}, {}×{}) is outside the window's screenshot area ({full_w}×{full_h} px). \
+             Take a full screenshot (screenshot: true without region) to see its pixels.",
+            r.x, r.y, r.w, r.h
+        ));
+    }
+    let sx = bounds.x + (x0 / full_scale).floor() as i32;
+    let sy = bounds.y + (y0 / full_scale).floor() as i32;
+    let ex = bounds.x + ((x1 / full_scale).ceil() as i32).min(bounds.w).max(0);
+    let ey = bounds.y + ((y1 / full_scale).ceil() as i32).min(bounds.h).max(0);
+    Ok(MappedRegion {
+        screen: Rect { x: sx, y: sy, w: (ex - sx).max(1), h: (ey - sy).max(1) },
+        view: Rect { x: x0 as i32, y: y0 as i32, w: (x1 - x0) as i32, h: (y1 - y0) as i32 },
+    })
 }
 
 /// 先序列表里以 `rid` 为根的子树（含根）。

@@ -78,8 +78,8 @@ impl Backend for WinBackend {
         Ok(RawTree { window, elements, truncated })
     }
 
-    fn screenshot(&mut self, id: &str, max_side: u32) -> Res<Shot> {
-        capture::window(win::hwnd_of(id)?, max_side)
+    fn screenshot(&mut self, id: &str, max_side: u32, region: Option<crate::model::Rect>) -> Res<Shot> {
+        capture::window(win::hwnd_of(id)?, max_side, region)
     }
 
     fn element_alive(&mut self, window: &str, runtime_id: &[i32], role: &str) -> Res<bool> {

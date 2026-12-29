@@ -102,8 +102,12 @@ impl Backend for Fake {
         }
         Ok(RawTree { window, elements, truncated: false })
     }
-    fn screenshot(&mut self, _id: &str, _max: u32) -> Res<Shot> {
-        Ok(Shot { png: vec![1, 2, 3], width: 400, height: 300, scale: 0.5, origin: (100, 50) })
+    fn screenshot(&mut self, _id: &str, max: u32, region: Option<Rect>) -> Res<Shot> {
+        self.0.borrow_mut().calls.push(format!("shot max={max} region={region:?}"));
+        Ok(match region {
+            Some(r) => Shot { png: vec![1, 2, 3], width: r.w as u32 * 4, height: r.h as u32 * 4, scale: 4.0, origin: (r.x, r.y) },
+            None => Shot { png: vec![1, 2, 3], width: 400, height: 300, scale: 0.5, origin: (100, 50) },
+        })
     }
     fn element_alive(&mut self, _w: &str, _rid: &[i32], _role: &str) -> Res<bool> {
         Ok(self.0.borrow().alive)
@@ -308,6 +312,100 @@ fn coordinates_need_the_latest_screenshot() {
     let stale = call(&mut r, "s1", json!({"op": "act", "window_id": "0x1", "intent": "click",
         "steps": [{"do": "click", "target": {"x": 20, "y": 40, "obs": obs}}]}));
     assert!(stale["data"]["stopped"].as_str().unwrap().contains("obs"));
+}
+
+#[test]
+fn region_screenshot_zooms_and_maps_coordinates_back() {
+    let mut r = rig();
+    // 窗口 800×600，整窗截图像素 = 屏幕像素（最长边没超 1280）。取 (100,50,200×100) 放大。
+    let read = call(&mut r, "s1", json!({"op": "read", "window_id": "0x1", "screenshot": true,
+        "region": {"x": 100, "y": 50, "w": 200, "h": 100}}));
+    assert_eq!(read["ok"], true, "{read}");
+    assert!(r.desk.borrow().calls.contains(&"shot max=1280 region=Some(Rect { x: 100, y: 50, w: 200, h: 100 })".to_string()));
+    let shot = &read["data"]["screenshot"];
+    assert_eq!(shot["width"], 800);
+    assert_eq!(shot["height"], 400);
+    assert_eq!(shot["full_width"], 800);
+    assert_eq!(shot["full_height"], 600);
+    assert_eq!(shot["region"], json!({"x": 100, "y": 50, "w": 200, "h": 100}));
+    // 放大图里的 (40,20)（scale 4、origin 100,50）→ 屏幕 (110,55)
+    let obs = read["data"]["obs"].as_u64().unwrap();
+    let act = call(&mut r, "s1", json!({"op": "act", "window_id": "0x1", "intent": "click",
+        "steps": [{"do": "click", "target": {"x": 40, "y": 20, "obs": obs}}]}));
+    assert_eq!(act["data"]["executed"], 1, "{act}");
+    assert!(r.desk.borrow().calls.contains(&"mouse 110,55 x1".to_string()));
+}
+
+#[test]
+fn region_outside_the_window_explains_the_screenshot_size() {
+    let mut r = rig();
+    let read = call(&mut r, "s1", json!({"op": "read", "window_id": "0x1", "screenshot": true,
+        "region": {"x": 900, "y": 10, "w": 100, "h": 100}}));
+    assert_eq!(read["ok"], true, "{read}");
+    let err = read["data"]["screenshot_error"].as_str().unwrap();
+    assert!(err.contains("outside") && err.contains("800×600"), "{err}");
+}
+
+#[test]
+fn act_can_return_a_screenshot_that_the_next_click_uses() {
+    let mut r = rig();
+    call(&mut r, "s1", json!({"op": "read", "window_id": "0x1"}));
+    let act = call(&mut r, "s1", json!({"op": "act", "window_id": "0x1", "intent": "press enter",
+        "steps": [{"do": "press", "keys": "enter"}], "screenshot": true}));
+    assert_eq!(act["ok"], true, "{act}");
+    let shot = &act["data"]["screenshot"];
+    assert_eq!(shot["width"], 400, "{act}");
+    let obs = act["data"]["after"]["obs"].as_u64().unwrap();
+    // 动作回报里的截图就是这个 obs 的观察：里面的坐标直接可用于下一次动作
+    let next = call(&mut r, "s1", json!({"op": "act", "window_id": "0x1", "intent": "click",
+        "steps": [{"do": "click", "target": {"x": 20, "y": 40, "obs": obs}}]}));
+    assert_eq!(next["data"]["executed"], 1, "{next}");
+    assert!(r.desk.borrow().calls.contains(&"mouse 140,130 x1".to_string()));
+}
+
+#[test]
+fn act_with_wait_for_waits_before_reporting() {
+    let mut r = rig();
+    call(&mut r, "s1", json!({"op": "read", "window_id": "0x1"}));
+    let mut n = 0;
+    r.desk.borrow_mut().on_snapshot = Some(Box::new(move |els: &mut Vec<RawElement>| {
+        n += 1;
+        if n <= 2 {
+            els.push(el(200 + n, "Text", "加载完成"));
+        }
+    }));
+    let act = call(&mut r, "s1", json!({"op": "act", "window_id": "0x1", "intent": "nav",
+        "steps": [{"do": "press", "keys": "enter"}],
+        "wait_for": {"kind": "text_contains", "text": "加载完成"}, "wait_timeout_ms": 3000}));
+    assert_eq!(act["ok"], true, "{act}");
+    assert_eq!(act["data"]["wait"]["met"], true, "{act}");
+    assert!(act["data"]["wait"]["element"]["name"].as_str().unwrap().contains("加载完成"));
+    // 回报反映等待之后的界面
+    assert!(act["data"]["after"]["changes"]["added"].as_array().unwrap().iter().any(|e| e["name"] == "加载完成"));
+}
+
+#[test]
+fn wait_can_bring_back_the_view_and_a_screenshot_in_one_call() {
+    let mut r = rig();
+    let mut n = 0;
+    r.desk.borrow_mut().on_snapshot = Some(Box::new(move |els: &mut Vec<RawElement>| {
+        n += 1;
+        if n == 1 {
+            els.push(el(201, "Text", "结果出来了"));
+        }
+    }));
+    let w = call(&mut r, "s1", json!({"op": "wait", "window_id": "0x1",
+        "condition": {"kind": "text_contains", "text": "结果出来了"}, "timeout_ms": 3000,
+        "read": true, "screenshot": true}));
+    assert_eq!(w["ok"], true, "{w}");
+    assert_eq!(w["data"]["met"], true);
+    assert!(w["data"]["elements"].as_array().unwrap().iter().any(|e| e["name"] == "结果出来了"), "{w}");
+    assert_eq!(w["data"]["screenshot"]["width"], 400);
+    // 等到的这份截图 / obs 可直接用于下一步坐标点击
+    let obs = w["data"]["obs"].as_u64().unwrap();
+    let next = call(&mut r, "s1", json!({"op": "act", "window_id": "0x1", "intent": "click",
+        "steps": [{"do": "click", "target": {"x": 20, "y": 40, "obs": obs}}]}));
+    assert_eq!(next["data"]["executed"], 1, "{next}");
 }
 
 #[test]

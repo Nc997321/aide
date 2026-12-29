@@ -34,6 +34,8 @@ pub enum Query {
     Read {
         window_id: Option<String>,
         screenshot: bool,
+        /// 只截取整窗截图里的这一块并放大（坐标是整窗截图的像素）。
+        region: Option<Region>,
         text_tail: Option<u32>,
         /// 只读这个元素（ref）下面的部分；之后对该窗口的内部读取（动作回报、按名字找、等待）沿用，
         /// 直到一次不带 scope 的读取。
@@ -45,11 +47,21 @@ pub enum Query {
         window_id: String,
         intent: String,
         steps: Vec<Step>,
+        /// 动作做完后等界面达到这个条件（同 computer_wait），再做回报 / 截图。
+        wait_for: Option<Condition>,
+        wait_timeout_ms: Option<u64>,
+        /// 动作做完顺手截一张图（可带 region），省得为了看一眼再单独调一次 computer_read。
+        screenshot: bool,
+        region: Option<Region>,
     },
     Wait {
         window_id: Option<String>,
         condition: Condition,
         timeout_ms: Option<u64>,
+        /// 等到了顺手把当前控件树 / 截图带回去，省掉 wait 之后再调一次 read。
+        read: bool,
+        screenshot: bool,
+        region: Option<Region>,
     },
     /// 是本桥事件但载荷不对：回错误，不静默（协议不匹配越早越响越好）。
     Malformed(String),
@@ -74,6 +86,15 @@ pub struct WatchHint {
     pub label: String,
     /// 值守间隔：提示条在最后一次读取后再留这么久（加余量）才消失。
     pub every_ms: u64,
+}
+
+/// 整窗截图（最长边 1280）像素坐标系里的一块矩形：放大看小字 / 某个局部。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Region {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -203,13 +224,18 @@ fn parse_query_inner(event: &Value) -> Result<Query, String> {
             }
             Ok(Query::Window { action, window_id, app })
         }
-        "read" => Ok(Query::Read {
-            window_id: opt_str("window_id"),
-            screenshot: event.get("screenshot").and_then(Value::as_bool).unwrap_or(false),
-            text_tail: event.get("text_tail").and_then(Value::as_u64).map(|n| n.min(2000) as u32),
-            scope: opt_str("scope"),
-            watch: event.get("watch").and_then(|w| serde_json::from_value(w.clone()).ok()),
-        }),
+        "read" => {
+            let screenshot = event.get("screenshot").and_then(Value::as_bool).unwrap_or(false);
+            let region = parse_region(event, screenshot)?;
+            Ok(Query::Read {
+                window_id: opt_str("window_id"),
+                screenshot,
+                region,
+                text_tail: event.get("text_tail").and_then(Value::as_u64).map(|n| n.min(2000) as u32),
+                scope: opt_str("scope"),
+                watch: event.get("watch").and_then(|w| serde_json::from_value(w.clone()).ok()),
+            })
+        }
         "act" => {
             let window_id = opt_str("window_id").ok_or("act requires `window_id`")?;
             let intent = opt_str("intent").unwrap_or_default();
@@ -225,15 +251,58 @@ fn parse_query_inner(event: &Value) -> Result<Query, String> {
                     "act takes at most {MAX_STEPS} steps — split the work and look at the result in between"
                 ));
             }
-            Ok(Query::Act { window_id, intent, steps })
+            let screenshot = event.get("screenshot").and_then(Value::as_bool).unwrap_or(false);
+            let region = parse_region(event, screenshot)?;
+            let wait_for = parse_wait_condition(event)?;
+            Ok(Query::Act {
+                window_id,
+                intent,
+                steps,
+                wait_for,
+                wait_timeout_ms: event.get("wait_timeout_ms").and_then(Value::as_u64),
+                screenshot,
+                region,
+            })
         }
-        "wait" => Ok(Query::Wait {
-            window_id: opt_str("window_id"),
-            condition: field(event, "condition")?,
-            timeout_ms: event.get("timeout_ms").and_then(Value::as_u64),
-        }),
+        "wait" => {
+            let screenshot = event.get("screenshot").and_then(Value::as_bool).unwrap_or(false);
+            let region = parse_region(event, screenshot)?;
+            Ok(Query::Wait {
+                window_id: opt_str("window_id"),
+                condition: field(event, "condition")?,
+                timeout_ms: event.get("timeout_ms").and_then(Value::as_u64),
+                read: event.get("read").and_then(Value::as_bool).unwrap_or(false),
+                screenshot,
+                region,
+            })
+        }
         other => Err(format!("unknown op: {other}")),
     }
+}
+
+/// `act.wait_for`：可选的等待条件（与 computer_wait 的 condition 同形）。
+fn parse_wait_condition(event: &Value) -> Result<Option<Condition>, String> {
+    let Some(v) = event.get("wait_for") else { return Ok(None) };
+    if let Some(kind) = v.as_str() {
+        return Err(format!("`wait_for` must be an object, e.g. {{\"kind\": \"{kind}\"}}"));
+    }
+    serde_json::from_value(v.clone())
+        .map(Some)
+        .map_err(|e| format!("invalid `wait_for`: {e}"))
+}
+
+/// `region` 只在要截图时才有意义：形状错了或没带 screenshot 就直说，别静默忽略。
+fn parse_region(event: &Value, screenshot: bool) -> Result<Option<Region>, String> {
+    let Some(v) = event.get("region") else { return Ok(None) };
+    if !screenshot {
+        return Err("`region` needs `screenshot: true` — it selects the part of the screenshot to return".into());
+    }
+    let r: Region = serde_json::from_value(v.clone())
+        .map_err(|e| format!("invalid `region`: {e} (expected {{\"x\", \"y\", \"w\", \"h\"}} in full-window screenshot pixels)"))?;
+    if !(r.x.is_finite() && r.y.is_finite() && r.w.is_finite() && r.h.is_finite()) || r.w <= 0.0 || r.h <= 0.0 {
+        return Err("`region` must have finite x, y and a positive w and h".into());
+    }
+    Ok(Some(r))
 }
 
 fn field<T: for<'de> Deserialize<'de>>(event: &Value, key: &str) -> Result<T, String> {
@@ -305,14 +374,44 @@ mod tests {
     }
 
     #[test]
-    fn act_requires_intent_and_bounded_steps() {
-        let base = json!({"type": "computer_query", "request_id": "r", "op": "act", "window_id": "0x1",
+    fn act_requires_intent_and_bounded_steps() {        let base = json!({"type": "computer_query", "request_id": "r", "op": "act", "window_id": "0x1",
             "steps": [{"do": "press", "keys": "enter"}]});
         assert!(matches!(q(base.clone()), Query::Malformed(m) if m.contains("intent")));
         let mut many = base.clone();
         many["intent"] = json!("x");
         many["steps"] = json!(vec![json!({"do": "press", "keys": "a"}); MAX_STEPS + 1]);
         assert!(matches!(q(many), Query::Malformed(m) if m.contains("at most")));
+    }
+
+    #[test]
+    fn screenshot_region_is_parsed_and_requires_screenshot() {
+        let v = json!({
+            "type": "computer_query", "request_id": "r", "op": "read", "window_id": "0x1",
+            "screenshot": true, "region": {"x": 10, "y": 20, "w": 30, "h": 40}
+        });
+        assert!(matches!(q(v), Query::Read { region: Some(Region { x, y, w, h }), .. }
+            if x == 10.0 && y == 20.0 && w == 30.0 && h == 40.0));
+        let v = json!({"type": "computer_query", "request_id": "r", "op": "read", "window_id": "0x1",
+            "region": {"x": 1, "y": 1, "w": 2, "h": 2}});
+        assert!(matches!(q(v), Query::Malformed(m) if m.contains("screenshot")));
+        let v = json!({"type": "computer_query", "request_id": "r", "op": "act", "window_id": "0x1",
+            "intent": "x", "steps": [{"do": "press", "keys": "enter"}],
+            "screenshot": true, "region": {"x": 0, "y": 0, "w": 100, "h": 50}});
+        assert!(matches!(q(v), Query::Act { screenshot: true, region: Some(_), .. }));
+        let v = json!({"type": "computer_query", "request_id": "r", "op": "act", "window_id": "0x1",
+            "intent": "x", "steps": [{"do": "press", "keys": "enter"}],
+            "wait_for": {"kind": "text_stable", "quiet_ms": 800}, "wait_timeout_ms": 5000});
+        assert!(matches!(q(v), Query::Act { wait_for: Some(Condition::TextStable { quiet_ms: Some(800) }), wait_timeout_ms: Some(5000), .. }));
+        let v = json!({"type": "computer_query", "request_id": "r", "op": "act", "window_id": "0x1",
+            "intent": "x", "steps": [{"do": "press", "keys": "enter"}], "wait_for": "text_stable"});
+        assert!(matches!(q(v), Query::Malformed(m) if m.contains("wait_for")));
+        let v = json!({"type": "computer_query", "request_id": "r", "op": "wait", "window_id": "0x1",
+            "condition": {"kind": "text_stable"}, "read": true, "screenshot": true,
+            "region": {"x": 1, "y": 2, "w": 30, "h": 40}});
+        assert!(matches!(q(v), Query::Wait { read: true, screenshot: true, region: Some(_), .. }));
+        let v = json!({"type": "computer_query", "request_id": "r", "op": "read", "window_id": "0x1",
+            "screenshot": true, "region": {"x": 0, "y": 0, "w": 0, "h": 50}});
+        assert!(matches!(q(v), Query::Malformed(m) if m.contains("positive")));
     }
 
     #[test]

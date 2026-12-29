@@ -8,12 +8,45 @@ import type { ChatEvent } from "../../engine/types.js";
  *
  * 设计：docs/superpowers/specs/2026-10-19-computer-use-design.md
  */
+/** A rectangle in the pixels of a full-window screenshot (longest side 1280): zoom in on small text. */
+export interface ScreenshotRegion {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export type ComputerCall =
   | { op: "windows" }
   | { op: "window"; action: string; window_id?: string; app?: string }
-  | { op: "read"; window_id?: string; screenshot?: boolean; text_tail?: number; scope?: string; watch?: { label: string; every_ms: number } }
-  | { op: "act"; window_id: string; intent: string; steps: unknown[] }
-  | { op: "wait"; window_id?: string; condition: unknown; timeout_ms?: number };
+  | {
+      op: "read";
+      window_id?: string;
+      screenshot?: boolean;
+      region?: ScreenshotRegion;
+      text_tail?: number;
+      scope?: string;
+      watch?: { label: string; every_ms: number };
+    }
+  | {
+      op: "act";
+      window_id: string;
+      intent: string;
+      steps: unknown[];
+      wait_for?: unknown;
+      wait_timeout_ms?: number;
+      screenshot?: boolean;
+      region?: ScreenshotRegion;
+    }
+  | {
+      op: "wait";
+      window_id?: string;
+      condition: unknown;
+      timeout_ms?: number;
+      read?: boolean;
+      screenshot?: boolean;
+      region?: ScreenshotRegion;
+    };
 
 export interface ComputerResponse {
   ok: boolean;

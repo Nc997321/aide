@@ -16,6 +16,7 @@ const cfg = (over: Partial<AutomationConfig> = {}): AutomationConfig => ({
   mcpAllowlist: ["aide-lsp"],
   taskDir: "C:\\Users\\h\\.aide\\automations\\aut_x",
   sessionDir: "",
+  fork: false,
   ...over,
 });
 
