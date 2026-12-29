@@ -8,7 +8,7 @@ import { useAutomation, scheduleText, shortTime } from "../../composables/useAut
 import { useTabOpeners } from "../../composables/useTabOpeners";
 import { usePaneLayout } from "../../composables/usePaneLayout";
 import { useContextMenu } from "../../composables/useContextMenu";
-import { automationSectionMenuItems } from "../../menus/contextMenus";
+import { automationSectionMenuItems, automationTaskMenuItems } from "../../menus/contextMenus";
 import SidebarSectionHead from "../SidebarSectionHead.vue";
 import type { AutomationTask } from "../../api/automation";
 
@@ -25,6 +25,12 @@ const collapsed = defineModel<boolean>("collapsed", { default: false });
 /** 导航行 ⋯：新建任务入口（与右键体系同一个 useContextMenu）。 */
 function onSectionMenu(e: MouseEvent) {
   show(e.clientX, e.clientY, automationSectionMenuItems(() => { openers.openView("automation"); auto.openEditor(null); }));
+}
+
+/** 任务节点右键：Aide 自己的任务菜单（不是 WebView2 默认菜单）。 */
+function onTaskMenu(e: MouseEvent, t: AutomationTask) {
+  e.preventDefault();
+  show(e.clientX, e.clientY, automationTaskMenuItems(t));
 }
 
 /** 节点第二行的状态摘要 */
@@ -72,6 +78,7 @@ function metaText(t: AutomationTask): string {
         class="task-node"
         :class="{ on: auto.state.selectedTaskId === t.id && viewActive }"
         @click="openers.openView('automation'); auto.selectTask(t.id)"
+        @contextmenu="onTaskMenu($event, t)"
       >
         <div class="r1">
           <span class="nm">{{ t.name }}<span v-if="!t.enabled" class="off">停</span></span>

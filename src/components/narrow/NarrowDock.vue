@@ -8,10 +8,18 @@ import { nextTick, ref, watch } from "vue";
 import { useNarrowTabs, narrowTabTitle } from "../../composables/useNarrowTabs";
 import type { NarrowTabItem } from "../../composables/paneLayout/narrow";
 import type { NarrowTabKind as Kind } from "../../composables/paneLayout/catalog";
+import { useContextMenu } from "../../composables/useContextMenu";
+import { narrowTabMenuItems } from "../../menus/contextMenus";
 import NarrowTabContent from "./NarrowTabContent.vue";
 
 const narrow = useNarrowTabs();
+const { show: showContextMenu } = useContextMenu();
 const stripEl = ref<HTMLElement | null>(null);
+
+function onContextMenu(e: MouseEvent, tab: NarrowTabItem) {
+  e.preventDefault();
+  showContextMenu(e.clientX, e.clientY, narrowTabMenuItems(tab.id));
+}
 
 function titleOf(tab: NarrowTabItem): string {
   return narrowTabTitle(tab);
@@ -64,6 +72,7 @@ function iconFor(kind: Kind): string {
         :aria-selected="tab.id === narrow.activeId.value"
         @click="narrow.activateNarrow(tab.id)"
         @auxclick="onAuxClick($event, tab)"
+        @contextmenu="onContextMenu($event, tab)"
       >
         <span class="narrow-tab__ico" aria-hidden="true">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" v-html="iconFor(tab.kind)" />

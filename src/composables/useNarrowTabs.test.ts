@@ -59,6 +59,24 @@ describe("useNarrowTabs 窄标签列", () => {
     expect(n.hasTabs.value).toBe(false);
   });
 
+  it("关闭其他只留指定标签并激活；关闭全部清空、列收起", () => {
+    const n = useNarrowTabs();
+    const a = n.openNarrow("files", { type: "workspace", wsKey: "k-a", wsPath: "C:/aide", wsLabel: "aide" });
+    const b = n.openNarrow("git", { type: "workspace", wsKey: "k-a", wsPath: "C:/aide", wsLabel: "aide" });
+    const c = n.openNarrow("git", { type: "workspace", wsKey: "k-b", wsPath: "C:/kb", wsLabel: "knowledge-server" });
+    n.closeOtherNarrow(a);
+    expect(n.tabs.value.map((t) => t.id)).toEqual([a]);
+    expect(n.activeId.value).toBe(a);
+    n.closeOtherNarrow("missing");
+    expect(n.tabs.value.map((t) => t.id)).toEqual([a]);
+    n.openNarrow("files", { type: "workspace", wsKey: "k-b", wsPath: "C:/kb", wsLabel: "knowledge-server" });
+    n.closeAllNarrow();
+    expect(n.tabs.value).toHaveLength(0);
+    expect(n.activeId.value).toBeNull();
+    expect(n.hasTabs.value).toBe(false);
+    expect(b).not.toBe(c);
+  });
+
   it("快照进出：保存归属与激活项，恢复时按归属重建", () => {
     const n = useNarrowTabs();
     n.openNarrow("files", { type: "workspace", wsKey: "k-a", wsPath: "C:/aide", wsLabel: "aide" });

@@ -3,6 +3,10 @@ import { useModal } from "../composables/useModal";
 import { useFileViewer } from "../composables/useFileViewer";
 import { useFileClipboard } from "../composables/useFileClipboard";
 import { usePaneLayout } from "../composables/usePaneLayout";
+import { useNarrowTabs } from "../composables/useNarrowTabs";
+import { useAutomation } from "../composables/useAutomation";
+import { useTabOpeners } from "../composables/useTabOpeners";
+import type { AutomationTask } from "../api/automation";
 import { useMentionInserter } from "../composables/useMentionInserter";
 import { api } from "../api";
 import { forgetSubsession, useSubsessions } from "../composables/useSubsessions";
@@ -335,6 +339,59 @@ export function automationSectionMenuItems(onNewTask: () => void): MenuItem[] {
   return [{ label: "新建自动化任务", icon: "automation", action: onNewTask }];
 }
 
+/** 自动化任务节点右键：与详情页头部操作对齐（立即运行 / 启停 / 编辑 / 删除）。
+ *  详情页的「查看手册 / 重新提炼」依赖 playbook 状态、低频，留在详情里不进菜单。 */
+export function automationTaskMenuItems(task: AutomationTask): MenuItem[] {
+  const auto = useAutomation();
+  const openers = useTabOpeners();
+  return [
+    {
+      label: "立即运行",
+      icon: "play",
+      disabled: task.lastRunStatus === "running",
+      action: async () => {
+        const err = await auto.runNow(task.id);
+        if (err) await modal.notice("立即运行失败", err);
+      },
+    },
+    {
+      label: task.enabled ? "停用" : "启用",
+      icon: "reset",
+      action: async () => {
+        try {
+          await auto.toggleEnabled(task);
+        } catch (e) {
+          await modal.notice(task.enabled ? "停用失败" : "启用失败", String(e));
+        }
+      },
+    },
+    {
+      label: "编辑",
+      icon: "edit",
+      action: () => {
+        openers.openView("automation");
+        auto.openEditor(task.id);
+      },
+    },
+    sep(),
+    {
+      label: "删除",
+      icon: "trash",
+      danger: true,
+      action: async () => {
+        const ok = await modal.confirm(
+          "删除自动化任务",
+          `确定删除「${task.name}」？任务的运行历史与手册将一并删除。`,
+          "删除",
+          true,
+        );
+        if (!ok) return;
+        await auto.deleteTask(task.id);
+      },
+    },
+  ];
+}
+
 /** 「插件」导航行 ⋯：打开市场面板 + 刷新全部市场源。 */
 export function marketplaceSectionMenuItems(
   onOpen: () => void,
@@ -487,6 +544,19 @@ export function paneTabMenuItems(groupId: string, tabId: string): MenuItem[] {
     sep(),
     { label: "关闭", icon: "close", action: () => { void pane.closeTab(groupId, tabId); } },
     { label: "关闭其他", icon: "close-others", action: () => { void pane.closeOtherTabs(groupId, tabId); } },
+  ];
+}
+
+// ── 窄标签右键（右侧窄标签列，平铺无分屏）：关闭 / 关闭其他 / 关闭全部 ──
+
+export function narrowTabMenuItems(tabId: string): MenuItem[] {
+  const narrow = useNarrowTabs();
+  const hasOthers = narrow.tabs.value.some((t) => t.id !== tabId);
+  return [
+    { label: "关闭", icon: "close", action: () => narrow.closeNarrow(tabId) },
+    { label: "关闭其他", icon: "close-others", disabled: !hasOthers, action: () => narrow.closeOtherNarrow(tabId) },
+    sep(),
+    { label: "关闭全部", icon: "close", action: () => narrow.closeAllNarrow() },
   ];
 }
 

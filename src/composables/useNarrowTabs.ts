@@ -68,6 +68,19 @@ function closeNarrow(id: string) {
   }
 }
 
+/** 关闭除指定标签外的所有窄标签，并把指定标签设为激活。 */
+function closeOtherNarrow(id: string) {
+  if (!state.tabs.some((t) => t.id === id)) return;
+  state.tabs = state.tabs.filter((t) => t.id === id);
+  state.activeId = id;
+}
+
+/** 关闭全部窄标签（窄标签列随之收起）。 */
+function closeAllNarrow() {
+  state.tabs = [];
+  state.activeId = null;
+}
+
 /** 空白会话标签第一次拿到临时会话 id：把绑定到 pendingTabId 的变更标签改绑到 sessionId。 */
 function bindPendingSession(pendingTabId: string, sessionId: string) {
   const tab = state.tabs.find((t) => t.kind === "changes" && t.scope.pendingTabId === pendingTabId);
@@ -174,6 +187,8 @@ export function useNarrowTabs() {
     openNarrow,
     activateNarrow,
     closeNarrow,
+    closeOtherNarrow,
+    closeAllNarrow,
     bindPendingSession,
     rebindSession,
     touchScope,
