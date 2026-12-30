@@ -64,6 +64,7 @@ import type { WorkspaceInfo } from "./types";
 import { useUsageTips } from "./composables/useUsageTips";
 import { installMediaFeedbackBridge } from "./composables/useMediaPreview/feedback";
 import { useBrowserHistory } from "./composables/browser/useBrowserHistory";
+import { startTasksAgentBridge } from "./composables/tasksAgentBridge";
 
 const leftCollapsed = ref(false);
 // 浏览器视图 ↔ 页面中标签的常驻协调器（App 安装一次订阅；页面内容由各 BrowserPage 渲染）。
@@ -96,6 +97,8 @@ const { dialog: appDialog } = useAppDialog();
 // 应用起的进程：标题栏徽标与面板顶条共用。「去那个工作区」走侧栏的切换入口（唯一入口，不另开一条）。
 const appProcesses = useAppProcesses();
 appProcesses.start();
+// 项目任务（aide-tasks）agent 工具的窗口侧处理器：桌面只把 run/stop/status 查询投给一扇窗口。
+startTasksAgentBridge();
 appProcesses.setWorkspaceSwitcher((path) => {
   const ws = useWorkspaces().workspaces.value.find((w) => w.name === path);
   if (ws) void sidebarRef.value?.switchToWorkspaceByKey(ws.key);

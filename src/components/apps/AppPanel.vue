@@ -114,7 +114,7 @@ const host: BridgeHost = {
   hostCall: (method, params) => appsApi.call(props.app.id, method, params, workspace.value),
   closeDialog: () => useAppDialog().close(props.app.id),
   runTask: (request) => runTask(request.id, request.action, request.restart),
-  stopTask: (id) => tasks.stop(id),
+  stopTask: async (id) => { await tasks.stop(id); },
   taskState: () => ({ ...runStates.value }),
   taskContext: async () => {
     const home = await api.workspaceGetJdk(props.workspaceRoot ?? "").catch(() => "");

@@ -6,6 +6,7 @@
 //! 以及它是否产出 Spring Boot 可执行 fat jar”，不依赖模型输出。
 
 use regex::Regex;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -257,6 +258,152 @@ fn spring_boot_jar_from_pom(pom: &str) -> Option<String> {
     spring_boot_jar_name(pom)
 }
 
+// ── POM 属性替换（运行命令里的 `${project.artifactId}` 等） ──────────────────
+
+/// POM 里可解析的 Maven 属性表（`project.*` / `pom.*` 内置属性 + `<properties>` 键）。
+///
+/// 模型（或项目文档）常把 `target/${project.artifactId}-${project.version}.jar`
+/// 这种 Maven 占位符原样写进 shell 命令；带点的变量名在任何 shell 里都只会报
+/// `Bad substitution`（POSIX shell 变量名不允许点）。启动前用模块 pom.xml 的实际值
+/// 替换掉，命令才能跑起来。
+#[derive(Debug, Default, Clone)]
+pub struct PomProperties {
+    values: BTreeMap<String, String>,
+}
+
+impl PomProperties {
+    pub fn from_pom(pom: &str) -> Self {
+        let cleaned = strip_xml_comments(pom);
+        let parent_re = Regex::new(r"(?is)<parent\b[^>]*>(.*?)</parent\s*>").unwrap();
+        let parent_block = parent_re
+            .captures(&cleaned)
+            .and_then(|capture| capture.get(1))
+            .map(|block| block.as_str().to_owned());
+        let body = parent_re.replace_all(&cleaned, "").into_owned();
+        let body = strip_element(&body, "profiles");
+
+        let parent_artifact_id = parent_block
+            .as_deref()
+            .and_then(|block| pom_field(block, "artifactId"));
+        let parent_group_id = parent_block
+            .as_deref()
+            .and_then(|block| pom_field(block, "groupId"));
+        let parent_version = parent_block
+            .as_deref()
+            .and_then(|block| pom_field(block, "version"));
+
+        let artifact_id = pom_field(&body, "artifactId");
+        let group_id = pom_field(&body, "groupId").or_else(|| parent_group_id.clone());
+        let version = pom_field(&body, "version").or_else(|| parent_version.clone());
+        let name = pom_field(&body, "name").or_else(|| artifact_id.clone());
+        let final_name = pom_field(&body, "finalName").or_else(|| match (&artifact_id, &version) {
+            (Some(artifact), Some(version)) => Some(format!("{artifact}-{version}")),
+            (Some(artifact), None) => Some(artifact.clone()),
+            _ => None,
+        });
+
+        let mut values = BTreeMap::new();
+        for (key, value) in pom_properties_block(&body) {
+            values.insert(key, value);
+        }
+        let builtins = [
+            ("artifactId", &artifact_id),
+            ("groupId", &group_id),
+            ("version", &version),
+            ("name", &name),
+            ("parent.artifactId", &parent_artifact_id),
+            ("parent.groupId", &parent_group_id),
+            ("parent.version", &parent_version),
+            ("build.finalName", &final_name),
+        ];
+        for prefix in ["project.", "pom."] {
+            for (key, value) in builtins {
+                if let Some(value) = value {
+                    values.insert(format!("{prefix}{key}"), value.clone());
+                }
+            }
+        }
+        Self { values }
+    }
+
+    /// 替换文本里可解析的 Maven 占位符，返回替换结果与**解析不到的带点占位符名**。
+    ///
+    /// 只处理变量名带 `.` 的占位符：`${PORT:-8080}` 这类合法 shell 写法保持原样，
+    /// 不会被 pom 里的同名属性误改。
+    pub fn substitute(&self, text: &str) -> (String, Vec<String>) {
+        let re = Regex::new(r"\$\{([^}]*)\}").unwrap();
+        let mut missing: Vec<String> = Vec::new();
+        let out = re
+            .replace_all(text, |caps: &regex::Captures| {
+                let key = caps[1].trim();
+                if !key.contains('.') {
+                    return caps[0].to_string();
+                }
+                match self.values.get(key) {
+                    Some(value) => self.resolve_value(value, 8),
+                    None => {
+                        if !missing.iter().any(|name| name == key) {
+                            missing.push(key.to_owned());
+                        }
+                        caps[0].to_string()
+                    }
+                }
+            })
+            .into_owned();
+        (out, missing)
+    }
+
+    /// 属性值里还能引用别的属性（如 `<version>${revision}</version>`）：有界递归展开。
+    fn resolve_value(&self, value: &str, depth: usize) -> String {
+        if depth == 0 || !value.contains("${") {
+            return value.to_owned();
+        }
+        let re = Regex::new(r"\$\{([^}]*)\}").unwrap();
+        re.replace_all(value, |caps: &regex::Captures| {
+            let key = caps[1].trim();
+            match self.values.get(key) {
+                Some(inner) => self.resolve_value(inner, depth - 1),
+                None => caps[0].to_string(),
+            }
+        })
+        .into_owned()
+    }
+}
+
+/// `<properties>` 块里的键值对（只收单行文本值的简单键）。
+fn pom_properties_block(body: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Ok(blocks) = Regex::new(r"(?is)<properties\b[^>]*>(.*?)</properties\s*>") else {
+        return out;
+    };
+    let Ok(entry) = Regex::new(
+        r"(?is)<([A-Za-z_][A-Za-z0-9_.\-]*)\b[^>]*>([^<]*)</([A-Za-z_][A-Za-z0-9_.\-]*)\s*>",
+    ) else {
+        return out;
+    };
+    for block in blocks.captures_iter(body) {
+        let Some(inner) = block.get(1) else {
+            continue;
+        };
+        for capture in entry.captures_iter(inner.as_str()) {
+            let (Some(open), Some(value), Some(close)) =
+                (capture.get(1), capture.get(2), capture.get(3))
+            else {
+                continue;
+            };
+            if open.as_str() != close.as_str() {
+                continue;
+            }
+            let key = open.as_str().trim();
+            let value = decode_entities(value.as_str().trim());
+            if !key.is_empty() && !value.is_empty() {
+                out.push((key.to_owned(), value));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,5 +592,36 @@ mod tests {
         assert!(locate(&root, &root.join("ghost")).is_none());
         assert!(locate(&root, &root.join("profile-only")).is_none());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pom_properties_resolve_placeholders_and_leave_shell_vars_alone() {
+        let pom = r#"<project>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.2.0</version>
+  </parent>
+  <groupId>com.example</groupId>
+  <artifactId>demo</artifactId>
+  <version>${revision}</version>
+  <properties>
+    <revision>1.2.3</revision>
+    <jar.custom>custom-app</jar.custom>
+  </properties>
+  <build><finalName>${project.artifactId}</finalName></build>
+</project>"#;
+        let props = PomProperties::from_pom(pom);
+        let (out, missing) = props.substitute(
+            "java -jar target/${project.artifactId}-${project.version}.jar --name=${jar.custom} --port=${PORT:-8080}",
+        );
+        assert!(missing.is_empty(), "missing: {missing:?}");
+        assert_eq!(
+            out,
+            "java -jar target/demo-1.2.3.jar --name=custom-app --port=${PORT:-8080}"
+        );
+        let (out, missing) = props.substitute("echo ${project.build.finalName} ${project.parent.version} ${nope.prop}");
+        assert_eq!(out, "echo demo 3.2.0 ${nope.prop}");
+        assert_eq!(missing, vec!["nope.prop".to_owned()]);
     }
 }

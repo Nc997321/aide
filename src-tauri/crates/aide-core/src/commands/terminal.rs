@@ -194,13 +194,15 @@ async fn run_process_start(core: Arc<Core>, a: RunProcessStartArgs) -> Result<St
         let session_id = run_session_id(&a.config_id);
         let cwd = PathBuf::from(a.cwd);
         let env = super::run_configs::resolve_task_env(&cwd, &a.command, a.env, a.task_env)?;
+        // 旧配置里可能存着 `${project.artifactId}` 这类 Maven 占位符：启动前用 pom 换成实际值
+        let command = super::run_configs::resolve_run_command(&cwd, &a.command)?;
         // rows/cols 由前端 fit 出 xterm 真实尺寸后传入——ConPTY 从第一帧起即与 xterm
         // 列宽一致，避免用固定 80 列 spawn 导致长行被提前 wrap 割裂（spawn→resize
         // 窗口期内的输出按错误列宽渲染会永久留在 buffer 里）。
         core.pty.spawn_run_command(
             &session_id,
             &cwd,
-            &a.command,
+            &command,
             &env,
             a.rows,
             a.cols,

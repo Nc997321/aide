@@ -7,3 +7,4 @@ pub use aide_core::runtime::*;
 pub mod browser_agent;
 pub mod computer_agent;
 pub mod hooks;
+pub mod tasks_agent;

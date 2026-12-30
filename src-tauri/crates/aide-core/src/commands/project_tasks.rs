@@ -26,7 +26,7 @@ pub(in crate::commands) struct TaskEnvironment {
     pub required_env: Vec<String>,
 }
 
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     let mut bytes = key.bytes();
     bytes
         .next()
@@ -34,7 +34,7 @@ fn valid_key(key: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn valid_command(command: &str) -> bool {
+pub(crate) fn valid_command(command: &str) -> bool {
     !command.trim().is_empty() && command.len() <= 8192 && !command.chars().any(char::is_control)
 }
 
@@ -126,6 +126,34 @@ pub(in crate::commands) fn resolve_task_env(
     Ok(env)
 }
 
+/// 用模块 pom.xml 解析命令里的 Maven 占位符（`${project.artifactId}` 等）。
+/// 带点的占位符在任何 shell 里都是 Bad substitution，只能在这里换成实际值。
+fn substitute_pom_placeholders(text: &str, pom: Option<&str>) -> (String, Vec<String>) {
+    match pom {
+        Some(pom) => aide_workspace::detect::maven::PomProperties::from_pom(pom).substitute(text),
+        None => aide_workspace::detect::maven::PomProperties::default().substitute(text),
+    }
+}
+
+fn pom_text(dir: &Path) -> Option<String> {
+    read_text(&dir.join("pom.xml"), 1024 * 1024)
+}
+
+/// `check_project_task` 与 `run_process_start` 共用：把命令里的 Maven 占位符换成
+/// 模块 pom.xml 里的实际值；仍有解析不到的带点占位符就给出可读错误，而不是让
+/// shell 抛 `Bad substitution`。
+pub(in crate::commands) fn resolve_run_command(cwd: &Path, command: &str) -> Result<String, String> {
+    let (resolved, missing) = substitute_pom_placeholders(command, pom_text(cwd).as_deref());
+    if !missing.is_empty() {
+        let shown: Vec<_> = missing.iter().map(|key| format!("${{{key}}}")).collect();
+        return Err(format!(
+            "运行命令里的 Maven 占位符解析不到：{}。请在「项目任务」里改成具体值，或补全 pom.xml 中的属性",
+            shown.join("、")
+        ));
+    }
+    Ok(resolved)
+}
+
 #[derive(Deserialize)]
 pub(super) struct CheckArgs {
     cwd: String,
@@ -137,7 +165,9 @@ pub(super) struct CheckArgs {
 
 pub(super) async fn check(_core: Arc<Core>, args: CheckArgs) -> Result<(), String> {
     blocking(move || {
-        resolve_task_env(Path::new(&args.cwd), &args.command, args.env, args.options).map(drop)
+        let cwd = Path::new(&args.cwd);
+        resolve_task_env(cwd, &args.command, args.env, args.options)?;
+        resolve_run_command(cwd, &args.command).map(drop)
     })
     .await
 }
@@ -715,6 +745,16 @@ fn apply_analysis(
         }
         let dir = root.join(&module.cwd);
         let cwd = dunce::simplified(&dir).to_string_lossy().into_owned();
+        // 模型可能把 pom 里的 Maven 占位符原样写进 shell 命令：能解析就换成实际值，
+        // 解析不到的整条丢弃（留给确定性兜底补上具体命令），不保存一条必然跑不起来的命令。
+        let pom = pom_text(&dir);
+        let sanitize = |text: &str| -> Option<String> {
+            if !valid_command(text) {
+                return None;
+            }
+            let (resolved, missing) = substitute_pom_placeholders(text, pom.as_deref());
+            (missing.is_empty() && valid_command(&resolved)).then_some(resolved)
+        };
         let candidate = match candidates.iter_mut().find(|item| item.cwd == cwd) {
             Some(item) => item,
             None => {
@@ -730,17 +770,13 @@ fn apply_analysis(
                 candidates.last_mut().unwrap()
             }
         };
-        if valid_command(&model.command) {
-            candidate.command = model.command;
+        if let Some(command) = sanitize(&model.command) {
+            candidate.command = command;
         }
         let mut tasks = model.tasks;
         tasks.env_file.clear();
-        if !valid_command(&tasks.package_command) {
-            tasks.package_command.clear();
-        }
-        if !valid_command(&tasks.clean_command) {
-            tasks.clean_command.clear();
-        }
+        tasks.package_command = sanitize(&tasks.package_command).unwrap_or_default();
+        tasks.clean_command = sanitize(&tasks.clean_command).unwrap_or_default();
         tasks.required_env.retain(|key| valid_key(key));
         tasks.required_env.sort();
         tasks.required_env.dedup();
@@ -1349,5 +1385,71 @@ mod tests {
         );
         let empty = BTreeMap::from([("AIDE_TEST_PROJECT_ENDPOINT".into(), String::new())]);
         assert!(resolve(empty).unwrap_err().contains("缺少必填环境变量"));
+    }
+
+    #[test]
+    fn model_commands_with_maven_placeholders_are_resolved_from_pom() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let pom = r#"<project><artifactId>demo</artifactId><version>1.2.3</version>
+  <build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId></plugin></plugins></build>
+</project>"#;
+        fs::write(root.join("pom.xml"), pom).unwrap();
+        let evidence = vec![ModuleEvidence {
+            cwd: ".".into(),
+            files: vec![EvidenceFile {
+                path: "pom.xml".into(),
+                content: pom.into(),
+            }],
+        }];
+        let mut candidates = Vec::new();
+        apply_analysis(
+            &root,
+            &evidence,
+            &mut candidates,
+            r#"[{"cwd":".","command":"mvn -DskipTests package && java -jar target/${project.artifactId}-${project.version}.jar","packageCommand":"mvn package","cleanCommand":"mvn clean","sources":["pom.xml"]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            candidates[0].command,
+            "mvn -DskipTests package && java -jar target/demo-1.2.3.jar"
+        );
+        // 解析不到的占位符：整条命令丢弃（留给确定性兜底），不保存必然跑不起来的命令
+        let mut rejected = Vec::new();
+        apply_analysis(
+            &root,
+            &evidence,
+            &mut rejected,
+            r#"[{"cwd":".","command":"java -jar target/${project.artifactId}-${unknown.prop}.jar","sources":["pom.xml"]}]"#,
+        )
+        .unwrap();
+        assert_eq!(rejected[0].command, "");
+    }
+
+    #[test]
+    fn run_command_resolves_maven_placeholders_and_reports_unresolved_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("pom.xml"),
+            r#"<project><artifactId>demo</artifactId><version>1.2.3</version></project>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_run_command(
+                dir.path(),
+                "java -jar target/${project.artifactId}-${project.version}.jar && echo ${PORT:-8080}",
+            )
+            .unwrap(),
+            "java -jar target/demo-1.2.3.jar && echo ${PORT:-8080}"
+        );
+        let err = resolve_run_command(dir.path(), "java -jar target/${project.nope}.jar").unwrap_err();
+        assert!(err.contains("${project.nope}"), "err: {err}");
+        // 没有 pom：普通 shell 变量不动，Maven 占位符给出可读错误
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(
+            resolve_run_command(empty.path(), "echo ${HOME:-/tmp}").unwrap(),
+            "echo ${HOME:-/tmp}"
+        );
+        assert!(resolve_run_command(empty.path(), "echo ${project.version}").is_err());
     }
 }

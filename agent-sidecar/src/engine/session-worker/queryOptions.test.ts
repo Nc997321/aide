@@ -70,6 +70,12 @@ describe("buildSpawnQueryOptions", () => {
     expect(o.mcpServers).toEqual({ biz: { type: "http" } });
     expect(o.env).toEqual({ PATH: "/bin" });
     expect(o.allowedTools).toContain(DOCS_ALLOW_RULE);
+    // 项目任务：只放行列 / 状态 / 停止；运行与改配置走权限确认
+    expect(o.allowedTools).toContain("mcp__aide-tasks__project_task_list");
+    expect(o.allowedTools).toContain("mcp__aide-tasks__project_task_status");
+    expect(o.allowedTools).toContain("mcp__aide-tasks__project_task_stop");
+    expect(o.allowedTools).not.toContain("mcp__aide-tasks__project_task_run");
+    expect(o.allowedTools).not.toContain("mcp__aide-tasks__project_task_update");
     // 侧栏应用后端的只读工具：工具级规则原样进 allowedTools（其余工具走权限确认）
     expect(o.allowedTools).toContain("mcp__app-db__list_history");
     expect(o.skills).toBe("all");

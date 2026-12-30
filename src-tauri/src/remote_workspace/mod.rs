@@ -370,6 +370,10 @@ fn on_host_event(app: &AppHandle, host: &HostId, n: Notification) {
     // Host 的 agent 要用内嵌浏览器 / 操作电脑（GUI 能力）：不转给前端，由桌面应答后经
     // `agent_tool_result` 回到那台 Host 的 runtime。
     if n.event == "chat-event" {
+        // 项目任务查询（run/stop/status）：由连着这台 Host 的一扇窗口执行，回包经 agent_tool_result。
+        if crate::runtime::tasks_agent::intercept_remote(app, host, &n.payload) {
+            return;
+        }
         if let Some(req) = crate::browser::agent_bridge::parse_browser_query(&n.payload) {
             crate::host_window::answer_browser_query(app, host, req);
             return;

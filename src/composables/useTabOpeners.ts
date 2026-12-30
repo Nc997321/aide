@@ -145,19 +145,30 @@ function openPageInGroup(
   return tab.id;
 }
 
-function openApp(appId: string, opts: { ownerTabId?: string | null; fromSidebar?: boolean } = {}): void {
+function openApp(
+  appId: string,
+  opts: { ownerTabId?: string | null; fromSidebar?: boolean; ws?: WorkspaceRef } = {},
+): void {
   const apps = useApps();
   const app = apps.apps.value.find((a) => a.id === appId);
   if (!app) return;
   const pl = usePaneLayout();
   const ws = hasWorkspacePermissions(app)
-    ? (opts.ownerTabId
+    ? (opts.ws ?? (opts.ownerTabId
       ? (() => {
           const hit = pl.findTab(opts.ownerTabId!);
           return hit ? tabWorkspaceOf(hit.tab) : null;
         })()
-      : (opts.fromSidebar ? pl.recentWorkspace.value : contextWorkspaceOfTab(null)))
+      : (opts.fromSidebar ? pl.recentWorkspace.value : contextWorkspaceOfTab(null))))
     : null;
+  if (app.placement === "dialog") {
+    // dialog 形态的应用（如项目任务）走应用弹窗，绑定到调用方给的工作区
+    if (!app.enabled || app.error) return;
+    if (hasWorkspacePermissions(app) && !ws) return;
+    const entry = app.entries.find((e) => e.slot === "composer-plus");
+    useAppDialog().open(app.id, ws, entry?.label || app.name);
+    return;
+  }
   const title = app.name + (ws ? ` · ${ws.label}` : "");
   if (app.placement === "right") {
     // 原 placement: right → 窄应用（窄标签列，按应用 id 去重）
@@ -275,6 +286,11 @@ function openTerminalForFocused(): string {
   }
   const ws = tabWorkspaceOf(active) ?? groupWorkspaceOf(fg) ?? pl.recentWorkspace.value ?? activeWorkspaceFallback();
   return openTerminalInGroup(fg?.id, null, ws);
+}
+
+/** 在某工作区开一张终端中标签（侧栏项目菜单「打开终端」；不经会话、不改活动工作区）。 */
+function openTerminalForWorkspace(ws: WorkspaceRef): string {
+  return openTerminalInGroup(focusedGroup()?.id, null, ws);
 }
 
 /** 为已开始的会话打开/聚焦其变更窄标签（TurnChangeCard 的「变更面板 ↗」用）。 */
@@ -425,6 +441,7 @@ export function useTabOpeners() {
     openNarrowShortcut,
     openPageFocused,
     openTerminalForFocused,
+    openTerminalForWorkspace,
     openRunTerminal,
     closeView,
     switchFilesWorkspaceTo,

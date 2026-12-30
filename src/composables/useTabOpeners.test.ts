@@ -187,6 +187,43 @@ describe("应用与一级视图", () => {
   });
 });
 
+describe("项目菜单入口（按工作区打开）", () => {
+  it("openTerminalForWorkspace：在当前组新开归属该工作区的终端中标签，不改最近打开的工作区", () => {
+    const pl = usePaneLayout();
+    useSessionWorkspaces().setWorkspace("s-a", WS_A);
+    pl.openSession("s-a");
+    expect(pl.recentWorkspace.value?.wsKey).toBe("k-a");
+    const id = useTabOpeners().openTerminalForWorkspace({ wsKey: "k-b", wsPath: "C:/knowledge-server", label: "knowledge-server" });
+    const term = allTabs().find((t) => t.id === id)!;
+    expect(term.kind).toBe("terminal");
+    expect(term.terminalKind).toBe("shell");
+    expect(term.wsKey).toBe("k-b");
+    expect(term.wsPath).toBe("C:/knowledge-server");
+    expect(pl.recentWorkspace.value?.wsKey).toBe("k-a");
+  });
+
+  it("openApp 传 ws：dialog 形态应用（项目任务）直接开弹窗并绑定该工作区；禁用时不打开", () => {
+    useApps().apps.value = [
+      app("tasks", "项目任务", {
+        placement: "dialog",
+        permissions: ["tasks"],
+        source: "builtin",
+        entries: [{ slot: "composer-plus", label: "项目任务", icon: null }],
+      }),
+    ];
+    const dialog = useAppDialog();
+    dialog.close();
+    const ws = { wsKey: "k-b", wsPath: "C:/knowledge-server", label: "knowledge-server" };
+    useTabOpeners().openApp("tasks", { ws });
+    expect(dialog.dialog.value).toMatchObject({ appId: "tasks", label: "项目任务", ws });
+    expect(allTabs()).toHaveLength(0);
+    dialog.close();
+    useApps().apps.value = [{ ...useApps().apps.value[0], enabled: false }];
+    useTabOpeners().openApp("tasks", { ws });
+    expect(dialog.dialog.value).toBeNull();
+  });
+});
+
 describe("最近打开的工作区", () => {
   it("只由会话激活/开始更新；打开终端/页面/窄标签都不更新", () => {
     const pl = usePaneLayout();

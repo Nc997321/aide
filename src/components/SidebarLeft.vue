@@ -13,6 +13,9 @@ import { useSidebarNesting } from "../composables/useSidebarNesting";
 import { useSessionWorkspaces } from "../composables/useSessionWorkspaces";
 import { sessionMenuItems, sessionSectionMenuItems, workspaceMenuItems } from "../menus/contextMenus";
 import { useWorkspaces } from "../composables/useWorkspaces";
+import { useTabOpeners } from "../composables/useTabOpeners";
+import { useApps } from "../composables/useApps";
+import type { WorkspaceRef } from "../composables/usePaneLayout";
 import { useSettings } from "../composables/useSettings";
 import { useWorkspaceTrust } from "../composables/useWorkspaceTrust";
 import { api, openExternal } from "../api";
@@ -52,6 +55,10 @@ const emit = defineEmits<{
 }>();
 
 const { workspaces, activeKey: wsActiveKey, refresh: refreshWorkspaces, openFolder, removeWorkspace: removeWs } = useWorkspaces();
+const openers = useTabOpeners();
+const { apps } = useApps();
+/** 内置「项目任务」应用（id = tasks）：禁用 / 出错时项目菜单里不给入口。 */
+const tasksAvailable = computed(() => apps.value.some((a) => a.id === "tasks" && a.enabled && !a.error));
 const { untrustedPaths, isTrusted, refreshFor: refreshTrust, trust, shouldPrompt, markPrompted } = useWorkspaceTrust();
 const { settings, update: updateSettings } = useSettings();
 const sessionsByWorkspace = ref<Record<string, Session[]>>({});
@@ -609,21 +616,24 @@ function onDailySessionContextMenu(payload: { event: MouseEvent; sid: string }) 
 function onWorkspaceContextMenu(e: MouseEvent, ws: WorkspaceInfo) {
   e.preventDefault();
   e.stopPropagation();
+  const remote = remoteOf(ws);
+  // 远程登记的工作区属于另一台 Host 的窗口：本机窗口里不在它下面开会话 / 开标签 / 开终端 / 开应用
+  const local = !ws.missing && !remote;
+  const wsRef: WorkspaceRef = { wsKey: ws.key, wsPath: ws.name, label: workspaceLabel(ws) };
   show(
     e.clientX,
     e.clientY,
-    workspaceMenuItems(
-      ws,
-      () => emit("remove-workspace", ws),
+    workspaceMenuItems(ws, {
+      onRemove: () => emit("remove-workspace", ws),
       // 不受信任工作区：行内不再放「不受信任」文字徽标，信任入口收进此菜单
-      !ws.missing && untrustedPaths.value.has(ws.name) ? () => openTrustPrompt(ws) : undefined,
-      // 远程登记的工作区属于另一台 Host 的窗口，本机窗口里不在它下面开会话
-      remoteOf(ws) ? undefined : () => newSessionIn(ws),
-      // 同上：远程/目录丢失的工作区不替它开 Git/文件树窄标签
-      ws.missing || remoteOf(ws) ? undefined : (kind) => openWorkspaceNarrow(kind, ws),
-      () => toggleProjectPin(ws.key),
-      isProjectPinned(ws.key),
-    ),
+      onTrust: !ws.missing && untrustedPaths.value.has(ws.name) ? () => openTrustPrompt(ws) : undefined,
+      onNewSession: remote ? undefined : () => newSessionIn(ws),
+      onOpenNarrow: local ? (kind) => openWorkspaceNarrow(kind, ws) : undefined,
+      onOpenTerminal: local ? () => openers.openTerminalForWorkspace(wsRef) : undefined,
+      onOpenProjectTasks: local && tasksAvailable.value ? () => openers.openApp("tasks", { ws: wsRef }) : undefined,
+      onTogglePin: () => toggleProjectPin(ws.key),
+      pinned: isProjectPinned(ws.key),
+    }),
   );
 }
 

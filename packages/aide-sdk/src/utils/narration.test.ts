@@ -72,6 +72,14 @@ describe("narrate：单次调用", () => {
     expect(say([call("mcp__aide-computer__computer_act", { intent: "给张三发送消息", steps: [] })])).toBe("在电脑上给张三发送消息");
   });
 
+  it("项目任务：列 / 运行 / 状态 / 停止 / 改配置各有说法", () => {
+    expect(say([call("mcp__aide-tasks__project_task_list", {})])).toBe("看了项目任务");
+    expect(say([call("mcp__aide-tasks__project_task_run", { id: "rc_1" })])).toBe("用项目任务运行了项目 rc_1");
+    expect(say([call("mcp__aide-tasks__project_task_status", { id: "rc_1" })])).toBe("查了项目任务状态 rc_1");
+    expect(say([call("mcp__aide-tasks__project_task_stop", { id: "rc_1" })])).toBe("停止了项目任务 rc_1");
+    expect(say([call("mcp__aide-tasks__project_task_update", { id: "rc_1" })])).toBe("改了项目任务配置 rc_1");
+  });
+
   it("代码导航：说查的是什么", () => {
     expect(say([call("mcp__aide-lsp__lsp_references", { name: "validateAmount" })])).toBe("查了 validateAmount 的引用");
     expect(say([call("mcp__aide-lsp__lsp_outline", { file: "src/a.ts" })])).toBe("看了 a.ts 的结构");
@@ -86,7 +94,7 @@ describe("narrate：单次调用", () => {
     const names = [
       "mcp__aide-browser__browser_eval", "mcp__aide-knowledge__update_document", "mcp__aide-docs__read_pdf",
       "mcp__aide-memory__read_memory", "mcp__aide-sessions__session_spawn", "mcp__aide-watch__watch_start",
-      "mcp__aide-computer__computer_read", "mcp__x__y",
+      "mcp__aide-computer__computer_read", "mcp__aide-tasks__project_task_run", "mcp__x__y",
     ];
     for (const n of names) expect(say([call(n, { file_path: "/a.pdf", title: "t", root: "/r" })])).not.toContain("mcp__");
   });

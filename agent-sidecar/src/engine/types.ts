@@ -434,6 +434,16 @@ type ChatEventBody =
       model: string;
       effort: string;
     }
+  // 项目任务（aide-tasks）工具查询：list / update 由 Host 直接答，run / stop / status 由桌面窗口答；
+  // 响应都走 `tasks_result` 命令。权威定义在 extensions/tasksMcp.ts（engine 不 import extensions）。
+  | {
+      type: "tasks_query";
+      request_id: string;
+      op: "list" | "update" | "run" | "stop" | "status";
+      /** 会话工作区根（Host 路径，随查询发给执行方）。 */
+      workspace: string;
+      args: Record<string, unknown>;
+    }
   // Rust reader 拦截的 agent LSP 查询（不转发 Vue；响应走 lsp_result 命令）。
   // 查询本体在主进程就地执行（LspManager 就在那里）
   // （见 src-tauri/src/runtime/lsp_agent.rs）。
@@ -713,6 +723,14 @@ export type SidecarCommand =
       request_id: string;
       ok: boolean;
       data?: Record<string, unknown>;
+      error?: string;
+    }
+  // 项目任务工具查询的应答（Host / 桌面窗口 → sidecar，按 request_id 配对，无 session 路由）。
+  | {
+      cmd: "tasks_result";
+      request_id: string;
+      ok: boolean;
+      data?: unknown;
       error?: string;
     }
   // LSP 查询的应答（Rust → sidecar，按 request_id 配对，无 session 路由）。

@@ -261,3 +261,31 @@ describe("值守的审批展示", () => {
     ).toEqual({ label: "盯的窗口", value: "0x1（只看 e5）" });
   });
 });
+
+describe("项目任务的审批展示", () => {
+  it("project_task_run 看清跑哪条任务、什么动作、是否重启", () => {
+    expect(permissionInputRows("mcp__aide-tasks__project_task_run", { id: "rc_1" })).toEqual([
+      { label: "任务", value: "rc_1" },
+      { label: "动作", value: "运行" },
+    ]);
+    expect(permissionInputRows("mcp__aide-tasks__project_task_run", { id: "rc_1", action: "package", restart: true })).toEqual([
+      { label: "任务", value: "rc_1" },
+      { label: "动作", value: "打包（重启）" },
+    ]);
+  });
+
+  it("project_task_update 列出要改的字段（清空写「清除」）", () => {
+    const rows = permissionInputRows("mcp__aide-tasks__project_task_update", {
+      id: "rc_1",
+      command: "java -jar target/app.jar",
+      packageCommand: "",
+      requiredEnv: ["DB_URL"],
+    });
+    expect(rows).toEqual([
+      { label: "任务", value: "rc_1" },
+      { label: "运行命令", value: "java -jar target/app.jar" },
+      { label: "打包命令", value: "（清除）" },
+      { label: "必填环境变量", value: "DB_URL" },
+    ]);
+  });
+});

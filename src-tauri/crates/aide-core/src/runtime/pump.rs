@@ -118,6 +118,15 @@ pub fn start(p: Pump) {
                         tokio::spawn(svc.handle(core.clone(), stdin_for_agent.clone(), q));
                         continue;
                     }
+                    // 项目任务配置的 agent 工具查询：配置读写（list/update）Host 就地执行，结果经
+                    // stdin 回 `tasks_result`，**不转发 Vue**；运行/停止/状态（run/stop/status）留给
+                    // 桌面路由（本机 hooks / 远程 Host 的 chat-event 拦截）。见 tasks_agent.rs。
+                    if let Some(q) = crate::tasks_agent::parse_query(&event) {
+                        if q.op.answered_by_host() {
+                            tokio::spawn(crate::tasks_agent::handle(q, stdin_for_agent.clone()));
+                            continue;
+                        }
+                    }
                     // 宿主认领的工具查询（内嵌浏览器——GUI 能力，见 ports::AgentHooks）：
                     // Rust ↔ Runtime 的内部 request/response，**不转发 Vue**。
                     if let Some(hooks) = core.runtime.hooks() {

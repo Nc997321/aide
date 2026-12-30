@@ -19,7 +19,7 @@ pub static COMMANDS: &[HostCommand] = &[
 
 /// GUI 侧工具的应答能回写给 agent 的命令（sidecar 协议里的结果命令名）。只放行这些——
 /// 本命令不是通往 sidecar stdin 的通用后门。
-const GUI_TOOL_RESULTS: &[&str] = &["browser_result", "computer_result"];
+const GUI_TOOL_RESULTS: &[&str] = &["browser_result", "computer_result", "tasks_result"];
 
 #[derive(Deserialize)]
 pub struct AgentToolResultArgs {

@@ -114,4 +114,12 @@ describe("prepareQueryContext", () => {
     // trusted 下 docs 会注册，但白名单为空 → 终装后一个不剩
     expect(Object.keys(ctx.mcpServers)).toHaveLength(0);
   });
+
+  it("项目任务工具：trusted 挂 aide-tasks；受限模式 / 自动化不挂", async () => {
+    const env = { CLAUDE_CONFIG_DIR: dir } as NodeJS.ProcessEnv;
+    const on = await prepareQueryContext(deps({ trusted: true, processEnv: env }));
+    expect(on.mcpServers["aide-tasks"]).toBeDefined();
+    const untrusted = await prepareQueryContext(deps({ trusted: false, processEnv: env }));
+    expect(untrusted.mcpServers["aide-tasks"]).toBeUndefined();
+  });
 });

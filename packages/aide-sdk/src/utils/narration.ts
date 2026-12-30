@@ -89,13 +89,13 @@ export function narrationText(segs: NarrSeg[]): string {
 
 type Kind =
   | "read" | "search" | "edit" | "bash" | "lsp" | "kb" | "browser" | "computer" | "web"
-  | "docs" | "memory" | "agent" | "subsession" | "watch" | "todo" | "skill" | "ask" | "plan"
+  | "docs" | "memory" | "agent" | "subsession" | "watch" | "tasks" | "todo" | "skill" | "ask" | "plan"
   | "mcp" | "other";
 
 const ICONS: Record<Kind, NarrIcon> = {
   read: "file", search: "search", edit: "pencil", bash: "terminal", lsp: "target", kb: "book",
   browser: "window", computer: "monitor", web: "globe", docs: "doc", memory: "memory",
-  agent: "person", subsession: "split", watch: "eye", todo: "check", skill: "spark",
+  agent: "person", subsession: "split", watch: "eye", tasks: "terminal", todo: "check", skill: "spark",
   ask: "question", plan: "map", mcp: "plug", other: "dot",
 };
 
@@ -157,6 +157,7 @@ function kindOf(name: string): Kind {
     case "aide-memory": return "memory";
     case "aide-sessions": return "subsession";
     case "aide-watch": return "watch";
+    case "aide-tasks": return "tasks";
   }
   return "mcp";
 }
@@ -322,6 +323,8 @@ function partsFor(c: NarrCall): CallParts {
       return subsessionParts(c, input);
     case "watch":
       return watchParts(c, input);
+    case "tasks":
+      return tasksParts(c, input);
     case "todo": {
       const todos = Array.isArray(input.todos) ? (input.todos as Record<string, unknown>[]) : [];
       if (todos.length === 0) return { live: [t("正在更新待办…")], done: [t("更新了待办")] };
@@ -551,6 +554,30 @@ function watchParts(c: NarrCall, input: Record<string, unknown>): CallParts {
   }
   if (tool === "watch_stop") return { live: [t("正在停止值守…")], done: [t("停止了值守")] };
   return { live: [t("正在看值守列表…")], done: [t("看了值守列表")] };
+}
+
+function tasksParts(c: NarrCall, input: Record<string, unknown>): CallParts {
+  const tool = splitMcp(c.name)?.tool ?? "";
+  const id = str(input.id);
+  if (tool === "project_task_list") return { live: [t("正在看项目任务…")], done: [t("看了项目任务")] };
+  if (tool === "project_task_run") {
+    const action = str(input.action);
+    const verb = action === "package" ? "打包" : action === "clean" ? "清理" : "运行";
+    return {
+      live: [t(`正在用项目任务${verb}…`)],
+      done: [t(`用项目任务${verb}了项目`), ...(id ? [t(" "), mono(id)] : [])],
+    };
+  }
+  if (tool === "project_task_status") {
+    return { live: [t("正在查项目任务状态…")], done: [t("查了项目任务状态"), ...(id ? [t(" "), mono(id)] : [])] };
+  }
+  if (tool === "project_task_stop") {
+    return { live: [t("正在停止项目任务…")], done: [t("停止了项目任务"), ...(id ? [t(" "), mono(id)] : [])] };
+  }
+  if (tool === "project_task_update") {
+    return { live: [t("正在改项目任务配置…")], done: [t("改了项目任务配置"), ...(id ? [t(" "), mono(id)] : [])] };
+  }
+  return { live: [t("正在用项目任务…")], done: [t("用了项目任务")] };
 }
 
 // ── 组句 ───────────────────────────────────────────────────────────────

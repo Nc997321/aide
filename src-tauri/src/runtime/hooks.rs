@@ -12,6 +12,10 @@ pub struct DesktopAgentHooks(pub AppHandle);
 impl AgentHooks for DesktopAgentHooks {
     /// 内嵌浏览器查询：执行体在 `runtime/browser_agent.rs`，这里只做「拦截 + 派发」。
     fn intercept(&self, event: &Value, stdin: &AgentStdin) -> bool {
+        // 项目任务查询（run/stop/status）：桌面只投给一扇窗口执行，见 `runtime/tasks_agent.rs`。
+        if super::tasks_agent::intercept_local(&self.0, event, stdin) {
+            return true;
+        }
         // 电脑操作查询：执行体在 aide-computer，接线在 `runtime/computer_agent.rs`。
         if super::computer_agent::intercept_local(&self.0, event, stdin) {
             return true;

@@ -717,6 +717,12 @@ export const api = {
   }): Promise<{ child_id: string; title: string }> {
     return getTransport().invoke("spawn_subsession", args);
   },
+  /** GUI 侧工具（浏览器 / 电脑操作 / 项目任务）答完 agent 的查询后，把结果写回本窗口所连 Host
+   *  的 sidecar。Host 的 agent_tool_result 只放行 *_result 白名单（不是通用 stdin 后门），
+   *  也不进 aide-link 暴露目录（手机端没有这条通路）。 */
+  agentToolResult(payload: Record<string, unknown>): Promise<void> {
+    return getTransport().invoke("agent_tool_result", { payload });
+  },
   loadMessages(
     sessionId: string,
     offsetBytes?: number | null,

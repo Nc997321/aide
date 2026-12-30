@@ -47,7 +47,7 @@ describe("workspaceMenuItems", () => {
 
   it("「新增会话」排第一，action 透传回调；菜单里不再有「切换到此工作区」", () => {
     const onNew = vi.fn();
-    const items = workspaceMenuItems(ws, undefined, undefined, onNew);
+    const items = workspaceMenuItems(ws, { onNewSession: onNew });
     expect(items[0]?.label).toBe("新增会话");
     items[0]?.action?.();
     expect(onNew).toHaveBeenCalledOnce();
@@ -57,14 +57,14 @@ describe("workspaceMenuItems", () => {
   it("不传回调（远程登记）或目录丢失：没有「新增会话」", () => {
     expect(workspaceMenuItems(ws).some((i) => i.label === "新增会话")).toBe(false);
     expect(
-      workspaceMenuItems({ ...ws, missing: true }, undefined, undefined, vi.fn())
+      workspaceMenuItems({ ...ws, missing: true }, { onNewSession: vi.fn() })
         .some((i) => i.label === "新增会话"),
     ).toBe(false);
   });
 
   it("传 onOpenNarrow：直接给「打开文件树」「打开 Git」，action 带 kind 透传；目录丢失时不出现", () => {
     const onOpen = vi.fn();
-    const items = workspaceMenuItems(ws, undefined, undefined, undefined, onOpen);
+    const items = workspaceMenuItems(ws, { onOpenNarrow: onOpen });
     const files = items.find((i) => i.label === "打开文件树");
     const git = items.find((i) => i.label === "打开 Git");
     expect(files).toBeTruthy();
@@ -73,18 +73,40 @@ describe("workspaceMenuItems", () => {
     git?.action?.();
     expect(onOpen).toHaveBeenNthCalledWith(1, "files");
     expect(onOpen).toHaveBeenNthCalledWith(2, "git");
-    const missingItems = workspaceMenuItems({ ...ws, missing: true }, undefined, undefined, undefined, onOpen);
+    const missingItems = workspaceMenuItems({ ...ws, missing: true }, { onOpenNarrow: onOpen });
     expect(missingItems.some((i) => i.label === "打开 Git")).toBe(false);
+  });
+
+  it("传 onOpenTerminal / onOpenProjectTasks：给「打开终端」「项目任务」，action 透传；目录丢失时不出现", () => {
+    const onTerminal = vi.fn();
+    const onTasks = vi.fn();
+    const items = workspaceMenuItems(ws, { onOpenTerminal: onTerminal, onOpenProjectTasks: onTasks });
+    const terminal = items.find((i) => i.label === "打开终端");
+    const tasks = items.find((i) => i.label === "项目任务");
+    expect(terminal).toBeTruthy();
+    expect(tasks).toBeTruthy();
+    terminal?.action?.();
+    tasks?.action?.();
+    expect(onTerminal).toHaveBeenCalledOnce();
+    expect(onTasks).toHaveBeenCalledOnce();
+
+    const missingItems = workspaceMenuItems(
+      { ...ws, missing: true },
+      { onOpenTerminal: onTerminal, onOpenProjectTasks: onTasks },
+    );
+    expect(missingItems.some((i) => i.label === "打开终端" || i.label === "项目任务")).toBe(false);
+    // 不传回调：不出现
+    expect(workspaceMenuItems(ws).some((i) => i.label === "打开终端" || i.label === "项目任务")).toBe(false);
   });
 
   it("传 onTogglePin：在「新增会话」之后给置顶项，文案随 pinned 切换，action 透传", () => {
     const onPin = vi.fn();
-    const items = workspaceMenuItems(ws, undefined, undefined, vi.fn(), undefined, onPin, false);
+    const items = workspaceMenuItems(ws, { onNewSession: vi.fn(), onTogglePin: onPin, pinned: false });
     expect(items.slice(0, 2).map((i) => i.label)).toEqual(["新增会话", "置顶项目"]);
     items[1]?.action?.();
     expect(onPin).toHaveBeenCalledOnce();
 
-    const pinnedItems = workspaceMenuItems(ws, undefined, undefined, undefined, undefined, onPin, true);
+    const pinnedItems = workspaceMenuItems(ws, { onTogglePin: onPin, pinned: true });
     expect(pinnedItems.some((i) => i.label === "取消置顶")).toBe(true);
     expect(pinnedItems.some((i) => i.label === "置顶项目")).toBe(false);
     // 不传回调：不出现置顶项

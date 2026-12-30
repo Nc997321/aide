@@ -34,6 +34,7 @@ export async function analyzeProjectTasks(cmd: ProjectTaskCommand): Promise<stri
           "Use only the supplied project declarations. A dependency or the presence of a script does not establish a start command, entry point, or arguments by itself.",
           "Return a JSON array only. Each item has cwd (copy a module cwd exactly), command (run), packageCommand, cleanCommand, requiredEnv (array of variable names), sources (array of supplied paths relative to the workspace).",
           "Use a single line for each shell command, invoking the existing project script or build tool in the module directory. Include every module, using empty strings for unknown operations. Do not invent paths, flags, dependencies or variable values.",
+          "Commands run directly through a shell, not through the build tool: write concrete literal values from the supplied files (for example the actual artifact or jar file name and version). Never use build-tool placeholders such as ${project.artifactId} or ${project.version}, and never rely on shell variable expansion.",
           "Only mark explicitly required environment variables, never optional examples. Only propose clean when a project-declared clean operation or the build tool's standard clean lifecycle is supported. Do not propose raw filesystem deletion, shell chaining, installation or privileged operations.",
         ].join("\n"),
       },

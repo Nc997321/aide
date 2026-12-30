@@ -144,7 +144,37 @@ export function permissionInputRows(name: string, input: unknown): PermissionInp
       ? [{ label: "启动应用", value: String(r?.app ?? "") }]
       : [{ label: WINDOW_ACTIONS[action] ?? action, value: `窗口 ${String(r?.window_id ?? "")}` }];
   }
+  if (name === "mcp__aide-tasks__project_task_run") return taskRunRows(r);
+  if (name === "mcp__aide-tasks__project_task_update") return taskUpdateRows(r);
   return null;
+}
+
+// 项目任务：运行看清「跑哪条任务、运行/打包/清理/重启」；改配置看清要改成什么。
+const TASK_ACTION_LABELS: Record<string, string> = { run: "运行", package: "打包", clean: "清理" };
+
+function taskRunRows(r: Record<string, unknown> | undefined | null): PermissionInputRow[] {
+  const action = String(r?.action ?? "run");
+  return [
+    { label: "任务", value: String(r?.id ?? "") },
+    { label: "动作", value: `${TASK_ACTION_LABELS[action] ?? action}${r?.restart === true ? "（重启）" : ""}` },
+  ];
+}
+
+function taskUpdateRows(r: Record<string, unknown> | undefined | null): PermissionInputRow[] {
+  const rows: PermissionInputRow[] = [{ label: "任务", value: String(r?.id ?? "") }];
+  const fields: [string, string][] = [
+    ["command", "运行命令"],
+    ["packageCommand", "打包命令"],
+    ["cleanCommand", "清理命令"],
+    ["envFile", "环境文件"],
+  ];
+  for (const [key, label] of fields) {
+    if (typeof r?.[key] === "string") rows.push({ label, value: r[key] || "（清除）" });
+  }
+  if (Array.isArray(r?.requiredEnv)) {
+    rows.push({ label: "必填环境变量", value: r.requiredEnv.map(String).join(", ") || "（无）" });
+  }
+  return rows;
 }
 
 // 电脑操作：审批时要看清「要做什么」——目的、哪个窗口、每一步（含要输入的全文），不能截断成 JSON。

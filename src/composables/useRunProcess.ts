@@ -5,8 +5,12 @@ import { useWorkbenchTerminal } from "./useWorkbenchTerminal";
 import { useTabOpeners } from "./useTabOpeners";
 import { useAppProcesses } from "./useAppProcesses";
 import type { RunConfig } from "../types";
+import { runStatusOnExit, type RunStatus } from "../utils/runStatus";
 
-export type RunStatus = "idle" | "running" | "stopped" | "crashed";
+export type { RunStatus };
+
+/** start 的结果：真启动了（started）、已在运行（already-running）或正在启动途中（pending，没重复拉起）。 */
+export type RunStartOutcome = "started" | "already-running" | "pending";
 
 /** 运行任务的工作区上下文：任务归属哪个工作区、用哪个工作区级 JDK。
  *  带 `appId` 时把这次终端运行登记进应用的「活动清单」（标题栏徽标 / 面板顶条可见、可停止）。 */
@@ -51,8 +55,8 @@ async function ensureExitListener(): Promise<void> {
       const sid = p.session_id;
       if (!sid.startsWith("run__")) return;          // 非 run 进程（shell tab 等）忽略
       const configId = sid.slice(5);                  // 确定性 session_id → configId
-      setStatus(configId, p.success ? "stopped" : "crashed");
       const killed = killedRuns.delete(configId);
+      setStatus(configId, runStatusOnExit(Boolean(p.success), killed));
       const ok = Boolean(p.success);
       useAppProcesses().updateLocal(activityId(configId), {
         running: false,
@@ -83,9 +87,12 @@ export function useRunProcess() {
     return env;
   }
 
-  async function start(config: RunConfig, ctx: RunContext, restart = false): Promise<void> {
-    if (pending.has(config.id) || (!restart && runStates.value[config.id] === "running")) return;
+  async function start(config: RunConfig, ctx: RunContext, restart = false): Promise<RunStartOutcome> {
+    if (pending.has(config.id)) return "pending";
+    if (!restart && runStates.value[config.id] === "running") return "already-running";
     pending.add(config.id);
+    // 清掉空闲期 stop() 留下的残留停止标记（否则这次启动的退出会被误判成「已停止」）。
+    killedRuns.delete(config.id);
     const previousStatus = runStates.value[config.id] ?? "idle";
     try {
       const env = envForRun(config, ctx.jdkHome ?? "");
@@ -99,7 +106,11 @@ export function useRunProcess() {
         // Host 校验环境后才替换旧进程。同一任务复用终端标签。
         await api.runProcessStart(config.id, config.cwd, config.command, env, dim, options);
         if (runStates.value[config.id] === "running") wb.markSpawned(terminalId);
-        killedRuns.delete(config.id);
+        if (killedRuns.has(config.id)) {
+          // 启动途中收到停止请求：spawn 刚落定就立刻停掉；标记留给 pty-exit 判「已停止」。
+          await api.runProcessStop(config.id).catch(() => {});
+          return "started";
+        }
         if (ctx.appId) {
           // 登记进应用活动清单：标题栏徽标 / 面板顶条可见，可停止（终端中标签保持不动）
           useAppProcesses().trackLocal(
@@ -127,6 +138,7 @@ export function useRunProcess() {
             },
           );
         }
+        return "started";
       } catch (error) {
         setStatus(config.id, previousStatus);
         throw error;
@@ -136,10 +148,15 @@ export function useRunProcess() {
     }
   }
 
-  async function stop(configId: string): Promise<void> {
+  /** 停止一个运行中的任务；返回是否真的请求/记下了停止（没在跑 = false，不留下残留标记）。 */
+  async function stop(configId: string): Promise<boolean> {
+    const running = runStates.value[configId] === "running";
+    const inFlight = pending.has(configId);
+    if (!running && !inFlight) return false;
     killedRuns.add(configId);
     useAppProcesses().updateLocal(activityId(configId), { killed: true });
-    if (!pending.has(configId)) await api.runProcessStop(configId);
+    if (!inFlight) await api.runProcessStop(configId);
+    return true;
   }
 
   function runAction(config: RunConfig, action: "package" | "clean", ctx: RunContext) {
@@ -160,5 +177,7 @@ export function useRunProcess() {
     stop,
     restart: (config: RunConfig, ctx: RunContext) => start(config, ctx, true),
     runAction,
+    /** 该配置是否正在启动途中（check / 起 PTY 还没落定）。 */
+    isPending: (configId: string) => pending.has(configId),
   };
 }

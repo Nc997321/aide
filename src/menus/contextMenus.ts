@@ -431,23 +431,43 @@ export function marketplaceSectionMenuItems(
 
 // ── Workspace context menu（侧栏工作区行右键/⋯ 共用） ──
 
+export interface WorkspaceMenuActions {
+  onRemove?: () => void;
+  /** 仅不受信任工作区传入：菜单提供信任入口（行内已不放「不受信任」文字徽标） */
+  onTrust?: () => void;
+  /** 在该工作区新建会话（不改活动工作区）；缺省 = 不提供（目录丢失 / 远程登记的工作区） */
+  onNewSession?: () => void;
+  /** 直接打开该工作区的工作区级窄标签（文件树 / Git，无需先开会话）；缺省 = 不提供 */
+  onOpenNarrow?: (kind: "files" | "git") => void;
+  /** 在该工作区打开终端中标签；缺省 = 不提供（目录丢失 / 远程登记的工作区） */
+  onOpenTerminal?: () => void;
+  /** 在该工作区打开项目任务应用弹窗；缺省 = 不提供（目录丢失 / 远程 / 应用不可用） */
+  onOpenProjectTasks?: () => void;
+  /** 置顶/取消置顶该工作区（侧栏「项目」排序）；缺省 = 不提供 */
+  onTogglePin?: () => void;
+  /** 当前是否已置顶（只影响菜单文案） */
+  pinned?: boolean;
+}
+
 export function workspaceMenuItems(
   ws: { key: string; name: string; missing: boolean },
-  onRemove?: () => void,
-  /** 仅不受信任工作区传入：菜单提供信任入口（行内已不放「不受信任」文字徽标） */
-  onTrust?: () => void,
-  /** 在该工作区新建会话（不改活动工作区）；缺省 = 不提供（目录丢失 / 远程登记的工作区） */
-  onNewSession?: () => void,
-  /** 直接打开该工作区的工作区级窄标签（文件树 / Git，无需先开会话）；缺省 = 不提供 */
-  onOpenNarrow?: (kind: "files" | "git") => void,
-  /** 置顶/取消置顶该工作区（侧栏「项目」排序）；缺省 = 不提供 */
-  onTogglePin?: () => void,
-  /** 当前是否已置顶（只影响菜单文案） */
-  pinned?: boolean,
+  actions: WorkspaceMenuActions = {},
 ): MenuItem[] {
+  const {
+    onRemove,
+    onTrust,
+    onNewSession,
+    onOpenNarrow,
+    onOpenTerminal,
+    onOpenProjectTasks,
+    onTogglePin,
+    pinned,
+  } = actions;
   return [
     ...(onNewSession && !ws.missing ? [{ label: "新增会话", icon: "plus", action: onNewSession }] : []),
     ...(onTogglePin ? [{ label: pinned ? "取消置顶" : "置顶项目", icon: "pin", action: onTogglePin }] : []),
+    ...(onOpenTerminal && !ws.missing ? [{ label: "打开终端", icon: "terminal", action: onOpenTerminal }] : []),
+    ...(onOpenProjectTasks && !ws.missing ? [{ label: "项目任务", icon: "play", action: onOpenProjectTasks }] : []),
     ...(onOpenNarrow && !ws.missing ? [
       { label: "打开文件树", icon: "folder", action: () => onOpenNarrow("files") },
       { label: "打开 Git", icon: "git", action: () => onOpenNarrow("git") },

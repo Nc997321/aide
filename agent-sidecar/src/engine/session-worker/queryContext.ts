@@ -19,6 +19,7 @@ import { CHAT_DISPLAY_HINT } from "../displayHint.js";
 import { DOCUMENT_ARTIFACT_HINT } from "../../desktop/documentArtifacts.js";
 import { crossMemoryMcpRegistration } from "../crossMemory.js";
 import { subsessionMcpRegistration, type SubsessionContext, type SubsessionDeps } from "../../extensions/subsessions.js";
+import { tasksMcpRegistration } from "../../extensions/tasksMcp.js";
 
 import { resolveSessionProfile, type SessionProfile } from "../sessionProfile.js";
 
@@ -109,6 +110,12 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
         { emit: deps.emit, context: deps.subsessionContext, spawn: deps.subsessionSpawn },
       )
     : null;
+  // 项目任务（让 agent 直接列 / 运行 / 停止 / 查看 / 修正当前工作区的项目任务）：受信任、非自动化、
+  // 有会话 cwd 才挂；AIDE_TASKS_TOOLS=off 可关。
+  const tasksMcp = tasksMcpRegistration(
+    { trusted: deps.trusted, automation: !!deps.automationConfig, cwd: deps.cwd, env: deps.processEnv },
+    deps.emit,
+  );
 
   // Aide 指令加载：不依赖 SDK 文件系统 setting source，自己读 global + project
   // CLAUDE.md + 各附加工作区的 CLAUDE.md/记忆索引，与宿主角色提示组合。
@@ -158,6 +165,7 @@ export async function prepareQueryContext(deps: QueryContextDeps): Promise<Prepa
       ...(computerMcp ?? {}),
       ...(watchMcp ?? {}),
       ...(subsessionMcp ?? {}),
+      ...(tasksMcp ?? {}),
     },
     userMcp,
   );

@@ -20,6 +20,11 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   "mcp__aide-watch__watch_start": "开始值守",
   "mcp__aide-watch__watch_stop": "停止值守",
   "mcp__aide-watch__watch_list": "查看值守",
+  "mcp__aide-tasks__project_task_list": "查看项目任务",
+  "mcp__aide-tasks__project_task_run": "运行项目任务",
+  "mcp__aide-tasks__project_task_status": "查看任务状态",
+  "mcp__aide-tasks__project_task_stop": "停止项目任务",
+  "mcp__aide-tasks__project_task_update": "修改项目任务",
 };
 
 export function toolDisplayName(name: string): string {
@@ -78,6 +83,19 @@ export function summarizeToolInput(name: string, input: unknown): string {
   if (name === "mcp__aide-computer__computer_read") return str(record.window_id) || "前台窗口";
   if (name === "mcp__aide-computer__computer_wait") {
     return str((record.condition as Record<string, unknown> | undefined)?.kind);
+  }
+  // 项目任务：run 看动作与任务 id，其余看任务 id
+  if (name === "mcp__aide-tasks__project_task_run") {
+    const action = str(record.action);
+    const label = action === "package" ? "打包 " : action === "clean" ? "清理 " : "";
+    return `${record.restart === true ? "重启 " : ""}${label}${str(record.id)}`.trim();
+  }
+  if (
+    name === "mcp__aide-tasks__project_task_status" ||
+    name === "mcp__aide-tasks__project_task_stop" ||
+    name === "mcp__aide-tasks__project_task_update"
+  ) {
+    return str(record.id);
   }
   // 其余工具（MCP 等参数形态不定）：头行只留工具名，原始 JSON 没人读。
   return "";

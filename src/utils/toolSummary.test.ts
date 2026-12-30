@@ -112,3 +112,16 @@ describe("电脑操作工具行", () => {
     expect(summarizeToolInput("mcp__aide-computer__computer_wait", { condition: { kind: "text_stable" } })).toBe("text_stable");
   });
 });
+
+describe("项目任务工具行", () => {
+  it("中文工具名 + 摘要（run 带动作 / 重启与任务 id）", () => {
+    expect(toolDisplayName("mcp__aide-tasks__project_task_list")).toBe("查看项目任务");
+    expect(toolDisplayName("mcp__aide-tasks__project_task_run")).toBe("运行项目任务");
+    expect(toolDisplayName("mcp__aide-tasks__project_task_update")).toBe("修改项目任务");
+    expect(summarizeToolInput("mcp__aide-tasks__project_task_run", { id: "rc_1" })).toBe("rc_1");
+    expect(summarizeToolInput("mcp__aide-tasks__project_task_run", { id: "rc_1", action: "package" })).toBe("打包 rc_1");
+    expect(summarizeToolInput("mcp__aide-tasks__project_task_run", { id: "rc_1", restart: true })).toBe("重启 rc_1");
+    expect(summarizeToolInput("mcp__aide-tasks__project_task_status", { id: "rc_1" })).toBe("rc_1");
+    expect(summarizeToolInput("mcp__aide-tasks__project_task_list", {})).toBe("");
+  });
+});

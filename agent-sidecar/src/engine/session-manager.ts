@@ -13,6 +13,7 @@ import { analyzeProjectTasks } from "../desktop/projectTasks.js";
 import { resolveBrowserResult } from "../extensions/browserClient.js";
 import { resolveComputerResult } from "../extensions/computer/client.js";
 import { resolveSubsessionResult } from "../extensions/subsessions.js";
+import { resolveTasksResult } from "../extensions/tasksMcp.js";
 import { isDroppableEvent, writeStdoutFrame } from "./stdoutFrames.js";
 import {
   reapAllSync,
@@ -136,6 +137,12 @@ export class SessionManager {
     // 子会话工具的 Host 回包：同上。
     if (cmd.cmd === "subsession_result") {
       resolveSubsessionResult(cmd);
+      return;
+    }
+
+    // 项目任务工具查询的回包（Host 或桌面窗口答）：同上，按 request_id 结算。
+    if (cmd.cmd === "tasks_result") {
+      resolveTasksResult(cmd);
       return;
     }
 

@@ -11,7 +11,8 @@ use std::sync::Arc;
 #[path = "project_tasks.rs"]
 mod project_tasks;
 pub(crate) use project_tasks::DiscoverHooks;
-pub(super) use project_tasks::{resolve_task_env, TaskEnvironment};
+pub(super) use project_tasks::{resolve_run_command, resolve_task_env, TaskEnvironment};
+pub(crate) use project_tasks::{valid_command, valid_key};
 
 pub static COMMANDS: &[HostCommand] = &[
     command!("list_run_configs", list_run_configs),

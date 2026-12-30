@@ -20,8 +20,9 @@ export interface ConnectorOption {
 
 /** 自动化里不提供的内置连接器，勾了也不会挂，不列出来骗人：
  *  - aide-sessions：无人值守的运行里不派子会话（派出去的子会话没人批它的权限，见 extensions/subsessions.ts 闸门）；
- *  - aide-watch：自动化运行跑完即毁，不该留下定时器（见 extensions/watchMcp.ts 闸门）。 */
-const UNAVAILABLE = new Set(["aide-sessions", "aide-watch"]);
+ *  - aide-watch：自动化运行跑完即毁，不该留下定时器（见 extensions/watchMcp.ts 闸门）；
+ *  - aide-tasks：运行/停止要桌面窗口里的运行终端与状态，自动化运行里不挂（见 extensions/tasksMcp.ts 闸门）。 */
+const UNAVAILABLE = new Set(["aide-sessions", "aide-watch", "aide-tasks"]);
 
 const NOTES: Record<string, { note: string; caution?: boolean }> = {
   "aide-search": { note: "在工作区内按文件名查找文件，限制搜索范围与结果数量" },

@@ -353,6 +353,42 @@ function readExecutionOutput(session: WbSession, execution: TaskExecution): stri
   return lines.join("\n").trim().slice(-MAX_COMMAND_OUTPUT);
 }
 
+export interface OutputTailOptions {
+  maxLines?: number;
+  maxChars?: number;
+}
+
+export interface OutputTail {
+  text: string;
+  lines: number;
+  truncated: boolean;
+}
+
+/** 读某个终端缓冲区末尾（最多 maxLines 行 / maxChars 字符）：给 agent 的 project_task_status 看
+ *  运行输出用。终端会话不存在（标签已关 / 还没开）返回 null。软换行续行会接回上一行。 */
+function readOutputTail(id: string, opts: OutputTailOptions = {}): OutputTail | null {
+  const s = sessions.get(id);
+  if (!s) return null;
+  const maxLines = Math.max(1, Math.floor(opts.maxLines ?? 80));
+  const maxChars = Math.max(100, Math.floor(opts.maxChars ?? 8000));
+  const buffer = s.terminal.buffer.active;
+  const total = buffer.length;
+  const lines: string[] = [];
+  for (let i = total - 1; i >= 0 && lines.length < maxLines; i -= 1) {
+    const row = buffer.getLine(i);
+    if (!row) continue;
+    const text = row.translateToString(true);
+    if (row.isWrapped && lines.length > 0) lines[lines.length - 1] = text + lines[lines.length - 1];
+    else lines.push(text);
+  }
+  lines.reverse();
+  while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
+  const joined = stripTerminalControl(lines.join("\n")).trimEnd();
+  const truncated = total > maxLines || joined.length > maxChars;
+  const text = joined.length > maxChars ? joined.slice(-maxChars) : joined;
+  return { text, lines: text ? text.split("\n").length : 0, truncated };
+}
+
 const TERMINAL_CONTROL = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]/g;
 
 function stripTerminalControl(text: string): string {
@@ -842,6 +878,7 @@ export function useWorkbenchTerminal() {
     shellNameOf,
     oscTitleOf,
     isExited,
+    readOutputTail,
     taskOf,
     closeSession,
     clear,

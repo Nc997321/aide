@@ -33,6 +33,7 @@ pub mod session_store;
 pub mod settings;
 pub mod skills;
 pub mod subsession;
+pub mod tasks_agent;
 pub mod workspace;
 
 use std::sync::Arc;
