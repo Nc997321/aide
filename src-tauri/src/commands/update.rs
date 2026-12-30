@@ -110,8 +110,8 @@ fn safe_file_name(raw: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn download_agent() -> ureq::Agent {
@@ -231,7 +231,9 @@ fn download_blocking(
     emit_progress(app, "downloading", total, total, 0);
     emit_progress(app, "verifying", total, total, 0);
 
-    let actual = sha256_hex(&hasher.finalize());
+    // hasher.finalize() 已经是整份文件的 SHA-256 摘要，只做十六进制编码；
+    // 再丢进 sha256_hex 会变成「对摘要再哈希」（双哈希），与 GitHub 的 digest 永远对不上。
+    let actual = hex_encode(&hasher.finalize());
     if !actual.eq_ignore_ascii_case(expected_sha) {
         cleanup_part();
         tracing::warn!(expected = expected_sha, actual = %actual, "[update] sha256 mismatch");
@@ -424,9 +426,12 @@ mod tests {
     }
 
     #[test]
-    fn sha256_helper_matches_known_vector() {
+    fn streamed_sha256_matches_known_vector() {
+        let mut hasher = Sha256::new();
+        hasher.update(b"ab");
+        hasher.update(b"c");
         assert_eq!(
-            sha256_hex(b"abc"),
+            hex_encode(&hasher.finalize()),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
