@@ -122,7 +122,7 @@ pub fn local_window(app: &AppHandle) -> Option<String> {
 }
 
 /// 连着某台远程 Host 的窗口：优先它的标准标签窗口，否则任何一扇绑着它的窗口（窗口可以换绑，标签不再等于身份）。
-fn host_window_of(app: &AppHandle, host: &HostId) -> Option<String> {
+pub fn host_window_of(app: &AppHandle, host: &HostId) -> Option<String> {
     let canonical = label_for(host);
     let bound = app.state::<HostWindows>().windows_of(host);
     if bound.contains(&canonical) {
@@ -292,10 +292,26 @@ pub fn open_local_file(app: &AppHandle, path: &str) {
         }
         return;
     }
-    let label = fresh_label(app, "local-window");
-    if let Err(e) = build_window(app, &label, None, Some(path), "Aide") {
-        tracing::warn!("open local file window failed: {e}");
-    }
+    // 不能在这里同步建窗：本函数由单实例插件的回调调起——那是主线程窗口过程里对
+    // WM_COPYDATA 的同步处理，发起方进程正卡在 SendMessageW 上等它返回。在这个「跨进程
+    // 发送消息」的上下文里同步建 WebView2 窗口会把主线程永久卡死（2026-12-28 真机：
+    // WSL 窗口下双击桌面 md 文件 → 心跳冻结 52s、新 WebView2 进程已起来但创建永不完成、
+    // 主线程探针积压 4→72）。改投主线程任务队列：回调立刻返回，事件循环回到正常消息
+    // 处理上下文后再建窗（与 open_host_window 走同一条建窗路径）；建窗也因此在主线程上
+    // 串行执行，fresh_label 不会撞车。
+    let app = app.clone();
+    let path = path.to_string();
+    tauri::async_runtime::spawn(async move {
+        let app_in_main = app.clone();
+        if let Err(e) = app.run_on_main_thread(move || {
+            let label = fresh_label(&app_in_main, "local-window");
+            if let Err(e) = build_window(&app_in_main, &label, None, Some(&path), "Aide") {
+                tracing::warn!("open local file window failed: {e}");
+            }
+        }) {
+            tracing::warn!("open local file window failed: {e}");
+        }
+    });
 }
 
 /// 后台建立到某台 Host 的连接（首次会安装）。窗口里的第一批命令会等它就绪；进度经
